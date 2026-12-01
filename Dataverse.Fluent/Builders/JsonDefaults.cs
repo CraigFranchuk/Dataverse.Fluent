@@ -13,7 +13,9 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <remarks>
 /// <see cref="JsonSerializerOptions"/> caches type metadata for its lifetime, so the instances are
-/// rebuilt whenever the registered <see cref="IDataverseNameResolver"/> set changes.
+/// rebuilt whenever the registered <see cref="IDataverseNameResolver"/> set changes. Each rebuilt instance has a
+/// new <see cref="DataverseColumnResolver"/>: System.Text.Json shares metadata between equivalent options, and
+/// options with the same settings and resolver are equivalent, so reusing a resolver would keep the old names.
 /// </remarks>
 internal static class JsonDefaults
 {
@@ -32,7 +34,7 @@ internal static class JsonDefaults
 
     /// <summary>
     /// Writes an entity as a create or update payload: null members omitted, lookups as binds, navigation
-    /// properties skipped, column names lowercase unless mapped (see <see cref="DataverseColumnResolver.EntityWrite"/>).
+    /// properties skipped, column names lowercase unless mapped (see <see cref="DataverseColumnResolver.CreateEntityWrite"/>).
     /// </summary>
     internal static JsonSerializerOptions EntityPayload => _current.EntityPayload;
 
@@ -41,7 +43,7 @@ internal static class JsonDefaults
 
     /// <summary>
     /// Writes a record as Dataverse returns it, so <see cref="CaseInsensitive"/> reads it back (see
-    /// <see cref="DataverseColumnResolver.Response"/>). Nulls are written, as Dataverse does.
+    /// <see cref="DataverseColumnResolver.CreateResponse"/>). Nulls are written, as Dataverse does.
     /// </summary>
     internal static JsonSerializerOptions Response => _current.Response;
 
@@ -50,14 +52,14 @@ internal static class JsonDefaults
         public readonly JsonSerializerOptions CaseInsensitive = new()
         {
             PropertyNameCaseInsensitive = true,
-            TypeInfoResolver = DataverseColumnResolver.Read,
+            TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
         };
 
         public readonly JsonSerializerOptions IgnoreNull = new()
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            TypeInfoResolver = DataverseColumnResolver.Read,
+            TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
         };
 
@@ -65,7 +67,7 @@ internal static class JsonDefaults
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            TypeInfoResolver = DataverseColumnResolver.EntityWrite,
+            TypeInfoResolver = DataverseColumnResolver.CreateEntityWrite(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
         };
 
@@ -73,14 +75,14 @@ internal static class JsonDefaults
         {
             WriteIndented = false,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            TypeInfoResolver = DataverseColumnResolver.Read,
+            TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
         };
 
         public readonly JsonSerializerOptions Response = new()
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            TypeInfoResolver = DataverseColumnResolver.Response,
+            TypeInfoResolver = DataverseColumnResolver.CreateResponse(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
         };
     }

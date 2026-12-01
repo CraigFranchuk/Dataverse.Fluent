@@ -17,29 +17,37 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="Read"/> is used for responses and for payloads that are not entities (action parameters): the
+/// <see cref="CreateRead"/> is used for responses and for payloads that are not entities (action parameters): the
 /// lowercase fallback applies only to entity types, so action request types with PascalCase parameter names
 /// keep the default naming.
 /// </para>
 /// <para>
-/// <see cref="EntityWrite"/> is used for create and update payloads. Every object is an entity there, so the
+/// <see cref="CreateEntityWrite"/> is used for create and update payloads. Every object is an entity there, so the
 /// lowercase fallback always applies; lookups (<see cref="DataverseLookupAttribute"/>) are written as
 /// <c>{navigation}@odata.bind</c>; and navigation properties (related records) are never written, so a
 /// retrieved record with expanded relations can be sent back with <c>SetFrom</c>.
 /// </para>
+/// <para>
+/// A resolver is created for each set of options, never shared. System.Text.Json shares the type metadata of options
+/// that are equivalent, and options with the same settings and the same resolver instance are equivalent. With a
+/// shared resolver, the options <see cref="JsonDefaults"/> rebuilds when an <see cref="IDataverseNameResolver"/> is
+/// registered would reuse the metadata built before, with the old names.
+/// </para>
 /// </remarks>
 internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
 {
-    internal static readonly DataverseColumnResolver Read = new(Mode.Read);
+    /// <summary>Creates a resolver that reads responses and writes payloads that are not entities.</summary>
+    internal static DataverseColumnResolver CreateRead() => new(Mode.Read);
 
-    internal static readonly DataverseColumnResolver EntityWrite = new(Mode.EntityWrite);
+    /// <summary>Creates a resolver that writes create and update payloads.</summary>
+    internal static DataverseColumnResolver CreateEntityWrite() => new(Mode.EntityWrite);
 
     /// <summary>
-    /// Writes a record in the shape Dataverse returns it, the inverse of <see cref="Read"/>: the names a read expects,
-    /// and a polymorphic lookup as its <c>_x_value</c> ID and <c>lookuplogicalname</c> annotation. Used by
-    /// <see cref="DataverseResponse.FromEntity{T}"/> for test fakes.
+    /// Creates a resolver that writes a record in the shape Dataverse returns it, the inverse of
+    /// <see cref="CreateRead"/>: the names a read expects, and a polymorphic lookup as its <c>_x_value</c> ID and
+    /// <c>lookuplogicalname</c> annotation. Used by <see cref="DataverseResponse.FromEntity{T}"/> for test fakes.
     /// </summary>
-    internal static readonly DataverseColumnResolver Response = new(Mode.Response);
+    internal static DataverseColumnResolver CreateResponse() => new(Mode.Response);
 
     private enum Mode { Read, EntityWrite, Response }
 

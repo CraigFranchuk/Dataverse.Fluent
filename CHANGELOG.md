@@ -16,6 +16,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `fullname`. `$select`, `$filter`, `$orderby`, navigation paths, query functions, `Set(x => ...)`, `SetFromExcept`,
   alternate keys, bulk keys, annotation and association keys and FetchXML now use the record type's own property, as
   `SetFrom`, `SelectAll()` and reads do. **A query that relied on the old name now sends the mapped column.**
+- Fixed: an `IDataverseNameResolver` registered after a type had been read or written applied to URLs but not to
+  JSON ([#20](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/20)). `SetFrom` kept writing, and reads kept
+  expecting, the names from before the registration, while `$select` and `$filter` used the new ones.
+  `ClearResolvers()` had the same effect in reverse. Payloads and reads now follow the registered resolvers whenever
+  they change.
 
 ## 1.3.0 (2026-11-20)
 
