@@ -271,6 +271,10 @@ internal sealed class SourceFixer
         if (lookup is null)
             return "the property has no [DataverseLookup] attribute in source.";
 
+        // An override without targets of its own keeps the overridden property's; one added here would replace them all.
+        if (property.Modifiers.Any(SyntaxKind.OverrideKeyword) && !property.AttributeLists.Any(l => l.Attributes.Any(a => IsNamed(a, "DataverseLookupTarget"))))
+            return "the property overrides one whose [DataverseLookupTarget] attributes it keeps: add the target to the overridden property.";
+
         // After the last target, or after the lookup when it has none yet.
         var anchor = property.AttributeLists.LastOrDefault(l => l.Attributes.Any(a => IsNamed(a, "DataverseLookupTarget")))
             ?? (AttributeListSyntax)lookup.Parent!;
