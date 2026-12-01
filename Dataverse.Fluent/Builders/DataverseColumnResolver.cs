@@ -136,31 +136,12 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
         if (converter.Type != type)
             return;
 
-        var typeName = CSharpName(type);
+        var typeName = CSharpTypeName.Of(type);
         var message = $"{member.DeclaringType?.Name}.{member.Name} is {typeName}, but Dataverse returned null for " +
             $"'{property.Name}', which it does for an empty column. Make the property {typeName}? to read an empty value.";
         property.CustomConverter = (JsonConverter)Activator.CreateInstance(
             typeof(NonNullableValueConverter<>).MakeGenericType(type), converter, message)!;
     }
-
-    // The name a C# developer writes for the type: int rather than Int32.
-    private static string CSharpName(Type type) => Type.GetTypeCode(type) switch
-    {
-        TypeCode.Boolean when !type.IsEnum => "bool",
-        TypeCode.Byte when !type.IsEnum => "byte",
-        TypeCode.SByte when !type.IsEnum => "sbyte",
-        TypeCode.Int16 when !type.IsEnum => "short",
-        TypeCode.UInt16 when !type.IsEnum => "ushort",
-        TypeCode.Int32 when !type.IsEnum => "int",
-        TypeCode.UInt32 when !type.IsEnum => "uint",
-        TypeCode.Int64 when !type.IsEnum => "long",
-        TypeCode.UInt64 when !type.IsEnum => "ulong",
-        TypeCode.Single => "float",
-        TypeCode.Double => "double",
-        TypeCode.Decimal => "decimal",
-        TypeCode.Char => "char",
-        _ => type.Name
-    };
 
     // Rejects null with a message that names the property, unless the property's own converter handles null;
     // everything else, and every write, goes to that converter.

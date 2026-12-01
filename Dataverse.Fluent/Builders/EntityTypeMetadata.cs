@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Dataverse.Fluent.Builders;
@@ -234,8 +236,38 @@ internal sealed class EntityTypeMetadata
                 $"{owner.Name}.{property.Name} needs [DataverseLookup(\"logicalname\")] to map a DataverseReference or [DataverseLookupTarget].");
         }
 
-        var kind = IsNavigation(property.PropertyType) ? EntityMemberKind.Navigation : EntityMemberKind.Column;
-        return new EntityMember(property, kind, name, ToLogicalName(name), null, []);
+        var type = property.PropertyType;
+
+        // Captures what the other properties do not map; how it is read and written is settled separately.
+        if (property.GetCustomAttribute<JsonExtensionDataAttribute>() is not null)
+            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+
+        // A column's value read as raw JSON, chosen on purpose: written back as it was read.
+        if (IsRawJson(type))
+            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+
+        if (IsDictionary(type))
+        {
+            throw new InvalidOperationException(
+                $"{owner.Name}.{property.Name} is {CSharpTypeName.Of(type)}, which no Dataverse column maps to. Give it the column's type " +
+                "(such as string, int?, decimal? or DateTime?), JsonElement? to read the raw value, or a type mapped to the related " +
+                "table; or mark it [JsonIgnore].");
+        }
+
+        if (ElementType(type) is not { } related)
+            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+
+        // A class, or a collection of one, holds related records. Unless its type is mapped to a table it would be
+        // selected and written as a column, sending the related record as a nested object.
+        if (DataverseTypeMapping.ResolveEntitySetName(related) is null)
+        {
+            throw new InvalidOperationException(
+                $"{owner.Name}.{property.Name} holds {CSharpTypeName.Of(related)}, which is not mapped to a table. A property that holds a " +
+                "related record, or a collection of them, needs a type with [DataverseEntity] or [EntitySet], or one a registered " +
+                $"IDataverseNameResolver maps. Map {CSharpTypeName.Of(related)}, or mark the property [JsonIgnore].");
+        }
+
+        return new EntityMember(property, EntityMemberKind.Navigation, name, ToLogicalName(name), null, []);
     }
 
     private static List<DataverseLookupTargetAttribute> ValidateTargets(
@@ -261,9 +293,18 @@ internal sealed class EntityTypeMetadata
         return targets;
     }
 
-    // A property whose type, or element type, is itself a mapped entity holds related records.
-    private static bool IsNavigation(Type type)
-        => ElementType(type) is { } element && DataverseTypeMapping.ResolveEntitySetName(element) != null;
+    // A type that holds any JSON value: object, JsonElement, JsonDocument or a JsonNode.
+    private static bool IsRawJson(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(object) || type == typeof(JsonElement) || type == typeof(JsonDocument) || typeof(JsonNode).IsAssignableFrom(type);
+    }
+
+    // A map of names to values. No column holds one, and it would be written as a nested object.
+    private static bool IsDictionary(Type type)
+        => typeof(IDictionary).IsAssignableFrom(type)
+            || type.GetInterfaces().Append(type).Any(i => i.IsGenericType
+                && (i.GetGenericTypeDefinition() == typeof(IDictionary<,>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)));
 
     /// <summary>The related record type a navigation property holds, and whether it holds a collection of them.</summary>
     internal static (Type? Type, bool IsCollection) RelatedRecordType(Type propertyType)

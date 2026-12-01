@@ -49,6 +49,8 @@ public class ODataExpressionVisitorTests
         public RelatedContact PrimaryContact { get; set; } = new();
     }
 
+    // A related record: its type is mapped to a table.
+    [EntitySet("contacts")]
     private class RelatedContact
     {
         [JsonPropertyName("lastname")]
