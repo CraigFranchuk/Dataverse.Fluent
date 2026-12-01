@@ -108,7 +108,9 @@ environment's web servers, as Microsoft recommends. An `HttpClient` you supply, 
   not use `JsonStringEnumConverter`.
 - Map a date-only column (Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`. Dataverse rejects a date and
   time for it with HTTP 400. A Date Only column with the User Local behaviour is a date and time in the Web API and
-  maps as `DateTime?`.
+  maps as `DateTime?`: a date picked in the Dataverse UI is midnight in the user's time zone, so its UTC date can be the
+  day before. Reading such a column into a `DateOnly` fails with a `JsonException` that names the property; a
+  `[JsonConverter]` on the property can choose the date instead.
 - Map lookups with `[DataverseLookup]`. A lookup that points at more than one table (customer, owner, regarding) maps
   as a `DataverseReference` with one `[DataverseLookupTarget]` per table; see
   [Polymorphic Lookups](LOOKUP_REFERENCES.md#polymorphic-lookups).

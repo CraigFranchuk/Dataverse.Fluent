@@ -107,7 +107,10 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                 property.Name = ProvisionalNamingPolicy.Strip(property.Name);
 
             if (isEntityType)
+            {
+                RequireADate(property, member);
                 RejectNullWithItsName(typeInfo, property, member, options);
+            }
         }
     }
 
@@ -147,6 +150,65 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
             $"'{property.Name}', which it does for an empty column. Make the property {typeName}? to read an empty value.";
         property.CustomConverter = (JsonConverter)Activator.CreateInstance(
             typeof(NonNullableValueConverter<>).MakeGenericType(type), converter, message)!;
+    }
+
+    // A DateOnly maps a date-only behaviour column, which Dataverse reads and writes as a bare date. Any other date column
+    // holds a date and time, even with the date-only format: a date picked in the Dataverse UI is midnight in the user's
+    // time zone, so its UTC date can be the day before (see DateColumnContractTests; checked 2026-12-01). Reading one
+    // into a DateOnly would have to guess, so it fails with an error naming the property, as a model whose type does not
+    // match the column does in Entity Framework. A property's own [JsonConverter] chooses a conversion instead.
+    private static void RequireADate(JsonPropertyInfo property, MemberInfo member)
+    {
+        if (property.CustomConverter is not null)
+            return;
+
+        var context = $"{member.DeclaringType?.Name}.{member.Name}";
+        if (property.PropertyType == typeof(DateOnly))
+            property.CustomConverter = new BareDateConverter(context, property.Name);
+        else if (property.PropertyType == typeof(DateOnly?))
+            property.CustomConverter = new NullableBareDateConverter(new BareDateConverter(context, property.Name));
+    }
+
+    // Reads a bare date, "2026-12-01", and rejects a date and time with an error naming the property; writes a bare date.
+    private sealed class BareDateConverter(string property, string column) : JsonConverter<DateOnly>
+    {
+        private const string Format = "yyyy-MM-dd";
+
+        public override DateOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String && reader.GetString() is { } text)
+            {
+                if (DateOnly.TryParseExact(text, Format, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+                    return date;
+
+                if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                {
+                    throw new JsonException(
+                        $"{property} is DateOnly, but Dataverse returned '{text}' for '{column}', a date and time: the column does not have " +
+                        "the date-only behaviour. Its date depends on a time zone, so map it as DateTime?, or give the property a " +
+                        "[JsonConverter] that chooses the date.");
+                }
+            }
+
+            throw new JsonException($"{property} is DateOnly, but '{column}' is not a date in the form {Format}.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, DateOnly value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.ToString(Format, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private sealed class NullableBareDateConverter(BareDateConverter inner) : JsonConverter<DateOnly?>
+    {
+        public override DateOnly? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.TokenType == JsonTokenType.Null ? null : inner.Read(ref reader, typeof(DateOnly), options);
+
+        public override void Write(Utf8JsonWriter writer, DateOnly? value, JsonSerializerOptions options)
+        {
+            if (value is { } date)
+                inner.Write(writer, date, options);
+            else
+                writer.WriteNullValue();
+        }
     }
 
     // Rejects null with a message that names the property, unless the property's own converter handles null;

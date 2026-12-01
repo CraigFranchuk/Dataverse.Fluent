@@ -95,7 +95,8 @@ properties marked `[DataverseReadOnly]` are left out of the operations named.
 Map a date-only column (a Date Only column with the Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`.
 Dataverse rejects a date and time for such a column with HTTP 400, so a `DateTime` property cannot be written to it
 unless it has a `[JsonConverter]` that writes the date alone. `Set`, `SetFrom`, batches and bulk operations all use a
-property's own converter.
+property's own converter. Any other date column is a date and time in the Web API, whose date depends on a time zone:
+map it as `DateTime?`. Reading one into a `DateOnly` fails with an error that names the property.
 
 ### Query
 
