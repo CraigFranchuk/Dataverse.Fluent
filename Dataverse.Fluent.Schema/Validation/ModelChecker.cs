@@ -175,6 +175,7 @@ internal sealed class ModelChecker
             await CheckEnumAsync(table, column, member, enumType, ct).ConfigureAwait(false);
 
         CheckWritable(column, member);
+        CheckDefaultWritten(column, member);
     }
 
     private async Task CheckLookupValueColumnAsync(TableSchema table, DataverseMemberMapping member, string lookupName, CancellationToken ct)
@@ -284,6 +285,31 @@ internal sealed class ModelChecker
                 $"'{column.LogicalName}' cannot be updated, but SetFrom sends it on update, where Dataverse ignores it.",
                 fix: SchemaFix.SetReadOnly(DataverseOperation.Update));
         }
+    }
+
+    // An unset bool, number or choice of a non-nullable type is written as its default, false or 0, and Dataverse
+    // stores it (checked 2026-12-01, see DefaultValueContractTests), so on update it replaces the column's value
+    // without an error. For a column that can be empty, a nullable type leaves it unset. A Guid or a date is safe: SetFrom
+    // leaves its default out.
+    private void CheckDefaultWritten(ColumnSchema column, DataverseMemberMapping member)
+    {
+        if (!column.CanBeEmpty || !(member.IsWrittenOnCreate || member.IsWrittenOnUpdate) || HasConverter(member.Property))
+            return;
+        if (!column.IsValidForCreate && !column.IsValidForUpdate)
+            return; // Reported as not writable.
+
+        var type = member.Property.PropertyType;
+        if (!type.IsValueType || Nullable.GetUnderlyingType(type) is not null
+            || type == typeof(Guid) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(DateOnly))
+        {
+            return;
+        }
+
+        var name = ClrTypeRules.Describe(type);
+        var value = type == typeof(bool) ? "false" : "0";
+        Add(SchemaCodes.DefaultWritten, SchemaSeverity.Warning, member.Property,
+            $"'{column.LogicalName}' can be empty, but {name} cannot: when the property is not set, SetFrom writes {value} over the column's value.",
+            $"Declare it as {name}?, so that an unset value is not written.");
     }
 
     private async Task CheckEnumAsync(TableSchema table, ColumnSchema column, DataverseMemberMapping member, Type enumType, CancellationToken ct)

@@ -75,6 +75,7 @@ namespace Dataverse.Fluent.Schema
         public const string CollectionNavigationNotFound = "DVS030";
         public const string ColumnNotFound = "DVS010";
         public const string CompanionColumn = "DVS016";
+        public const string DefaultWritten = "DVS043";
         public const string EntitySetMismatch = "DVS002";
         public const string EnumValueNotAnOption = "DVS014";
         public const string IncompatibleType = "DVS011";

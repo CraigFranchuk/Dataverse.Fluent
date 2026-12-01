@@ -97,7 +97,7 @@ internal sealed class SchemaReader : IDisposable
     {
         var path = $"EntityDefinitions(LogicalName='{Quote(logicalName)}')";
         var definitionTask = GetAsync(path + "?$select=LogicalName,SchemaName,EntitySetName" +
-            "&$expand=Attributes($select=LogicalName,SchemaName,AttributeType,AttributeTypeName,AttributeOf,IsValidForRead,IsValidForCreate,IsValidForUpdate)," +
+            "&$expand=Attributes($select=LogicalName,SchemaName,AttributeType,AttributeTypeName,AttributeOf,IsValidForRead,IsValidForCreate,IsValidForUpdate,RequiredLevel)," +
             "ManyToOneRelationships($select=ReferencingAttribute,ReferencedEntity,ReferencingEntityNavigationPropertyName)," +
             "OneToManyRelationships($select=ReferencingEntity,ReferencedEntityNavigationPropertyName)," +
             "ManyToManyRelationships($select=Entity1LogicalName,Entity2LogicalName,Entity1NavigationPropertyName,Entity2NavigationPropertyName)", ct);
@@ -151,6 +151,7 @@ internal sealed class SchemaReader : IDisposable
                 (bool?)attribute["IsValidForUpdate"] != false)
             {
                 SchemaName = (string?)attribute["SchemaName"],
+                RequiredLevel = (string?)attribute["RequiredLevel"]?["Value"],
                 DateTimeBehavior = behaviors.GetValueOrDefault(name),
                 Targets = targets.GetValueOrDefault(name) ?? []
             };

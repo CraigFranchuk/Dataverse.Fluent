@@ -100,9 +100,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or when the constructor System.Text.Json creates the
   type with takes it, as in an immutable class. The `dataverse-fluent scaffold` command no longer lists such a property
   as left for `validate`.
+- Fixed: `SetFrom`, batches, bulk operations and deep inserts wrote the default of an unset `Guid` or date, which
+  Dataverse rejects ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). A new record whose
+  non-nullable `Guid` key was not set or marked read-only failed to create with 400 "Expected non-empty Guid."
+  (0x80040203), and an unset `DateTime`, `DateTimeOffset` or `DateOnly` (0001-01-01) failed with 400 "less than
+  minimum value supported by CrmDateTime" (0x80040239; both checked 2026-12-01). These defaults are now treated as unset
+  and left out, as an unset lookup is; an explicit `Set` still sends them. Other defaults, `false` and `0`, are still
+  written: Dataverse stores them, so an unset `bool`, number or enum replaces the column's value on update. Model a
+  column that can be empty as nullable.
 
 ### Dataverse.Fluent.Schema
 
+- Added: DVS043 (warning), `SchemaCodes.DefaultWritten`: a non-nullable `bool`, number or enum mapped to a column that
+  can be empty (requirement level `None` or `Recommended`), which `SetFrom` writes as `false` or `0` over the column's
+  value when the property is not set ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). The
+  validator now reads each column's requirement level.
 - Changed (**breaking**): DVS028 is now an info hint, and its constant is renamed from `SchemaCodes.LookupValueWritten`
   to `SchemaCodes.LookupReadByValueName` ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup
   mapped by its value name is no longer written, so it is not an error: it is read-only. The hint, and its fix to

@@ -182,6 +182,14 @@ Null omission applies to all entity-instance write paths:
 | `client.Batch().AddCreate/AddUpdate(entity)` | Omitted from the payload |
 | `client.DeepInsert(parent)` | Omitted from the payload |
 
+A non-nullable value type is never `null`, so an unset one holds its default. Where Dataverse could never store that
+default, it is treated as unset and left out the same way: `Guid.Empty`, which Dataverse rejects as a key, and the
+default `DateTime`, `DateTimeOffset` or `DateOnly` (0001-01-01), which is before Dataverse's 1753-01-01 minimum. A new
+record whose `Guid` key is not set can therefore be created with `SetFrom`. Any other default, `false` or `0`, is a value
+Dataverse stores: an unset `bool`, number or enum is written, and on an update it replaces the column's value. Model a
+column that can be empty as nullable (`bool?`, `int?`); the schema validator reports such a property as DVS043. An
+explicit `Set(x => x.Property, value)` always sends its value.
+
 ```csharp
 // A minimal, purpose-built POCO — only what this use case needs.
 [EntitySet("accounts")]
