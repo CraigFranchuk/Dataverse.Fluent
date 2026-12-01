@@ -208,6 +208,14 @@ await client.Entity<AccountSummary>().SetFrom(account).CreateAsync();
 // Payload: { "name": "Contoso Ltd", "revenue": 5000000 }
 ```
 
+On reads, Dataverse returns an empty column as `null`. Model every column that can be empty as nullable (`Guid?`,
+`int?`, `bool?`, `DateTime?`, an enum `?`), including an optional lookup. A non-nullable value-type property cannot
+hold `null`, so reading an empty column into it throws a `JsonException` that names the property and the column, for
+example: *Account.Employees is int, but Dataverse returned null for 'numberofemployees', which it does for an empty
+column. Make the property int? to read an empty value.* The read fails rather than using `0`, because `SetFrom` would
+then write that `0` back over the empty column. Keep non-nullable types for columns that always have a value, such as
+the primary key.
+
 ### Clearing a field on purpose
 
 Omitting nulls means "this property was not specified" — it does **not** clear an existing

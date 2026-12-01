@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Dataverse.Fluent.IntegrationTests;
@@ -144,6 +145,29 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
         var account = (await RetrieveAccountAsync(result.Results[0].EntityId!.Value))!;
         Assert.Equal(accountName, account.Name);
         Assert.Equal(contactId, account.PrimaryContactId);
+    }
+
+    // An optional lookup modelled as a non-nullable Guid, which cannot hold an empty value.
+    [DataverseEntity("account", "accounts")]
+    public class NonNullableAccount
+    {
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid PrimaryContactId { get; set; }
+    }
+
+    [Fact]
+    public async Task AnEmptyLookup_ReadIntoANonNullableGuid_FailsNamingTheProperty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var accountId = await CreateAccountAsync(new LookupAccount { Name = $"Lookup Empty {Guid.NewGuid()}" });
+
+        var ex = await Assert.ThrowsAsync<JsonException>(() => _fixture.Client.Entity<NonNullableAccount>(accountId)
+            .Select(a => a.PrimaryContactId)
+            .RetrieveAsync(ct));
+        var nullable = await _fixture.Client.Entity<LookupAccount>(accountId).Select(a => a.PrimaryContactId).RetrieveAsync(ct);
+
+        Assert.StartsWith("NonNullableAccount.PrimaryContactId is Guid, but Dataverse returned null for '_primarycontactid_value'", ex.Message);
+        Assert.Null(nullable!.PrimaryContactId);
     }
 
     public async ValueTask DisposeAsync()
