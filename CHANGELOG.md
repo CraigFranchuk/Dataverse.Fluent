@@ -68,6 +68,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   property". It is now read; the lookup's ID and table fill the property through its `init` accessor. A lookup set
   only by a constructor, with no `set` or `init` accessor, cannot be filled from a response and now throws an
   `InvalidOperationException` that names the property, instead of the same constructor error.
+- Changed (**breaking**): `DataverseEntityMapping` now describes exactly what the client sends
+  ([#27](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/27)).
+  - A field, or a property that is not public, marked `[JsonInclude]` was read and written by System.Text.Json but
+    left out of the mapping, `SelectAll()` and read-only filtering. Such a model now throws
+    `InvalidOperationException` when the type is first used: map the column with a public property.
+  - A property without a public getter was reported as written but never was; it is now reported as not written.
+  - `Set(x => x.Property, value)` throws `ArgumentException` for a property `SetFrom` never writes: `[JsonIgnore]` or
+    `[JsonExtensionData]`, an annotation, a lookup mapped by its `_x_value` name (which Dataverse rejects), or a
+    property without a public getter. It used to write it. `Set("name", value)` still writes any name, and `Set` still
+    writes a `[DataverseReadOnly]` property.
 
 ### Dataverse.Fluent.Schema
 

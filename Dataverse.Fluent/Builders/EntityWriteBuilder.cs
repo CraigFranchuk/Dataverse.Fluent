@@ -124,7 +124,9 @@ public sealed class EntityWriteBuilder<T>
     /// <see langword="null"/> or <see cref="Guid.Empty"/> value clears the lookup. A polymorphic lookup
     /// (<see cref="DataverseReference"/>) is written with the navigation property of the table it points at.
     /// </remarks>
-    /// <exception cref="ArgumentException">The property holds related records (a navigation property).</exception>
+    /// <exception cref="ArgumentException">The property holds related records (a navigation property), or it is one that
+    /// <c>SetFrom</c> never writes: <c>[JsonIgnore]</c> or <c>[JsonExtensionData]</c>, an annotation, a lookup mapped by
+    /// its <c>_x_value</c> name, or a property without a public getter. <see cref="Set(string, object?)"/> writes any name.</exception>
     /// <exception cref="InvalidOperationException">A <see cref="DataverseReference"/> points at a table that is not one
     /// of the lookup's targets.</exception>
     public EntityWriteBuilder<T> Set<TProperty>(Expression<Func<T, TProperty>> propertyExpression, TProperty? value)
@@ -161,6 +163,10 @@ public sealed class EntityWriteBuilder<T>
                     $"{typeof(T).Name}.{property.Name} holds related records, which cannot be set as a value. " +
                     "Use SetLookup to point a lookup at an existing record, or Associate() to link records.",
                     nameof(propertyExpression));
+
+            // What SetFrom never writes, Set does not write either.
+            case not null when member.WhyNotWritable() is { } reason:
+                throw new ArgumentException(reason, nameof(propertyExpression));
 
             default:
                 var column = EntityRequest.GetJsonPropertyName(propertyExpression);

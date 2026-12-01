@@ -64,13 +64,32 @@ internal sealed record EntityMember(
     /// request body cannot set: an annotation (see <see cref="IsAnnotation"/>), or a lookup's <c>_x_value</c> mapped
     /// without <see cref="DataverseLookupAttribute"/>, which Dataverse rejects with HTTP 400 ("use navigation properties
     /// instead"; checked 2026-11-20, see Dataverse.Fluent.Schema's ModelChecker). Such a property is read and selected.
+    /// Nor a property whose getter is not public: System.Text.Json reads it but cannot write it.
     /// </summary>
-    public bool IsWritable => Kind switch
+    public bool IsWritable => Property.GetMethod is { IsPublic: true } && Kind switch
     {
         EntityMemberKind.Lookup or EntityMemberKind.PolymorphicLookup => true,
         EntityMemberKind.Column => !IsAnnotation(Name) && !EntityTypeMetadata.IsLookupValueName(Name),
         _ => false
     };
+
+    /// <summary>
+    /// Why <c>Set(x =&gt; x.Property, value)</c> cannot write the property, or <see langword="null"/> when it can. A
+    /// navigation property has its own message.
+    /// </summary>
+    public string? WhyNotWritable()
+    {
+        var name = $"{Property.DeclaringType?.Name}.{Property.Name}";
+        if (Kind == EntityMemberKind.Ignored)
+            return $"{name} is not a column ([JsonIgnore] or [JsonExtensionData]), so it is never written. Write a column by name with Set(\"logicalname\", value).";
+        if (Kind != EntityMemberKind.Column || IsWritable)
+            return null;
+        if (IsAnnotation(Name))
+            return $"{name} reads the annotation '{Name}', which a write cannot set.";
+        if (EntityTypeMetadata.IsLookupValueName(Name))
+            return $"{name} reads the lookup '{LogicalName}' by its value name '{Name}', which Dataverse rejects in a write. Map it with [DataverseLookup] to write it with Set, or use SetLookup.";
+        return $"{name} has no public getter, so it is never written.";
+    }
 
     /// <summary>
     /// Whether <paramref name="name"/> is an annotation, such as <c>@odata.etag</c> or
@@ -123,9 +142,32 @@ internal sealed class EntityTypeMetadata
     private EntityTypeMetadata(Type type)
     {
         Type = type;
+        RejectIncludedMembersOutsideTheMapping(type);
         var members = RecordProperties(type).ConvertAll(p => Classify(type, p));
         Members = members;
         _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
+    }
+
+    // System.Text.Json also reads and writes a field, or a property with no public accessor, marked [JsonInclude]. The
+    // mapping, and so $select, read-only filtering and the schema validator, covers public properties only, so such a
+    // member is rejected rather than sent without being described.
+    private static void RejectIncludedMembersOutsideTheMapping(Type type)
+    {
+        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+        if (type.GetFields(Instance).FirstOrDefault(f => f.IsDefined(typeof(JsonIncludeAttribute), inherit: true)) is { } field)
+        {
+            throw new InvalidOperationException(
+                $"{type.Name}.{field.Name} is a field marked [JsonInclude]. A model maps columns with public properties: " +
+                $"declare it as public {CSharpTypeName.Of(field.FieldType)} {field.Name} {{ get; set; }}, or remove [JsonInclude].");
+        }
+
+        if (type.GetProperties(BindingFlags.NonPublic | BindingFlags.Instance).FirstOrDefault(p => p.IsDefined(typeof(JsonIncludeAttribute), inherit: true)) is { } property)
+        {
+            throw new InvalidOperationException(
+                $"{type.Name}.{property.Name} is a property that is not public, marked [JsonInclude]. A model maps columns with public " +
+                "properties: make it public, or remove [JsonInclude].");
+        }
     }
 
     /// <summary>
