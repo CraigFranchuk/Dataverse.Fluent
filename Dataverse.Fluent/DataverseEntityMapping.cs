@@ -102,7 +102,11 @@ public enum DataverseMemberKind
     /// <summary>A related record or collection, read from <c>$expand</c> and never written or selected.</summary>
     Navigation,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>, or a <c>[JsonExtensionData]</c> property: filled on read, never selected or written.</summary>
+    /// <summary>
+    /// Not a column: excluded with <c>[JsonIgnore]</c>; a <c>[JsonExtensionData]</c> property, filled on read; or a
+    /// computed property, with no <c>set</c> or <c>init</c> accessor and no mapping attribute. Never selected or
+    /// written.
+    /// </summary>
     Ignored
 }
 

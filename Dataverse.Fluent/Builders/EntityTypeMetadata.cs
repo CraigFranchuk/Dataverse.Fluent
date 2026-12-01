@@ -25,7 +25,10 @@ internal enum EntityMemberKind
     /// <summary>A related record or collection: read from <c>$expand</c>, never written or selected.</summary>
     Navigation,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>, or a <c>[JsonExtensionData]</c> property: filled on read, never selected or written.</summary>
+    /// <summary>
+    /// Not a column: excluded with <c>[JsonIgnore]</c>; a <c>[JsonExtensionData]</c> property, filled on read; or a
+    /// computed property, with no <c>set</c> or <c>init</c> accessor and no mapping. Never selected or written.
+    /// </summary>
     Ignored
 }
 
@@ -80,6 +83,8 @@ internal sealed record EntityMember(
     public string? WhyNotWritable()
     {
         var name = $"{Property.DeclaringType?.Name}.{Property.Name}";
+        if (Kind == EntityMemberKind.Ignored && Property.DeclaringType is { } owner && EntityTypeMetadata.IsComputed(owner, Property))
+            return $"{name} has no set or init accessor, so it is computed rather than a column, and never written. Map it with [DataverseColumn] to write it, or write a column by name with Set(\"logicalname\", value).";
         if (Kind == EntityMemberKind.Ignored)
             return $"{name} is not a column ([JsonIgnore] or [JsonExtensionData]), so it is never written. Write a column by name with Set(\"logicalname\", value).";
         if (Kind != EntityMemberKind.Column || IsWritable)
@@ -269,6 +274,9 @@ internal sealed class EntityTypeMetadata
         if (property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
             return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
+        if (IsComputed(owner, property))
+            return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
+
         var targets = DeclaredTargets(property);
         var isReference = property.PropertyType == typeof(DataverseReference);
 
@@ -367,6 +375,34 @@ internal sealed class EntityTypeMetadata
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="property"/> holds a value the model computes: it has no <c>set</c> or <c>init</c>
+    /// accessor, so a response never fills it, and sending it is rarely meant. It is a column all the same when it is
+    /// mapped explicitly (a mapping attribute, a resolver that names it, or <c>[JsonInclude]</c>), or when the
+    /// constructor System.Text.Json creates the type with takes it, so a response does fill it.
+    /// </summary>
+    internal static bool IsComputed(Type owner, PropertyInfo property)
+        => property.SetMethod is null
+            && DataverseTypeMapping.ResolvePropertyName(property) is null
+            && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: true)
+            && !IsFilledByConstructor(owner, property);
+
+    // The constructor System.Text.Json uses: the one marked [JsonConstructor], or the only public one when there is no
+    // public parameterless constructor. Its parameters bind to properties by name, ignoring case.
+    private static bool IsFilledByConstructor(Type owner, PropertyInfo property)
+    {
+        var constructors = owner.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var constructor = constructors.FirstOrDefault(c => c.IsDefined(typeof(JsonConstructorAttribute), inherit: false));
+        if (constructor is null)
+        {
+            var visible = constructors.Where(c => c.IsPublic).ToList();
+            if (visible.Count == 1 && visible[0].GetParameters().Length > 0)
+                constructor = visible[0];
+        }
+
+        return constructor?.GetParameters().Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase)) == true;
     }
 
     private static List<DataverseLookupTargetAttribute> ValidateTargets(

@@ -255,11 +255,13 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
         if (attributes.Any(a => semantics.IsAttribute(a, "DataverseLookup") || semantics.IsAttribute(a, "DataverseLookupTarget")))
             return new ClassifiedProperty(property, PropertyRole.Lookup);
 
-        // An expression body, or a getter with a body and nothing to set the value: there is no column behind it.
-        var computed = property.AccessorList is null
-            || accessors.All(a => a.IsKind(SyntaxKind.GetAccessorDeclaration) && (a.Body is not null || a.ExpressionBody is not null));
-        if (computed)
-            return new ClassifiedProperty(property, PropertyRole.Left, Reason: "it is computed, and the client still sends it as a column unless it has [JsonIgnore]");
+        // No set or init accessor: a computed value the library neither selects nor writes, unless it is mapped
+        // explicitly or the constructor fills it. A resolver that maps it cannot be seen from here.
+        var hasSetter = accessors.Any(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
+        var mappedExplicitly = attributes.Any(a => semantics.IsAttribute(a, "JsonPropertyName") || semantics.IsAttribute(a, "DataverseColumn")
+            || semantics.IsAttribute(a, "JsonInclude"));
+        if (!hasSetter && !mappedExplicitly && !IsFilledByConstructor(property))
+            return new ClassifiedProperty(property, PropertyRole.Ignored);
 
         if (semantics.IsNavigation(property.Type))
             return new ClassifiedProperty(property, PropertyRole.Left);
@@ -276,6 +278,30 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
         return name.Contains('@', StringComparison.Ordinal) || name.StartsWith('_')
             ? new ClassifiedProperty(property, PropertyRole.Left)
             : new ClassifiedProperty(property, PropertyRole.Mapped, name, type);
+    }
+
+    // The constructor System.Text.Json uses takes the property: the one marked [JsonConstructor], or the only public one
+    // (a primary constructor counts) when it has parameters. As the library reads it, from the declaration at hand.
+    private bool IsFilledByConstructor(PropertyDeclarationSyntax property)
+    {
+        if (property.Parent is not TypeDeclarationSyntax type)
+            return false;
+
+        var constructors = type.Members.OfType<ConstructorDeclarationSyntax>().Where(c => !c.Modifiers.Any(SyntaxKind.StaticKeyword)).ToList();
+        var parameters = constructors
+            .FirstOrDefault(c => c.AttributeLists.SelectMany(l => l.Attributes).Any(a => semantics.IsAttribute(a, "JsonConstructor")))
+            ?.ParameterList;
+        if (parameters is null)
+        {
+            var visible = constructors.Where(c => c.Modifiers.Any(SyntaxKind.PublicKeyword)).Select(c => c.ParameterList).ToList();
+            if (type.ParameterList is { } primary)
+                visible.Add(primary);
+            if (visible.Count == 1 && visible[0].Parameters.Count > 0)
+                parameters = visible[0];
+        }
+
+        var name = property.Identifier.ValueText;
+        return parameters?.Parameters.Any(p => string.Equals(p.Identifier.ValueText, name, StringComparison.OrdinalIgnoreCase)) == true;
     }
 
     // [JsonIgnore] takes the property out of the model only when it always applies, as the library reads it: a

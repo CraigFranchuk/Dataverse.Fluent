@@ -62,7 +62,6 @@ public class ParityTests
     [Theory]
     [InlineData(nameof(ParityModel.Unmapped), nameof(PropertyRole.Unmapped))]
     [InlineData(nameof(ParityModel.Backed), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.GetOnly), nameof(PropertyRole.Unmapped))]
     [InlineData(nameof(ParityModel.InitOnly), nameof(PropertyRole.Unmapped))]
     [InlineData(nameof(ParityModel.Virtual), nameof(PropertyRole.Unmapped))]
     [InlineData(nameof(ParityModel.PrivateSetter), nameof(PropertyRole.Unmapped))]
@@ -74,11 +73,21 @@ public class ParityTests
     [InlineData(nameof(ParityModel.MappedByConstant), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
-    [InlineData(nameof(ParityModel.Computed), nameof(PropertyRole.Left))]
-    [InlineData(nameof(ParityModel.ComputedWithBody), nameof(PropertyRole.Left))]
+    [InlineData(nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]
     public void AColumn_IsMatched_Checked_OrLeft(string property, string role)
     {
         Assert.Equal(DataverseMemberKind.Column, Kinds[property]);
         Assert.Equal(role, Roles[property].ToString());
+    }
+
+    // No set or init accessor and no mapping: computed, so neither side treats it as a column.
+    [Theory]
+    [InlineData(nameof(ParityModel.GetOnly))]
+    [InlineData(nameof(ParityModel.Computed))]
+    [InlineData(nameof(ParityModel.ComputedWithBody))]
+    public void AComputedProperty_IsIgnored(string property)
+    {
+        Assert.Equal(DataverseMemberKind.Ignored, Kinds[property]);
+        Assert.Equal(PropertyRole.Ignored, Roles[property]);
     }
 }

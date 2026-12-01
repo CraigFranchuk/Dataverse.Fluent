@@ -159,7 +159,7 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(N(Scaffolded), text);
         Assert.Empty(result.Misses);
         Assert.Equal(1, result.Models);
-        Assert.Equal(new ScaffoldSkip("Incident.Summary", "it is computed, and the client still sends it as a column unless it has [JsonIgnore]"), Assert.Single(result.Skipped));
+        Assert.Empty(result.Skipped); // Summary is computed, which the client leaves alone
         // DueDate, Revenue, CustomerId and FollowUpBy; the types that already hold their column are kept as written.
         Assert.Equal(4, result.Changes.Count(c => c.TypeChanged));
         Assert.Contains(result.Changes, c => c is { Location: "Incident.CustomerId", Description: "mapped to the lookup 'customerid' (account, contact); type Guid -> DataverseReference?" });
@@ -446,7 +446,7 @@ public class ScaffoldTests : IDisposable
     }
 
     [Fact]
-    public async Task AComputedProperty_IsNotAColumn_ButOneWithABackingFieldIs()
+    public async Task AComputedProperty_IsLeftAlone_ButOneWithABackingFieldIsAColumn()
     {
         var (text, result) = await ScaffoldAsync("""
             [DataverseEntity("incident", "incidents")]
@@ -469,7 +469,8 @@ public class ScaffoldTests : IDisposable
         Assert.Contains("    [DataverseColumn(\"title\")]\n    public string Title\n", text);
         Assert.Equal("Incident.Title", Assert.Single(result.Changes).Location);
         Assert.Empty(result.Misses);
-        Assert.Equal(["Incident.DisplayName", "Incident.Shout"], result.Skipped.Select(s => s.Location));
+        // No set or init accessor and no mapping: the client neither selects nor writes them, so there is nothing to report.
+        Assert.Empty(result.Skipped);
     }
 
     [Theory]
@@ -705,7 +706,7 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(N(Scaffolded), await File.ReadAllTextAsync(path, Ct));
         Assert.Contains("Incident.cs", output);
         Assert.Contains("  Incident.Revenue  mapped to 'revenue'; type double -> decimal?", output);
-        Assert.Contains("1 model read: 11 changes, 4 types changed, 0 not matched, 1 left as it is.", output);
+        Assert.Contains("1 model read: 11 changes, 4 types changed, 0 not matched, 0 left as they are.", output);
         Assert.Contains("A changed type can break code that uses the property", output);
         // Metadata reads only.
         Assert.All(_environment.Transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
@@ -761,10 +762,9 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(ExitCodes.Success, exit);
         Assert.Contains(N("""
             Left as they are (validate checks them):
-              Incident.Summary  it is computed, and the client still sends it as a column unless it has [JsonIgnore]
               Incident.CustomerId  it is mapped to 'customerid' as a column, and that is a lookup on the table
 
-            1 model read: 0 changes, 0 types changed, 0 not matched, 2 left as they are.
+            1 model read: 0 changes, 0 types changed, 0 not matched, 1 left as it is.
             """), N(_output.ToString()));
     }
 
