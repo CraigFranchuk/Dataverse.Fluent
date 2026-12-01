@@ -390,7 +390,7 @@ public class ValidatorTests
         public int? IsEscalated { get; set; }
 
         [JsonPropertyName("requestedroles")]
-        public int[]? RequestedRoles { get; set; }
+        public List<string>? RequestedRoles { get; set; }
 
         [JsonPropertyName("title")]
         [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -409,7 +409,7 @@ public class ValidatorTests
         Assert.Equal("Use decimal?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.Revenue)).Suggestion);
         Assert.Equal("Use int?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.Quantity)).Suggestion);
         Assert.Equal("Use bool?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.IsEscalated)).Suggestion);
-        Assert.Equal("Use string.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.RequestedRoles)).Suggestion);
+        Assert.Equal("Use List<int>? or a list of an enum.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.RequestedRoles)).Suggestion);
 
         var lossy = Single(report, SchemaCodes.LossyType, nameof(TypeMistakes.Discount));
         Assert.Equal(SchemaSeverity.Warning, lossy.Severity);
@@ -758,6 +758,36 @@ public class ValidatorTests
 
         [JsonPropertyName("@odata.etag")]
         public string? ETag { get; set; }
+    }
+
+    public enum CaseCategory
+    {
+        Billing = 100000000,
+        Shipping = 100000001,
+        Retired = 100000009
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class MultiSelectCase
+    {
+        [JsonPropertyName("categories")]
+        public List<CaseCategory>? Categories { get; set; }
+
+        [JsonPropertyName("tags")]
+        public int[]? Tags { get; set; }
+    }
+
+    [Fact]
+    public async Task AMultiSelectColumn_MapsAsAList_AndItsEnumMembersAreChecked()
+    {
+        var environment = Environment();
+        environment["incident"].MultiSelect("categories", 100000000, 100000001).MultiSelect("tags", 1, 2);
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(MultiSelectCase));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.EnumValueNotAnOption, nameof(MultiSelectCase.Categories)), (finding.Code, finding.Property!.Name));
+        Assert.Contains("Retired = 100000009", finding.Message, StringComparison.Ordinal);
     }
 
     public enum CasePriority

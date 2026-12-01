@@ -25,6 +25,7 @@ Highest priority first:
 | `Dataverse:ClientId` | Yes | App registration (client) id |
 | `Dataverse:ClientSecret` | `ClientCredentials` only | Client secret |
 | `Dataverse:AccountAlternateKeyColumn` | No | A text column on Account with a single-column alternate key. Without it the alternate-key tests are skipped; see [Environment-specific tests](#environment-specific-tests) |
+| `Dataverse:IncidentMultiSelectColumn` | No | A multi-select choice column on Incident (Case) with at least two options. Without it the multi-select tests are skipped; see [Environment-specific tests](#environment-specific-tests) |
 
 ### User secrets
 
@@ -40,6 +41,7 @@ dotnet user-secrets set "Dataverse:TenantId" "<tenant-id>"
 dotnet user-secrets set "Dataverse:ClientId" "<client-id>"
 dotnet user-secrets set "Dataverse:ClientSecret" "<client-secret>"
 dotnet user-secrets set "Dataverse:AccountAlternateKeyColumn" "<column>"   # optional
+dotnet user-secrets set "Dataverse:IncidentMultiSelectColumn" "<column>"  # optional
 
 dotnet user-secrets list     # verify
 dotnet user-secrets remove "Dataverse:ClientSecret"   # remove one
@@ -171,6 +173,9 @@ environment does not have by default, and are skipped without it:
   `[Trait("Requires", "AccountAlternateKey")]` run when `Dataverse:AccountAlternateKeyColumn` names a text column with
   an active single-column alternate key on Account. If the setting names a column without an active key, the tests
   fail with a message saying so, rather than skipping.
+- **Multi-select choices.** No standard table has a multi-select choice column out of the box. `MultiSelectTests` and
+  `Contracts/MultiSelectContractTests` run when `Dataverse:IncidentMultiSelectColumn` names one on Incident (Case)
+  with at least two options; they create an account and a case, and read the column's options from metadata.
 - **Change tracking.** `DeltaQueryTests` need the Sales competitor table, with change tracking enabled.
 
 **Contract tests** (`Contracts/`, `[Trait("Category", "Contract")]`) check Dataverse's own behaviour that the library

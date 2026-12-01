@@ -174,6 +174,13 @@ internal sealed class ModelChecker
         if (_options.CheckChoiceEnums && column.IsChoice && Underlying(member.Property.PropertyType) is { IsEnum: true } enumType && !HasConverter(member.Property))
             await CheckEnumAsync(table, column, member, enumType, ct).ConfigureAwait(false);
 
+        // A multi-select column mapped as a list of an enum: its members are checked against the options in the same way.
+        if (_options.CheckChoiceEnums && column.IsMultiSelectChoice && ClrTypeRules.MultiSelectValueType(member.Property.PropertyType) is { IsEnum: true } valueEnum
+            && !HasConverter(member.Property))
+        {
+            await CheckEnumAsync(table, column, member, valueEnum, ct).ConfigureAwait(false);
+        }
+
         CheckWritable(column, member);
         CheckDefaultWritten(column, member);
     }

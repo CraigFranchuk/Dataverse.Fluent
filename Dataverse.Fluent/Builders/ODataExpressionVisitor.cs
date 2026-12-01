@@ -53,6 +53,8 @@ internal class ODataExpressionVisitor : ExpressionVisitor
 
     protected override Expression VisitBinary(BinaryExpression node)
     {
+        MultiSelectColumn.ThrowIfCompared(node);
+
         // Dataverse rejects every OData arithmetic operator (HTTP 501), so an expression that needs one has no
         // translation. Values that do not depend on the record were already computed on the client.
         if (node.NodeType is ExpressionType.Add or ExpressionType.AddChecked or ExpressionType.Subtract
@@ -425,6 +427,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
 
     private Expression VisitEnumerableContains(Expression source, Expression item)
     {
+        // x.Colours.Contains(value) on a multi-select column: the ContainValues query function.
+        if (MultiSelectColumn.TryGet(source, out var multiSelect))
+        {
+            PushMultiSelect("ContainValues", multiSelect, item);
+            return source;
+        }
+
         // On .NET 10+ the source may be wrapped in ReadOnlySpan<T>.op_Implicit, which EvaluateValue unwraps.
         var collection = PartialEvaluator.EvaluateValue(source);
         if (collection is not IEnumerable enumerable)
@@ -461,8 +470,24 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         return source;
     }
 
+    // A multi-select query function, with the value as text (a number is rejected; checked 2026-12-01).
+    private void PushMultiSelect(string function, MemberExpression column, Expression item)
+    {
+        var value = PartialEvaluator.EvaluateValue(item);
+        var name = EntityTypeMetadata.GetLogicalName(RecordMember.Of(column));
+        _operandStack.Push($"Microsoft.Dynamics.CRM.{function}(PropertyName='{name}',PropertyValues={FormatFunctionValues([value])})");
+    }
+
     protected override Expression VisitUnary(UnaryExpression node)
     {
+        // Dataverse rejects not() around a query function ("Not operator along with the Custom Named Condition operators
+        // is not allowed", 0x80060888; checked 2026-12-01), so !x.Colours.Contains(value) is DoesNotContainValues.
+        if (node.NodeType == ExpressionType.Not && MultiSelectColumn.TryGetContains(node.Operand, out var column, out var item))
+        {
+            PushMultiSelect("DoesNotContainValues", column, item);
+            return node;
+        }
+
         if (node.NodeType == ExpressionType.Not)
         {
             Visit(node.Operand);

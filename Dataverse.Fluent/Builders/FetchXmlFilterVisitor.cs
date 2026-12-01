@@ -54,6 +54,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
     protected override Expression VisitBinary(BinaryExpression node)
     {
+        MultiSelectColumn.ThrowIfCompared(node);
+
         Visit(node.Left);
         var left = _operandStack.Pop();
 
@@ -206,6 +208,15 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
     private Expression VisitEnumerableContains(Expression source, Expression item)
     {
+        // x.Colours.Contains(value) on a multi-select column: the contain-values operator.
+        if (MultiSelectColumn.TryGet(source, out var multiSelect))
+        {
+            var value = FormatValue(PartialEvaluator.EvaluateValue(item)).Text;
+            var name = EntityTypeMetadata.GetLogicalName(RecordMember.Of(multiSelect));
+            _operandStack.Push(new Operand($"<condition attribute=\"{name}\" operator=\"contain-values\"><value>{value}</value></condition>"));
+            return source;
+        }
+
         // On .NET 10+ the source may be wrapped in ReadOnlySpan<T>.op_Implicit, which EvaluateValue unwraps.
         var collection = PartialEvaluator.EvaluateValue(source);
         if (collection is not IEnumerable enumerable)
@@ -288,6 +299,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         ["not-null"] = "null",
         ["in"] = "not-in",
         ["not-in"] = "in",
+        ["contain-values"] = "not-contain-values",
+        ["not-contain-values"] = "contain-values",
     };
 
     private static string NegateFilter(string xml)
