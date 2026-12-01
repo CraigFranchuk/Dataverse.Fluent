@@ -4,6 +4,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent
+
+- Fixed: a property named in an expression could be sent under a different name from the one payloads and reads use
+  ([#19](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/19)). An expression holds the member the compiler
+  bound to: the interface member in a method generic over an interface (`where T : IHasName`), the base declaration
+  of an overridden property, or the base property hidden by a `new` one. Its name was resolved from that member, which
+  carries none of the model's attributes, so `Where(x => x.Name == "a")` could send `name` while `SetFrom` wrote
+  `fullname`. `$select`, `$filter`, `$orderby`, navigation paths, query functions, `Set(x => ...)`, `SetFromExcept`,
+  alternate keys, bulk keys, annotation and association keys and FetchXML now use the record type's own property, as
+  `SetFrom`, `SelectAll()` and reads do. **A query that relied on the old name now sends the mapped column.**
+
 ## 1.3.0 (2026-11-20)
 
 ### Dataverse.Fluent

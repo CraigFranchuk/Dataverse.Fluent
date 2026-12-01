@@ -8,7 +8,8 @@ namespace Dataverse.Fluent.Builders.Expressions;
 /// (<c>x =&gt; new { x.Name, x.Revenue }</c>, <c>x =&gt; new Dto { Name = x.Name }</c>).
 /// </summary>
 /// <remarks>
-/// Only direct members of the lambda parameter are accepted. Anything else, such as a computed value
+/// A member is returned as the record type's own property (see <see cref="RecordMember"/>), so its name is the one
+/// payloads use. Only direct members of the lambda parameter are accepted. Anything else, such as a computed value
 /// (<c>x.Name.ToUpper()</c>) or a member of a related record (<c>x.PrimaryContact.FullName</c>), throws
 /// rather than being dropped or mapped to the wrong column.
 /// </remarks>
@@ -98,10 +99,9 @@ internal static class MemberPathExtractor
             expression = StripConversions(nullable);
         }
 
-        if (expression is MemberExpression { Expression: { } owner } access
-            && StripConversions(owner) is ParameterExpression)
+        if (expression is MemberExpression { Expression: { } owner } access && RecordMember.IsParameter(owner))
         {
-            member = access.Member;
+            member = RecordMember.Of(access);
             return true;
         }
 
@@ -109,12 +109,7 @@ internal static class MemberPathExtractor
         return false;
     }
 
-    private static Expression StripConversions(Expression expression)
-    {
-        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
-            expression = convert.Operand;
-        return expression;
-    }
+    private static Expression StripConversions(Expression expression) => RecordMember.StripConversions(expression);
 
     private static ArgumentException Unsupported(LambdaExpression selector, string part)
         => new(
