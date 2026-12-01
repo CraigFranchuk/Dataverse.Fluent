@@ -204,6 +204,23 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
+        public void AddLookupTarget_OnAnOverrideThatKeepsTheOverriddenTargets_IsNotApplied()
+        {
+            // Its own target would replace the inherited list rather than add to it.
+            var source = Model.Replace(
+                "[DataverseLookupTarget(\"account\", \"account\", \"customerid\")]\n    public DataverseReference? CustomerId",
+                "public override DataverseReference? CustomerId",
+                StringComparison.Ordinal);
+            Assert.NotEqual(Model, source);
+
+            var (text, plan) = Fix(source, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")));
+
+            Assert.Equal("the property overrides one whose [DataverseLookupTarget] attributes it keeps: add the target to the overridden property.",
+                Assert.Single(plan.Outcomes).NotAppliedBecause);
+            Assert.DoesNotContain("customerid_contact", text, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void SetLookupTarget_ReplacesTheTargetsEntitySetAndNavigationProperty()
         {
             var (text, _) = Fix(Model, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.SetLookupTarget("account", "accounts", "customerid_account")));

@@ -269,7 +269,7 @@ internal sealed class EntityTypeMetadata
         if (property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
             return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
-        var targets = property.GetCustomAttributes<DataverseLookupTargetAttribute>().ToList();
+        var targets = DeclaredTargets(property);
         var isReference = property.PropertyType == typeof(DataverseReference);
 
         if (property.GetCustomAttribute<DataverseLookupAttribute>() is { } lookup)
@@ -334,6 +334,39 @@ internal sealed class EntityTypeMetadata
         }
 
         return new EntityMember(property, EntityMemberKind.Navigation, name, ToLogicalName(name), null, []);
+    }
+
+    // The targets of the most derived declaration that has any: an override that declares targets replaces the list of
+    // the property it overrides, and one that declares none keeps it. [DataverseLookupTarget] allows several and is
+    // inherited, so reading it with inheritance would return both lists together.
+    private static List<DataverseLookupTargetAttribute> DeclaredTargets(PropertyInfo property)
+    {
+        for (var declaration = property; declaration is not null; declaration = Overridden(declaration))
+        {
+            var targets = declaration.GetCustomAttributes<DataverseLookupTargetAttribute>(inherit: false).ToList();
+            if (targets.Count > 0)
+                return targets;
+        }
+
+        return [];
+    }
+
+    // The property an override overrides, declared on the nearest base type; null for a property that overrides
+    // nothing, including one that hides another with 'new'.
+    private static PropertyInfo? Overridden(PropertyInfo property)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        if (accessor is null || accessor.GetBaseDefinition().DeclaringType == accessor.DeclaringType)
+            return null;
+
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var type = property.DeclaringType?.BaseType; type is not null; type = type.BaseType)
+        {
+            if (type.GetProperty(property.Name, Declared) is { } declared)
+                return declared;
+        }
+
+        return null;
     }
 
     private static List<DataverseLookupTargetAttribute> ValidateTargets(

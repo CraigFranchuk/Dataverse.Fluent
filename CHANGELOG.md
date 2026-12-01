@@ -78,6 +78,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `[JsonExtensionData]`, an annotation, a lookup mapped by its `_x_value` name (which Dataverse rejects), or a
     property without a public getter. It used to write it. `Set("name", value)` still writes any name, and `Set` still
     writes a `[DataverseReadOnly]` property.
+- Fixed: an overridden polymorphic lookup that repeated its `[DataverseLookupTarget]`s was rejected with "declares the
+  target 'account' more than once" ([#28](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/28)): the attribute
+  is inherited, so the base property's targets and the override's were read together. The targets now come from the
+  most derived declaration that lists any: an override that declares targets replaces the overridden list, so it can
+  narrow it, and one that declares none keeps it. The `dataverse-fluent fix` command no longer adds a target to an
+  override that keeps the overridden targets, which would replace them; it asks for the target on the overridden
+  property instead.
 
 ### Dataverse.Fluent.Schema
 

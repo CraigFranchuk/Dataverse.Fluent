@@ -9,6 +9,10 @@ namespace Dataverse.Fluent;
 /// its own: <c>customerid_account</c> for a customer, <c>ownerid</c> for both owner targets, and
 /// <c>regardingobjectid_account_task</c> for the regarding lookup of a task. The names are in each table's
 /// <c>$metadata</c> or the Dataverse Web API reference.
+/// <para>
+/// On an overridden property, the targets of the most derived declaration that lists any are used: an override that
+/// declares targets replaces the overridden property's list, and one that declares none keeps it.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
