@@ -92,6 +92,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `[JsonRequired]` is still enforced, now also on a polymorphic lookup, whose ID the response must then contain. Types
   that are not mapped to a table, such as action and function responses, keep `required` as System.Text.Json applies
   it.
+- Changed (**breaking**): a property with no `set` or `init` accessor is no longer a column
+  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)). A computed property such as
+  `public string Display => First + "!";` was requested by `SelectAll()` (`$select=...,display`) and written by
+  `SetFrom`, batches and bulk operations, though no response can fill it. It is now ignored, and `Set` on it throws
+  `ArgumentException`. It is still a column when a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
+  `[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or when the constructor System.Text.Json creates the
+  type with takes it, as in an immutable class. The `dataverse-fluent scaffold` command no longer lists such a property
+  as left for `validate`.
 
 ### Dataverse.Fluent.Schema
 

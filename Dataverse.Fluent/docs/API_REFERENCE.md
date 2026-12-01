@@ -203,7 +203,10 @@ A property whose type is a mapped entity, or a collection of one, is a navigatio
 is first used, because it would be selected and written as a column: map the related type with `[DataverseEntity]` or
 `[EntitySet]`, or mark the property `[JsonIgnore]`. A dictionary is an error too. `string`, `byte[]`, a collection of
 values (`List<int>`), and `object`, `JsonElement`, `JsonDocument` or `JsonNode` for a column read as raw JSON are
-columns. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules; see
+columns. A property with no `set` or `init` accessor, such as `public string Display => First + "!";`, is computed: it
+is neither selected nor written, unless a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
+`[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or the constructor System.Text.Json creates the type with
+fills it. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules; see
 [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
 
 `DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and

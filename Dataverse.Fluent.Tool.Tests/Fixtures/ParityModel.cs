@@ -56,6 +56,10 @@ public class ParityModel
         get { return "computed"; }
     }
 
+    // Computed, but mapped explicitly: a column the client writes.
+    [DataverseColumn("description")]
+    public string MappedComputed => "computed";
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? IgnoredWhenNull { get; set; }
 
