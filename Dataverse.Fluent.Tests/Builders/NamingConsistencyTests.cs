@@ -94,6 +94,47 @@ public class NamingConsistencyTests
         Assert.Equal($"{{\"new_generatedid\":\"{id}\",\"new_title\":\"t\"}}", requests[1].Body);
     }
 
+    // Used only by the test below: the resolver it registers answers for this type alone.
+    [EntitySet("lates")]
+    private class LateEntity
+    {
+        public string? Title { get; set; }
+    }
+
+    private sealed class LateResolver : IDataverseNameResolver
+    {
+        public string? ResolvePropertyName(MemberInfo member)
+            => member.DeclaringType == typeof(LateEntity) ? "new_title" : null;
+
+        public string? ResolveEntitySetName(Type type) => null;
+    }
+
+    [Fact]
+    public async Task CustomResolver_RegisteredAfterTheTypeWasUsed_AppliesToUrlPayloadAndDeserialization()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (client, requests) = CreateClient(
+            new { value = new[] { new Dictionary<string, object> { ["title"] = "before" } } },
+            new { },
+            new { value = new[] { new Dictionary<string, object> { ["new_title"] = "after" } } },
+            new { });
+
+        // Read and written before the resolver exists, so System.Text.Json has built the type's metadata.
+        var before = await client.Query<LateEntity>().Select(e => e.Title).GetListAsync(ct);
+        await client.Entity<LateEntity>().SetFrom(new LateEntity { Title = "t" }).CreateAsync(ct);
+
+        DataverseTypeMapping.RegisterResolver(new LateResolver());
+
+        var after = await client.Query<LateEntity>().Select(e => e.Title).GetListAsync(ct);
+        await client.Entity<LateEntity>().SetFrom(new LateEntity { Title = "t" }).CreateAsync(ct);
+
+        Assert.Equal("before", before[0].Title);
+        Assert.Equal("{\"title\":\"t\"}", requests[1].Body);
+        Assert.EndsWith("lates?$select=new_title", requests[2].Url);
+        Assert.Equal("after", after[0].Title);
+        Assert.Equal("{\"new_title\":\"t\"}", requests[3].Body);
+    }
+
     [Fact]
     public async Task ActionRequest_KeepsPascalCaseParameterNames()
     {
