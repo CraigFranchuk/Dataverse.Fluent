@@ -134,6 +134,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   matches none of them). A column as the text of `Contains`, `StartsWith` or `EndsWith` (`a.Name.Contains(a.Other)`)
   now throws `NotSupportedException` in both OData and FetchXML filters: FetchXML matched the column's name as text,
   and Dataverse rejects the OData form.
+- Fixed: a nullable boolean column cast to `bool` and used as the condition returned every record
+  ([#47](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/47)). `Where(x => (bool)x.CreditOnHold)` sent the
+  bare column (`$filter=creditonhold`, or the attribute name as text in FetchXML), which Dataverse accepts and ignores,
+  and in FetchXML `!(bool)x.CreditOnHold` also lost its negation. A cast column is now compared with `true`, as
+  `x.CreditOnHold.Value` already was.
 
 ### Dataverse.Fluent.Schema
 

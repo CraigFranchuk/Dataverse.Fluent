@@ -272,6 +272,16 @@ public class ODataExpressionVisitorTests
         Assert.Equal("related/flag eq true", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => x.Related.Enabled));
     }
 
+    // A cast was not recognised, so the bare column was sent and every row returned (#47).
+    [Fact]
+    public void ToODataFilter_CastBoolean_IsComparedWithTrue()
+    {
+        Assert.Equal("flag eq true", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => (bool)x.Flag!));
+        Assert.Equal("not (flag eq true)", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => !(bool)x.Flag!));
+        Assert.Equal("flag eq true and related/flag eq true",
+            new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => (bool)x.Flag! && x.Related.Enabled));
+    }
+
     [Fact]
     public void ToODataFilter_BooleanComparisonsAndCapturedFlags_AreUnchanged()
     {

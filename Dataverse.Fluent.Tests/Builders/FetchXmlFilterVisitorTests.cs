@@ -169,6 +169,16 @@ namespace Dataverse.Fluent.Tests.Builders
                 new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => a.Employees > 1 && a.CreditOnHold!.Value));
         }
 
+        // A cast was not recognised: the attribute name was sent as text, and !(bool)x lost its negation (#47).
+        [Fact]
+        public void ToFetchXmlFilter_CastBoolean_IsAnEqualsTrueCondition()
+        {
+            Assert.Equal("<condition attribute=\"creditonhold\" operator=\"eq\" value=\"1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => (bool)a.CreditOnHold!));
+            Assert.Equal("<condition attribute=\"creditonhold\" operator=\"ne\" value=\"1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => !(bool)a.CreditOnHold!));
+        }
+
         private sealed class FlagAccount
         {
             [System.Text.Json.Serialization.JsonPropertyName("donotemail")]
