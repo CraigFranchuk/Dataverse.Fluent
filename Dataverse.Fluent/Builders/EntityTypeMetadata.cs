@@ -25,7 +25,7 @@ internal enum EntityMemberKind
     /// <summary>A related record or collection: read from <c>$expand</c>, never written or selected.</summary>
     Navigation,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>.</summary>
+    /// <summary>Excluded with <c>[JsonIgnore]</c>, or a <c>[JsonExtensionData]</c> property: filled on read, never selected or written.</summary>
     Ignored
 }
 
@@ -238,9 +238,11 @@ internal sealed class EntityTypeMetadata
 
         var type = property.PropertyType;
 
-        // Captures what the other properties do not map; how it is read and written is settled separately.
+        // Captures what the other properties do not map: annotations such as @odata.etag and formatted values, and
+        // columns the model leaves out. It is filled on read, but is not a column: never selected, and never written,
+        // so a record read and sent back with SetFrom does not return what it captured.
         if (property.GetCustomAttribute<JsonExtensionDataAttribute>() is not null)
-            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+            return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
         // A column's value read as raw JSON, chosen on purpose: written back as it was read.
         if (IsRawJson(type))

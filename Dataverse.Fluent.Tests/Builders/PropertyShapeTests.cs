@@ -173,8 +173,8 @@ public class PropertyShapeTests
         => Assert.Equal(kind, Kind<AccountWithAcceptedShapes>(property));
 
     [Fact]
-    public void ExtensionData_IsNotRejected()
-        => Assert.Equal(DataverseMemberKind.Column, Kind<AccountWithAcceptedShapes>(nameof(AccountWithAcceptedShapes.Extra)));
+    public void ExtensionData_IsNotRejected_ButIgnored()
+        => Assert.Equal(DataverseMemberKind.Ignored, Kind<AccountWithAcceptedShapes>(nameof(AccountWithAcceptedShapes.Extra)));
 
     [Fact]
     public void ARecordTypeMappedByAResolver_IsANavigationProperty()

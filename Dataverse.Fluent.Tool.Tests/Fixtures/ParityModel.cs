@@ -83,6 +83,10 @@ public class ParityModel
     [DataverseColumn("title")]
     public string? IgnoredAndMapped { get; set; }
 
+    // Captures what the model does not map: filled on read, never selected or written.
+    [JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? ExtensionData { get; set; }
+
     // ───── Lookups ─────
 
     [DataverseLookup("primarycontactid", "contacts")]

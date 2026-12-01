@@ -198,7 +198,7 @@ internal enum PropertyRole
     /// <summary>Not part of the model: not public, static, or without a getter.</summary>
     None,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>.</summary>
+    /// <summary>Excluded with <c>[JsonIgnore]</c>, or a <c>[JsonExtensionData]</c> property: filled on read, never selected or written.</summary>
     Ignored,
 
     /// <summary>Mapped with <c>[DataverseLookup]</c>: the <c>fix</c> command corrects those.</summary>
@@ -247,6 +247,10 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
                     return new ClassifiedProperty(property, PropertyRole.Left, Reason: "its [JsonIgnore] condition could not be read");
             }
         }
+
+        // Captures what the other properties do not map; the library never selects or writes it.
+        if (attributes.Any(a => semantics.IsAttribute(a, "JsonExtensionData")))
+            return new ClassifiedProperty(property, PropertyRole.Ignored);
 
         if (attributes.Any(a => semantics.IsAttribute(a, "DataverseLookup") || semantics.IsAttribute(a, "DataverseLookupTarget")))
             return new ClassifiedProperty(property, PropertyRole.Lookup);
