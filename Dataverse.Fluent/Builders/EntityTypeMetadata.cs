@@ -99,6 +99,18 @@ internal sealed class EntityTypeMetadata
     private EntityTypeMetadata(Type type)
     {
         Type = type;
+        var members = RecordProperties(type).ConvertAll(p => Classify(type, p));
+        Members = members;
+        _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The public instance properties of <paramref name="type"/> that are mapped, one per name, in declaration order.
+    /// Indexers and properties without a getter are left out. Of a property hidden with <c>new</c> and the one that
+    /// hides it, the most derived one is the type's property, as it is for System.Text.Json.
+    /// </summary>
+    internal static List<PropertyInfo> RecordProperties(Type type)
+    {
         var properties = new List<PropertyInfo>();
 
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -106,8 +118,6 @@ internal sealed class EntityTypeMetadata
             if (property.GetIndexParameters().Length > 0 || property.GetMethod is null)
                 continue;
 
-            // A property hidden with 'new' is returned along with the one that hides it. The most derived one is the
-            // type's property, as it is for System.Text.Json.
             var hidden = properties.FindIndex(p => p.Name == property.Name);
             if (hidden < 0)
                 properties.Add(property);
@@ -115,9 +125,7 @@ internal sealed class EntityTypeMetadata
                 properties[hidden] = property;
         }
 
-        var members = properties.ConvertAll(p => Classify(type, p));
-        Members = members;
-        _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
+        return properties;
     }
 
     /// <summary>The POCO type.</summary>

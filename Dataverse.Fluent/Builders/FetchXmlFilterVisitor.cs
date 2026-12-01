@@ -124,17 +124,17 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             return node;
         }
 
-        if (node.Expression?.NodeType == ExpressionType.Parameter)
+        if (RecordMember.IsParameter(node.Expression))
         {
-            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(node.Member), IsAttribute: true));
+            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(RecordMember.Of(node)), IsAttribute: true));
             return node;
         }
 
         // A polymorphic lookup's Id (x.CustomerId.Id) is the lookup attribute itself.
         if (node.Member.DeclaringType == typeof(DataverseReference) && node.Member.Name == nameof(DataverseReference.Id)
-            && node.Expression is MemberExpression { Expression.NodeType: ExpressionType.Parameter } reference)
+            && node.Expression is MemberExpression reference && RecordMember.IsParameter(reference.Expression))
         {
-            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(reference.Member), IsAttribute: true));
+            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(RecordMember.Of(reference)), IsAttribute: true));
             return node;
         }
 

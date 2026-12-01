@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dataverse.Fluent.Builders.Expressions;
 using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Builders;
@@ -471,38 +472,9 @@ public sealed class AnnotationBuilder
         return $"{_regardingEntitySet}({AlternateKeyFormatter.FormatCompositeKey(_regardingAlternateKey, KeyPlacement.JsonBody)})";
     }
 
+    // The name payloads use for the property, as everywhere else a property is named by a selector.
     private static string GetJsonPropertyName<T, TProperty>(Expression<Func<T, TProperty>> propertyExpression)
-    {
-        MemberExpression? memberExpression = null;
-
-        // Handle direct property access: x => x.Property
-        if (propertyExpression.Body is MemberExpression directMember)
-        {
-            memberExpression = directMember;
-        }
-        // Handle converted expressions (e.g., x => (object)x.Property or nullable conversions)
-        else if (propertyExpression.Body is UnaryExpression unaryExpression
-                 && unaryExpression.Operand is MemberExpression convertedMember)
-        {
-            memberExpression = convertedMember;
-        }
-
-        if (memberExpression == null)
-        {
-            throw new ArgumentException(
-                "Expression must be a simple property accessor (e.g., x => x.PropertyName)",
-                nameof(propertyExpression));
-        }
-
-        if (memberExpression.Member is not PropertyInfo)
-        {
-            throw new ArgumentException(
-                "Expression must reference a property",
-                nameof(propertyExpression));
-        }
-
-        return ODataPropertyNameCache.GetODataPropertyName(memberExpression.Member);
-    }
+        => MemberPathExtractor.GetPropertyName(propertyExpression);
 
     private static string InferMimeType(string fileName)
     {

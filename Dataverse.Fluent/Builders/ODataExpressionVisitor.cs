@@ -193,7 +193,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
 
         // A polymorphic lookup's Id (x.CustomerId.Id) filters on the lookup value, "_customerid_value".
         if (node.Member.DeclaringType == typeof(DataverseReference)
-            && node.Expression is MemberExpression { Expression.NodeType: ExpressionType.Parameter } reference)
+            && node.Expression is MemberExpression reference && RecordMember.IsParameter(reference.Expression))
         {
             if (node.Member.Name != nameof(DataverseReference.Id))
             {
@@ -202,13 +202,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                     "or on a column of the related table through $expand.");
             }
 
-            _operandStack.Push(GetODataPropertyName(reference.Member));
+            _operandStack.Push(GetODataPropertyName(reference));
             return node;
         }
 
-        if (node.Expression?.NodeType == ExpressionType.Parameter)
+        if (RecordMember.IsParameter(node.Expression))
         {
-            var propertyName = GetODataPropertyName(node.Member);
+            var propertyName = GetODataPropertyName(node);
             _operandStack.Push(propertyName);
         }
         else if (TryGetNavigationPath(node, out var navigationPath))
@@ -338,9 +338,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             column = convert.Operand;
 
         string propertyName;
-        if (column is MemberExpression { Expression: ParameterExpression } member)
+        if (column is MemberExpression member && RecordMember.IsParameter(member.Expression))
         {
-            propertyName = EntityTypeMetadata.GetLogicalName(member.Member);
+            propertyName = EntityTypeMetadata.GetLogicalName(RecordMember.Of(member));
         }
         else
         {
@@ -447,7 +447,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         if (item is MemberExpression { Member.Name: "Value", Expression: { } nullable } && IsNullableType(nullable.Type))
             item = nullable;
 
-        if (item is not MemberExpression { Expression: ParameterExpression } column)
+        if (item is not MemberExpression column || !RecordMember.IsParameter(column.Expression))
         {
             throw new NotSupportedException(
                 $"'{item}' cannot be used with Contains(): the item must be a column of the record (e.g., ids.Contains(x.AccountId)).");
@@ -456,7 +456,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         if (values.Contains(null))
             throw new NotSupportedException("The collection used in Contains() cannot contain null; test the column for null separately.");
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(column.Member);
+        var propertyName = EntityTypeMetadata.GetLogicalName(RecordMember.Of(column));
         _operandStack.Push($"Microsoft.Dynamics.CRM.In(PropertyName='{propertyName}',PropertyValues={FormatFunctionValues(values)})");
         return source;
     }
@@ -489,10 +489,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         return node;
     }
 
-    private static string GetODataPropertyName(MemberInfo member)
-    {
-        return ODataPropertyNameCache.GetODataPropertyName(member);
-    }
+    // The name of the record type's own property, which is the name payloads use.
+    private static string GetODataPropertyName(MemberExpression node)
+        => ODataPropertyNameCache.GetODataPropertyName(RecordMember.Of(node));
 
     /// <summary>
     /// Attempts to translate a member-access chain rooted at the lambda parameter
@@ -516,11 +515,12 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             if (me != node && (me.Type.IsValueType || me.Type == typeof(string)))
                 return false;
 
-            segments.Push(GetODataPropertyName(me.Member));
-            current = me.Expression;
+            // Each segment is resolved against the type it is read from: the record, then each related record.
+            segments.Push(GetODataPropertyName(me));
+            current = me.Expression is null ? null : RecordMember.StripConversions(me.Expression);
         }
 
-        if (current?.NodeType != ExpressionType.Parameter || segments.Count < 2)
+        if (current is not ParameterExpression || segments.Count < 2)
         {
             // Either not rooted at the parameter, or a single-hop member (handled elsewhere).
             return false;

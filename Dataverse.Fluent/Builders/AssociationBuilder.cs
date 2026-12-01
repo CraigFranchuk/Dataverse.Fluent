@@ -361,32 +361,7 @@ public sealed class AssociationBuilder
         return AlternateKeyFormatter.FormatCompositeKey(alternateKeys);
     }
 
+    // The name payloads use for the property, as everywhere else a property is named by a selector.
     private static string GetJsonPropertyName<TSource, TProperty>(Expression<Func<TSource, TProperty>> propertyExpression)
-    {
-        MemberExpression? memberExpression = null;
-
-        if (propertyExpression.Body is MemberExpression directMember)
-        {
-            memberExpression = directMember;
-        }
-        else if (propertyExpression.Body is UnaryExpression unaryExpression
-                 && unaryExpression.Operand is MemberExpression convertedMember)
-        {
-            memberExpression = convertedMember;
-        }
-
-        if (memberExpression == null)
-        {
-            throw new ArgumentException(
-                "Expression must be a simple property accessor (e.g., x => x.PropertyName)",
-                nameof(propertyExpression));
-        }
-
-        if (memberExpression.Member is not PropertyInfo)
-        {
-            throw new ArgumentException("Expression must reference a property", nameof(propertyExpression));
-        }
-
-        return ODataPropertyNameCache.GetODataPropertyName(memberExpression.Member);
-    }
+        => MemberPathExtractor.GetPropertyName(propertyExpression);
 }
