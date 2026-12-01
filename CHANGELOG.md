@@ -108,6 +108,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   and left out, as an unset lookup is; an explicit `Set` still sends them. Other defaults, `false` and `0`, are still
   written: Dataverse stores them, so an unset `bool`, number or enum replaces the column's value on update. Model a
   column that can be empty as nullable.
+- Changed: reading a date and time into a `DateOnly` property fails with an error that names the property and the
+  column ([#32](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/32)), instead of System.Text.Json's "could not
+  be converted to System.Nullable`1[System.DateOnly]". A `DateOnly` maps a column with the Date Only behaviour, which
+  Dataverse returns as a bare date. Any other date column, including a User Local column with the Date Only format, is
+  a date and time (checked 2026-12-01): a date picked in the Dataverse UI is midnight in the user's time zone, so its
+  UTC date can be the day before, and the read would have to guess. Map such a column as `DateTime?`, or give the
+  property a `[JsonConverter]` that chooses the date, as Entity Framework requires a value converter for a type that
+  does not match its column. Checked at the same time: a date and time written without an offset is read as UTC by
+  Dataverse, as the library writes one in a filter.
 
 ### Dataverse.Fluent.Schema
 
