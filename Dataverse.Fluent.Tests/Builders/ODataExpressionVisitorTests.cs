@@ -1000,6 +1000,33 @@ public class ODataExpressionVisitorTests
         Assert.Equal("age gt 1 and age lt 9", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => 1 < x.Age && 9 > x.Age));
     }
 
+    // Dataverse compares two columns with eq, ne, gt, ge, lt and le (checked 2026-12-01).
+    [Fact]
+    public void Filter_ColumnComparedWithColumn_NamesBothColumns()
+    {
+        Assert.Equal("name eq custom_field", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == x.CustomField));
+        Assert.Equal("revenue gt salary", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Revenue > x.Salary));
+    }
+
+    // Dataverse rejects contains(name, other): "The "contains" function isn't supported" (checked 2026-12-01).
+    [Theory]
+    [InlineData("Contains")]
+    [InlineData("StartsWith")]
+    [InlineData("EndsWith")]
+    public void Filter_StringFunctionWithAColumnAsTheText_Throws(string function)
+    {
+        Expression<Func<TestEntity, bool>> filter = function switch
+        {
+            "Contains" => x => x.Name.Contains(x.CustomField),
+            "StartsWith" => x => x.Name.StartsWith(x.CustomField),
+            _ => x => x.Name.EndsWith(x.CustomField),
+        };
+
+        var ex = Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter(filter));
+
+        Assert.Contains($"another column with {function}", ex.Message);
+    }
+
     [Fact]
     public void Filter_ContainsOnANullableValue_UnwrapsTheColumn()
     {

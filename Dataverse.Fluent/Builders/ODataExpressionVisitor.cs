@@ -286,6 +286,8 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                 $"'{node}' cannot be filtered: Dataverse supports only Contains, StartsWith and EndsWith on strings in $filter."),
         };
 
+        StringPattern.ThrowIfColumn(node);
+
         Visit(node.Object!);
         var target = _operandStack.Pop();
 

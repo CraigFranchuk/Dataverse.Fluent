@@ -103,8 +103,13 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             _ => throw new NotSupportedException($"Binary operator '{nodeType}' is not supported in FetchXML filters.")
         };
 
+        // A column on both sides (x.Revenue > x.CreditLimit) compares the two columns: valueof names the second one. In
+        // value it would be the column's name as text, which matched a text column holding that name. Checked
+        // 2026-12-01: valueof returns the same rows as the OData comparison for eq, ne, gt, ge, lt and le, and a row
+        // where either column is null matches none of them, ne included.
+        var valueAttribute = right.IsAttribute ? "valueof" : "value";
         _operandStack.Push(new Operand(
-            $"<condition attribute=\"{left.Text}\" operator=\"{fetchOperator}\" value=\"{right.Text}\" />"));
+            $"<condition attribute=\"{left.Text}\" operator=\"{fetchOperator}\" {valueAttribute}=\"{right.Text}\" />"));
         return node;
     }
 
@@ -184,6 +189,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             "EndsWith" => "%{0}",
             _ => throw new NotSupportedException($"String method '{node.Method.Name}' is not supported in FetchXML filters.")
         };
+
+        StringPattern.ThrowIfColumn(node);
 
         Visit(node.Object);
         var target = _operandStack.Pop();

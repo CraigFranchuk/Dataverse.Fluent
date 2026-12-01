@@ -416,5 +416,67 @@ namespace Dataverse.Fluent.Tests.Builders
             [System.Text.Json.Serialization.JsonPropertyName("numberofemployees")]
             public int? Employees { get; set; }
         }
+
+        // ────────── Comparing two columns ──────────
+
+        // A column on the value side was sent as value="creditlimit", the column's name as text: an error on a number
+        // column, and a silent match on a text column holding that text (#46).
+        [Fact]
+        public void ToFetchXmlFilter_ColumnComparedWithColumn_UsesValueOf()
+        {
+            Assert.Equal("<condition attribute=\"revenue\" operator=\"gt\" valueof=\"creditlimit\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Revenue > a.CreditLimit));
+            Assert.Equal("<condition attribute=\"name\" operator=\"eq\" valueof=\"telephone1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Name == a.Phone));
+            Assert.Equal("<condition attribute=\"creditlimit\" operator=\"lt\" valueof=\"revenue\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.CreditLimit < a.Revenue));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_NegatedColumnComparison_KeepsValueOf()
+        {
+            Assert.Equal("<condition attribute=\"revenue\" operator=\"le\" valueof=\"creditlimit\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => !(a.Revenue > a.CreditLimit)));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_ColumnComparedWithValue_StillUsesValue()
+        {
+            Assert.Equal("<condition attribute=\"name\" operator=\"eq\" value=\"telephone1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Name == "telephone1"));
+        }
+
+        [Theory]
+        [InlineData("Contains")]
+        [InlineData("StartsWith")]
+        [InlineData("EndsWith")]
+        public void ToFetchXmlFilter_StringFunctionWithAColumnAsTheText_Throws(string function)
+        {
+            System.Linq.Expressions.Expression<Func<ColumnAccount, bool>> filter = function switch
+            {
+                "Contains" => a => a.Name.Contains(a.Phone!),
+                "StartsWith" => a => a.Name.StartsWith(a.Phone!),
+                _ => a => a.Name.EndsWith(a.Phone!),
+            };
+
+            var ex = Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter(filter));
+
+            Assert.Contains($"another column with {function}", ex.Message);
+        }
+
+        private class ColumnAccount
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("name")]
+            public string Name { get; set; } = string.Empty;
+
+            [System.Text.Json.Serialization.JsonPropertyName("telephone1")]
+            public string? Phone { get; set; }
+
+            [System.Text.Json.Serialization.JsonPropertyName("revenue")]
+            public decimal? Revenue { get; set; }
+
+            [System.Text.Json.Serialization.JsonPropertyName("creditlimit")]
+            public decimal? CreditLimit { get; set; }
+        }
     }
 }

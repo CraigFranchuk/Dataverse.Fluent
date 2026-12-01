@@ -75,6 +75,19 @@ var nonZeroRevenue = await client.FetchBuilder<Account>()
     .ExecuteAsync();
 ```
 
+### Comparing Two Columns
+
+```csharp
+// <condition attribute="revenue" operator="gt" valueof="creditlimit" />
+var accounts = await client.FetchBuilder<Account>()
+    .AddAllAttributes()
+    .AddFilter(a => a.Revenue > a.CreditLimit)
+    .ExecuteAsync();
+```
+
+A record where either column is empty matches none of `==`, `!=`, `>`, `>=`, `<` and `<=`. A column cannot be the text
+of `Contains`, `StartsWith` or `EndsWith`: Dataverse does not support it, so the filter throws `NotSupportedException`.
+
 ### String Operations
 
 ```csharp

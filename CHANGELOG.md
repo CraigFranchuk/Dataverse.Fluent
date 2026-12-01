@@ -126,6 +126,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   Dataverse rejects `not` around a query function; comparing the column with a value throws `NotSupportedException`.
   Checked 2026-12-01: Dataverse indexes the values for these filters after a write, so a filter can miss a record for a
   few seconds after it is written.
+- Fixed: a FetchXML filter comparing two columns sent the second column's name as a value
+  ([#46](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/46)). `AddFilter(a => a.Name == a.Phone)` sent
+  `value="telephone1"`, which matched records whose name is the text "telephone1"; on a number column Dataverse
+  rejected it. It now sends `valueof="telephone1"`, which compares the two columns and returns the same records as the
+  OData filter (checked 2026-12-01 for `==`, `!=`, `>`, `>=`, `<` and `<=`; a record where either column is empty
+  matches none of them). A column as the text of `Contains`, `StartsWith` or `EndsWith` (`a.Name.Contains(a.Other)`)
+  now throws `NotSupportedException` in both OData and FetchXML filters: FetchXML matched the column's name as text,
+  and Dataverse rejects the OData form.
 
 ### Dataverse.Fluent.Schema
 
