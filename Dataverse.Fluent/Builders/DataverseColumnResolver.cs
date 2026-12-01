@@ -208,12 +208,34 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                     // A column read by a name a write cannot set (an annotation, a lookup's _x_value) is read, never written.
                     if (mapped is { IsWritable: false })
                         property.ShouldSerialize = static (_, _) => false;
+                    // A default Dataverse can never store means the property was not set, so it is left out, as an unset
+                    // lookup is: Guid.Empty, which Dataverse rejects as a key (400 0x80040203), and a default date,
+                    // 0001-01-01, before the 1753-01-01 minimum (400 0x80040239; both checked 2026-12-01, see
+                    // DefaultValueContractTests). An explicit Set(x => x.Property, value) still sends it.
+                    else if (IsUnsetDefaultType(property.PropertyType))
+                        property.ShouldSerialize = static (_, value) => value is not null && !IsUnsetDefault(value);
                     break;
             }
         }
     }
 
     internal static string FormatBind(string entitySet, Guid id) => $"/{entitySet}({id})";
+
+    // The types whose default value Dataverse can never store, so that it can only mean "not set".
+    private static bool IsUnsetDefaultType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(Guid) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(DateOnly);
+    }
+
+    private static bool IsUnsetDefault(object value) => value switch
+    {
+        Guid id => id == Guid.Empty,
+        DateTime dateTime => dateTime == default,
+        DateTimeOffset dateTimeOffset => dateTimeOffset == default,
+        DateOnly date => date == default,
+        _ => false
+    };
 
     // A polymorphic lookup is written under the navigation property of the target it points at, so its name
     // depends on its value. The property is replaced by one computed property per distinct navigation property;

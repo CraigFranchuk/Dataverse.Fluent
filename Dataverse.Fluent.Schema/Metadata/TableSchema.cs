@@ -61,6 +61,15 @@ internal sealed record ColumnSchema(
     /// <summary>The column's schema name (<c>FollowupBy</c>, <c>new_RegionId</c>), when the metadata gives one.</summary>
     public string? SchemaName { get; init; }
 
+    /// <summary>
+    /// The column's requirement level: <c>None</c>, <c>Recommended</c>, <c>ApplicationRequired</c> or
+    /// <c>SystemRequired</c>; <see langword="null"/> when the metadata does not give one.
+    /// </summary>
+    public string? RequiredLevel { get; init; }
+
+    /// <summary>Whether the column can be empty: its requirement level is known and is not a required one.</summary>
+    public bool CanBeEmpty => RequiredLevel is "None" or "Recommended";
+
     /// <summary>For a date and time column, its behaviour: <c>UserLocal</c>, <c>DateOnly</c> or <c>TimeZoneIndependent</c>.</summary>
     public string? DateTimeBehavior { get; init; }
 

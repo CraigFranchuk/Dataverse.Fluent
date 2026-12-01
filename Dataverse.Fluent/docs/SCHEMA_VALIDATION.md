@@ -165,6 +165,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 |------|----------|---------|-----|
 | DVS040 | warning | The column cannot be updated (`ticketnumber`, a primary key), but `SetFrom` sends it on update, where Dataverse ignores it. | Yes: `[DataverseReadOnly(DataverseOperation.Update)]` |
 | DVS041 | warning | The column cannot be written at all (`createdon`, `fullname`, `versionnumber`), but `SetFrom` sends it. | Yes: `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]` |
+| DVS043 | warning | A non-nullable `bool`, number or enum is mapped to a column that can be empty (requirement level `None` or `Recommended`), so `SetFrom` writes `false` or `0` over the column's value when the property is not set. Dataverse stores it without an error. A `Guid` or a date is not reported: `SetFrom` leaves its default out. | |
 
 ### Types
 

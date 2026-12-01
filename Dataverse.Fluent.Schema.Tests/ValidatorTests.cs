@@ -760,6 +760,70 @@ public class ValidatorTests
         public string? ETag { get; set; }
     }
 
+    public enum CasePriority
+    {
+        High = 1
+    }
+
+    public enum CaseState
+    {
+        Active = 0
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class NonNullableDefaults
+    {
+        // Written as false or 0 when not set, over a column that can be empty: reported.
+        [JsonPropertyName("isescalated")]
+        public bool IsEscalated { get; set; }
+
+        [JsonPropertyName("quantity")]
+        public int Quantity { get; set; }
+
+        [JsonPropertyName("prioritycode")]
+        public CasePriority Priority { get; set; }
+
+        // Not reported: nullable, required, read-only, or a type whose default SetFrom leaves out.
+        [JsonPropertyName("discount")]
+        public decimal? Discount { get; set; }
+
+        [JsonPropertyName("statecode")]
+        public CaseState State { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("score")]
+        public double Score { get; set; }
+
+        [JsonPropertyName("incidentid")]
+        [DataverseReadOnly(DataverseOperation.Update)]
+        public Guid IncidentId { get; set; }
+
+        [JsonPropertyName("followupby")]
+        public DateTime FollowUpBy { get; set; }
+
+        [JsonPropertyName("revenue")]
+        public decimal Revenue { get; set; }
+    }
+
+    [Fact]
+    public async Task ANonNullableValueType_OnAColumnThatCanBeEmpty_IsReported()
+    {
+        var environment = Environment();
+        environment["incident"].Required("statecode", "SystemRequired").Required("revenue").Required("quantity", "Recommended");
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(NonNullableDefaults));
+
+        var escalated = Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.IsEscalated));
+        Assert.Equal(SchemaSeverity.Warning, escalated.Severity);
+        Assert.Equal("'isescalated' can be empty, but bool cannot: when the property is not set, SetFrom writes false over the column's value.", escalated.Message);
+        Assert.Equal("Declare it as bool?, so that an unset value is not written.", escalated.Suggestion);
+        Assert.Contains("writes 0", Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.Quantity)).Message);
+        Assert.Contains("CasePriority cannot", Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.Priority)).Message);
+        Assert.Equal(
+            [nameof(NonNullableDefaults.IsEscalated), nameof(NonNullableDefaults.Quantity), nameof(NonNullableDefaults.Priority)],
+            report.Findings.Where(f => f.Code == SchemaCodes.DefaultWritten).Select(f => f.Property!.Name));
+    }
+
     [Fact]
     public async Task ColumnsDataverseIgnores_AreReported_WithTheMarkerToAdd()
     {

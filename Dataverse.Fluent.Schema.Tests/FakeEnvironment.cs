@@ -170,8 +170,16 @@ internal sealed class FakeTable(string logicalName, string entitySet)
             ["AttributeOf"] = of,
             ["IsValidForRead"] = read,
             ["IsValidForCreate"] = create,
-            ["IsValidForUpdate"] = update
+            ["IsValidForUpdate"] = update,
+            ["RequiredLevel"] = new JsonObject { ["Value"] = "None", ["CanBeChanged"] = true }
         });
+        return this;
+    }
+
+    /// <summary>Sets a column's requirement level: <c>SystemRequired</c>, <c>ApplicationRequired</c>, <c>Recommended</c> or <c>None</c>.</summary>
+    public FakeTable Required(string name, string level = "ApplicationRequired")
+    {
+        _attributes.Single(a => (string?)a["LogicalName"] == name)["RequiredLevel"] = new JsonObject { ["Value"] = level, ["CanBeChanged"] = true };
         return this;
     }
 

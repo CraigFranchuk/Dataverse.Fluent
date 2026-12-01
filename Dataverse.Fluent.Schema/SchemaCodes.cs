@@ -97,4 +97,10 @@ public static class SchemaCodes
     /// Fixable.
     /// </summary>
     public const string NotWritable = "DVS041";
+
+    /// <summary>
+    /// DVS043 (warning): a non-nullable <c>bool</c>, number or enum is mapped to a column that can be empty, so
+    /// <c>SetFrom</c> writes its default (<c>false</c> or <c>0</c>) over the column's value when the property is not set.
+    /// </summary>
+    public const string DefaultWritten = "DVS043";
 }
