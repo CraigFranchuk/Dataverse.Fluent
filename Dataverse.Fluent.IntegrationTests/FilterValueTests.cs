@@ -245,6 +245,8 @@ public class FilterValueTests : IClassFixture<DataverseTestFixture>, IAsyncLifet
         [JsonPropertyName("accountid")] public Guid AccountId { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
         [JsonPropertyName("revenue")] public decimal? Revenue { get; set; }
+        [JsonPropertyName("creditlimit")] public decimal? CreditLimit { get; set; }
+        [JsonPropertyName("telephone1")] public string? Phone { get; set; }
         [JsonPropertyName("address1_latitude")] public double? Latitude { get; set; }
         [JsonPropertyName("numberofemployees")] public int? Employees { get; set; }
         [JsonPropertyName("creditonhold")] public bool? CreditOnHold { get; set; }

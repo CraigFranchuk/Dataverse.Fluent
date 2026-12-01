@@ -34,7 +34,7 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
             .SetFrom(new ValueAccount
             {
                 Name = $"{_tag} A", Revenue = 123456789012.35m, Latitude = 47.6062, Employees = 42, CreditOnHold = true,
-                Industry = Industry.Accounting,
+                Industry = Industry.Accounting, CreditLimit = 100m, Phone = $"{_tag} A",
             })
             .SetLookup("primarycontactid", "contacts", _contact)
             .ReturnRepresentation().CreateAsync(Ct)).Entity!;
@@ -42,7 +42,11 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         _aCreatedOn = a.CreatedOn;
 
         _b = (await _fixture.Client.Entity<ValueAccount>()
-            .SetFrom(new ValueAccount { Name = $"{_tag} B", Revenue = 0.01m, Latitude = -33.8688, Employees = 0, CreditOnHold = false })
+            .SetFrom(new ValueAccount
+            {
+                Name = $"{_tag} B", Revenue = 0.01m, Latitude = -33.8688, Employees = 0, CreditOnHold = false, CreditLimit = 100m,
+                Phone = "other",
+            })
             .ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
     }
 
@@ -181,6 +185,18 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     }
 
     [Fact]
+    public async Task ColumnComparedWithColumn_ComparesTheTwoValues()
+    {
+        // Until 2.0 FetchXML sent the second column's name as the value (value="creditlimit"): Dataverse rejected it on a
+        // number column, and on a text column it matched records holding that text.
+        await AssertBothAsync([_a], x => x.Revenue > x.CreditLimit);
+        await AssertBothAsync([_b], x => x.CreditLimit > x.Revenue);
+        await AssertBothAsync([], x => x.Revenue == x.CreditLimit);
+        await AssertBothAsync([_a], x => x.Name == x.Phone);
+        await AssertBothAsync([_b], x => x.Name != x.Phone);
+    }
+
+    [Fact]
     public async Task Negation_OfAnAndOrOr()
     {
         await AssertBothAsync([_b], x => !(x.Employees == 42 && x.CreditOnHold == true));
@@ -269,6 +285,8 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         [JsonPropertyName("accountid")] public Guid AccountId { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
         [JsonPropertyName("revenue")] public decimal? Revenue { get; set; }
+        [JsonPropertyName("creditlimit")] public decimal? CreditLimit { get; set; }
+        [JsonPropertyName("telephone1")] public string? Phone { get; set; }
         [JsonPropertyName("address1_latitude")] public double? Latitude { get; set; }
         [JsonPropertyName("numberofemployees")] public int? Employees { get; set; }
         [JsonPropertyName("creditonhold")] public bool? CreditOnHold { get; set; }

@@ -191,11 +191,17 @@ var raw = await client.Query<Account>().Where("revenue gt 1000000").GetListAsync
 | `list.Contains(a.Column)` | `Microsoft.Dynamics.CRM.In(...)` |
 | `a.Nullable.HasValue` | `column ne null` |
 | `a.Flag`, `!a.Flag` (a boolean column as the condition) | `flag eq true`, `not (flag eq true)` |
+| `a.Revenue > a.CreditLimit` (two columns) | `revenue gt creditlimit`; in FetchXML, `valueof="creditlimit"` |
 | `a.Related.Column` | `related/column` |
 | `DataverseFunctions.Under(a.ParentAccountId, id)`, `EqualUserId`, `LastXDays`, ... | `Microsoft.Dynamics.CRM.*` query functions |
 
 Dataverse treats `%`, `_` and `[` as wildcards in string functions; the library escapes them, so
-`Name.Contains("50%")` matches the text `50%` only. Use a raw `Where("...")` filter for wildcard patterns.
+`Name.Contains("50%")` matches the text `50%` only. Use a raw `Where("...")` filter for wildcard patterns. The text
+must be a value: Dataverse cannot match one column against another's text, so `a.Name.Contains(a.Other)` throws
+`NotSupportedException`.
+
+When two columns are compared with `==`, `!=`, `>`, `>=`, `<` or `<=`, a record where either column is empty matches
+none of them, `!=` included.
 
 Dataverse does not support arithmetic or the other OData string functions (`tolower`, `toupper`, `trim`, `length`,
 `substring`, `indexof`, `concat`) in `$filter`, so a lambda that needs them throws `NotSupportedException`. String
