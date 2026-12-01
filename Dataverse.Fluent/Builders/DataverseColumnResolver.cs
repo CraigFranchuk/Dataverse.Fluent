@@ -198,6 +198,10 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                     property.Name = mapped?.Name
                         ?? DataverseTypeMapping.ResolvePropertyName(member)
                         ?? member.Name.ToLowerInvariant();
+
+                    // A column read by a name a write cannot set (an annotation, a lookup's _x_value) is read, never written.
+                    if (mapped is { IsWritable: false })
+                        property.ShouldSerialize = static (_, _) => false;
                     break;
             }
         }

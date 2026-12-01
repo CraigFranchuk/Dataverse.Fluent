@@ -194,29 +194,33 @@ internal sealed class ModelChecker
         if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
             Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
 
-        // Written under its value name, which Dataverse rejects with HTTP 400 ("use navigation properties instead";
-        // checked 2026-11-20). [DataverseLookup] reads the same name and writes a bind.
-        if (member.IsWrittenOnCreate || member.IsWrittenOnUpdate)
+        // Read by its value name, so it is read-only: Dataverse rejects a write under that name with HTTP 400 ("use
+        // navigation properties instead"; checked 2026-11-20), and the client never sends one. [DataverseLookup] reads
+        // the same name and writes a bind, so a lookup the model could write gets a hint. One Dataverse sets itself
+        // (createdby, say), or one marked read-only for both operations, is read on purpose.
+        var canBeWritten = column.IsValidForCreate || column.IsValidForUpdate;
+        if (canBeWritten && member.ReadOnlyFor != DataverseOperation.CreateAndUpdate)
         {
             SchemaFix? fix = null;
-            if (!column.IsValidForCreate && !column.IsValidForUpdate)
-            {
-                // A lookup Dataverse sets itself (createdby, say) cannot be written as a bind either: only read it.
-                fix = SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate);
-            }
+
             // [DataverseLookup] with an entity set maps a Guid; a DataverseReference needs targets instead.
-            else if (column.Targets.Count == 1 && Underlying(member.Property.PropertyType) == typeof(Guid)
+            if (column.Targets.Count == 1 && Underlying(member.Property.PropertyType) == typeof(Guid)
                 && table.NavigationPropertyFor(lookupName, column.Targets[0]) is { } navigation
                 && (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] is { } entitySet)
             {
-                // A lookup that can be set on create only is not sent on update either, so the fix is complete in one go.
+                // A lookup that can be set on create only must not be sent on update once it is mapped, so the fix
+                // adds that marker unless the property has it.
                 fix = SchemaFix.MapAsLookup(lookupName, entitySet, navigation,
-                    !column.IsValidForUpdate && member.IsWrittenOnUpdate ? DataverseOperation.Update : DataverseOperation.None);
+                    !column.IsValidForUpdate && !member.ReadOnlyFor.HasFlag(DataverseOperation.Update) ? DataverseOperation.Update : DataverseOperation.None);
             }
 
-            Add(SchemaCodes.LookupValueWritten, SchemaSeverity.Error, member.Property,
-                $"SetFrom writes '{member.Name}', which Dataverse rejects (HTTP 400): a lookup is written as a bind.",
-                fix is null ? "Map it with [DataverseLookup], or mark it [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]." : null,
+            Add(SchemaCodes.LookupReadByValueName, SchemaSeverity.Info, member.Property,
+                $"'{member.Name}' is read-only: a lookup is not written under its value name. To write '{lookupName}', map it with [DataverseLookup].",
+                fix is null
+                    ? column.Targets.Count > 1
+                        ? $"Map it as a DataverseReference with [DataverseLookup(\"{lookupName}\")] and a [DataverseLookupTarget] per table."
+                        : $"Map it with [DataverseLookup(\"{lookupName}\", \"entityset\")]."
+                    : null,
                 fix);
         }
     }
@@ -259,12 +263,7 @@ internal sealed class ModelChecker
             return;
         }
 
-        if (member.IsWrittenOnCreate || member.IsWrittenOnUpdate)
-        {
-            Add(SchemaCodes.AnnotationWritten, SchemaSeverity.Info, member.Property,
-                $"SetFrom sends the annotation '{name}', which Dataverse ignores.",
-                fix: SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate));
-        }
+        // An annotation is read, never written: the client leaves it out of every payload.
     }
 
     // A column Dataverse sets or fixes itself is ignored when written (checked 2026-11-20), so SetFrom should not send it.

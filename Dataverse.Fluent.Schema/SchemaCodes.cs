@@ -71,10 +71,11 @@ public static class SchemaCodes
     public const string LookupMappedAsColumn = "DVS027";
 
     /// <summary>
-    /// DVS028 (error): a lookup mapped by its value name (<c>_{column}_value</c>) is written under that name, which
-    /// Dataverse rejects with HTTP 400. Fixable.
+    /// DVS028 (info): a lookup the model could write is mapped by its value name (<c>_{column}_value</c>), so it is
+    /// read-only: the client never writes a lookup under that name, which Dataverse rejects. Mapping it with
+    /// <c>[DataverseLookup]</c> reads the same value and writes it. Fixable.
     /// </summary>
-    public const string LookupValueWritten = "DVS028";
+    public const string LookupReadByValueName = "DVS028";
 
     /// <summary>DVS030 (error): the collection navigation property does not exist on the table.</summary>
     public const string CollectionNavigationNotFound = "DVS030";
@@ -96,7 +97,4 @@ public static class SchemaCodes
     /// Fixable.
     /// </summary>
     public const string NotWritable = "DVS041";
-
-    /// <summary>DVS042 (info): <c>SetFrom</c> sends an annotation property, which Dataverse ignores. Fixable.</summary>
-    public const string AnnotationWritten = "DVS042";
 }

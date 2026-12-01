@@ -656,24 +656,28 @@ public class ValidatorTests
         Assert.Equal("Use '_primarycontactid_value@OData.Community.Display.V1.FormattedValue'.",
             Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactName)).Suggestion);
 
-        var contact = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.PrimaryContactValue)).Fix!;
+        // Read-only by its value name: a hint, with the fix that maps it so it can be written.
+        var hint = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.PrimaryContactValue));
+        Assert.Equal(SchemaSeverity.Info, hint.Severity);
+        var contact = hint.Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, "primarycontactid", "contacts", "primarycontactid"),
             (contact.Kind, contact.LookupLogicalName, contact.EntitySet, contact.NavigationProperty));
         Assert.Equal("map it with [DataverseLookup(\"new_regionid\", \"new_regions\", NavigationProperty = \"new_RegionId\")]",
-            Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.RegionValue)).Fix!.Description);
+            Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.RegionValue)).Fix!.Description);
 
-        // A lookup Dataverse sets itself cannot be bound either, so the fix stops the write instead.
-        var createdBy = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.CreatedByValue)).Fix!;
-        Assert.Equal((SchemaFixKind.SetReadOnly, DataverseOperation.CreateAndUpdate), (createdBy.Kind, createdBy.ReadOnlyFor));
+        // A lookup Dataverse sets itself is read by its value name on purpose: no hint.
+        Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(LookupsAsColumns.CreatedByValue));
 
         // A lookup that can only be set on create is mapped and kept out of updates by the one fix.
-        var origin = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.OriginValue)).Fix!;
+        var origin = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.OriginValue)).Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, DataverseOperation.Update), (origin.Kind, origin.ReadOnlyFor));
         Assert.Equal("map it with [DataverseLookup(\"originid\", \"incidents\")] and [DataverseReadOnly(DataverseOperation.Update)]", origin.Description);
         Assert.Equal(DataverseOperation.None, contact.ReadOnlyFor);
 
         // A polymorphic lookup has no single bind to switch to.
-        Assert.Null(Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.CustomerValue)).Fix);
+        var customer = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.CustomerValue));
+        Assert.Null(customer.Fix);
+        Assert.Equal("Map it as a DataverseReference with [DataverseLookup(\"customerid\")] and a [DataverseLookupTarget] per table.", customer.Suggestion);
         Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(LookupsAsColumns.CustomerValueReadOnly));
     }
 
@@ -767,9 +771,8 @@ public class ValidatorTests
         Assert.Contains("on create", Single(report, SchemaCodes.NotWritable, nameof(UnmarkedSystemColumns.VersionNumber)).Message);
         Assert.Equal(DataverseOperation.CreateAndUpdate, Single(report, SchemaCodes.NotWritable, nameof(UnmarkedSystemColumns.CreatedBy)).Fix!.ReadOnlyFor);
 
-        var annotation = Single(report, SchemaCodes.AnnotationWritten, nameof(UnmarkedSystemColumns.CreatedOnText));
-        Assert.Equal(SchemaSeverity.Info, annotation.Severity);
-        Assert.Equal(SchemaSeverity.Info, Single(report, SchemaCodes.AnnotationWritten, nameof(UnmarkedSystemColumns.ETag)).Severity);
+        // Annotations are never written, so there is nothing to mark.
+        Assert.DoesNotContain(report.Findings, f => f.Property?.Name is nameof(UnmarkedSystemColumns.CreatedOnText) or nameof(UnmarkedSystemColumns.ETag));
     }
 
     // ───────── The live $select check ─────────

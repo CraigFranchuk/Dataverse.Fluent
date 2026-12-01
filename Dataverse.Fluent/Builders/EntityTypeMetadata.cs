@@ -59,6 +59,28 @@ internal sealed record EntityMember(
     /// <summary>The name a single-table lookup or a column is written under.</summary>
     public string WriteName => WriteNames[0];
 
+    /// <summary>
+    /// Whether payloads built from a record write the property: a column or a lookup, but not a column read by a name a
+    /// request body cannot set: an annotation (see <see cref="IsAnnotation"/>), or a lookup's <c>_x_value</c> mapped
+    /// without <see cref="DataverseLookupAttribute"/>, which Dataverse rejects with HTTP 400 ("use navigation properties
+    /// instead"; checked 2026-11-20, see Dataverse.Fluent.Schema's ModelChecker). Such a property is read and selected.
+    /// </summary>
+    public bool IsWritable => Kind switch
+    {
+        EntityMemberKind.Lookup or EntityMemberKind.PolymorphicLookup => true,
+        EntityMemberKind.Column => !IsAnnotation(Name) && !EntityTypeMetadata.IsLookupValueName(Name),
+        _ => false
+    };
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is an annotation, such as <c>@odata.etag</c> or
+    /// <c>statecode@OData.Community.Display.V1.FormattedValue</c>: it names something Dataverse returns about a
+    /// record or a column, not a value a write can set. A <c>{navigation}@odata.bind</c> name is not one: it writes a
+    /// lookup.
+    /// </summary>
+    public static bool IsAnnotation(string name)
+        => name.Contains('@', StringComparison.Ordinal) && !name.EndsWith("@odata.bind", StringComparison.Ordinal);
+
     /// <summary>The target of a polymorphic lookup with the given logical name, or <see langword="null"/>.</summary>
     public DataverseLookupTargetAttribute? FindTarget(string? logicalName)
         => logicalName is null ? null : Targets.FirstOrDefault(t => string.Equals(t.LogicalName, logicalName, StringComparison.OrdinalIgnoreCase));
@@ -330,6 +352,9 @@ internal sealed class EntityTypeMetadata
 
         return element is { IsClass: true } && element != typeof(string) ? element : null;
     }
+
+    /// <summary>Whether <paramref name="name"/> is a lookup's read name, <c>_{column}_value</c>.</summary>
+    internal static bool IsLookupValueName(string name) => !string.Equals(ToLogicalName(name), name, StringComparison.Ordinal);
 
     // "_primarycontactid_value" → "primarycontactid": a lookup mapped by its read name without [DataverseLookup].
     private static string ToLogicalName(string name)
