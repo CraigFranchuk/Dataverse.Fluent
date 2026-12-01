@@ -163,6 +163,10 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([_b], x => !x.CreditOnHold!.Value);
         await AssertBothAsync([_a], x => x.Employees > 1 && x.CreditOnHold!.Value);
         await AssertBothAsync([_b], x => x.Employees == 0 || x.CreditOnHold!.Value && x.Employees == 0);
+
+        // Until 2.0 a cast was not recognised and the bare column was sent again; FetchXML also dropped the negation.
+        await AssertBothAsync([_a], x => (bool)x.CreditOnHold!);
+        await AssertBothAsync([_b], x => !(bool)x.CreditOnHold!);
     }
 
     [Fact]
