@@ -198,11 +198,8 @@ public sealed partial class BatchBuilder
         var childArray = new JsonArray();
         foreach (var child in children)
         {
-            var childNode = SerializeChild(child);
-
-            // A List<T> is not an object[], so params passes it as a single child: expand a child that
-            // serializes to an array into its elements.
-            if (childNode is JsonArray && child is System.Collections.IEnumerable items)
+            // A List<T> is not an object[], so params passes it as a single child: expand it into its elements.
+            if (child is System.Collections.IEnumerable items and not string)
             {
                 foreach (var item in items)
                 {
@@ -212,7 +209,7 @@ public sealed partial class BatchBuilder
             }
             else
             {
-                childArray.Add(childNode);
+                childArray.Add(SerializeChild(child));
             }
         }
         // No children creates no related records, so the navigation property is omitted (as in DeepInsertBuilder).
@@ -221,13 +218,7 @@ public sealed partial class BatchBuilder
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Post, InferEntitySet<T>(), payload));
         return this;
 
-        static JsonNode? SerializeChild(object child)
-        {
-            var childNode = JsonSerializer.SerializeToNode(child, child.GetType(), JsonDefaults.EntityPayload);
-            if (childNode is JsonObject childObject)
-                PropertyFilter.RemoveReadOnlyProperties(child.GetType(), childObject, DataverseOperation.Create);
-            return childNode;
-        }
+        static JsonNode SerializeChild(object child) => EntityPayload.Serialize(child, child.GetType(), DataverseOperation.Create);
     }
 
     /// <summary>

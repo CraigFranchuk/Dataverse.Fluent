@@ -25,6 +25,13 @@ public sealed class EntityWriteBuilder<T>
     // filtered when the operation is known, because the attribute's rules depend on it.
     private readonly HashSet<string> _setFromProperties = new(StringComparer.Ordinal);
 
+    // Polymorphic lookups copied by SetFrom whose reference cannot be bound (see UnwritableReferences), with the error
+    // that writing them raises. Like read-only filtering, the decision waits for the operation: a lookup that is
+    // read-only for it is not sent, so it is not an error.
+    private readonly List<(EntityMember Member, InvalidOperationException Error)> _unwritable = [];
+
+    private static readonly DataverseOperation[] AnyOperation = [DataverseOperation.Create, DataverseOperation.Update];
+
     // ETag for optimistic concurrency control
     private string? _etag;
 
@@ -88,8 +95,10 @@ public sealed class EntityWriteBuilder<T>
     /// </summary>
     public EntityWriteBuilder<T> Set(string logicalName, object? value)
     {
-        // An explicitly set value is always sent, even for a [DataverseReadOnly] property.
+        // An explicitly set value is always sent, even for a [DataverseReadOnly] property, and replaces a lookup
+        // SetFrom could not write.
         _setFromProperties.Remove(logicalName);
+        _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(logicalName, StringComparer.Ordinal));
 
         if (value != null)
         {
@@ -376,7 +385,23 @@ public sealed class EntityWriteBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        var serialized = JsonSerializer.SerializeToNode(entity, JsonDefaults.EntityPayload);
+        JsonNode? serialized;
+        List<(EntityMember Member, InvalidOperationException Error)> unwritable;
+        using (var references = UnwritableReferences.Collect())
+        {
+            serialized = JsonSerializer.SerializeToNode(entity, JsonDefaults.EntityPayload);
+
+            // An excluded lookup is not sent. One that no operation leaves out (no read-only marker, or read-only
+            // filtering turned off) is sent whatever the operation, so its error is thrown now, before the builder
+            // changes; only one with a read-only marker waits for the operation.
+            unwritable = references.Found.FindAll(found => exclude?.Contains(found.Member.WriteName) != true);
+            foreach (var (member, error) in unwritable)
+            {
+                if (!excludeReadOnly || !EntityPayload.IsReadOnlyForAny(typeof(T), member, AnyOperation))
+                    UnwritableReferences.Throw(error);
+            }
+        }
+
         if (serialized is JsonObject obj)
         {
             foreach (var prop in obj)
@@ -385,6 +410,7 @@ public sealed class EntityWriteBuilder<T>
                     continue;
 
                 _payload[prop.Key] = prop.Value?.DeepClone();
+                _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(prop.Key, StringComparer.Ordinal));
 
                 if (excludeReadOnly)
                     _setFromProperties.Add(prop.Key);
@@ -393,13 +419,27 @@ public sealed class EntityWriteBuilder<T>
             }
         }
 
+        // Decided when the operation is known (see RemoveReadOnlyProperties).
+        foreach (var found in unwritable)
+        {
+            _unwritable.RemoveAll(u => ReferenceEquals(u.Member, found.Member));
+            _unwritable.Add(found);
+        }
+
         return this;
     }
 
     // Removes the properties copied by SetFrom that are marked [DataverseReadOnly] for any of the operations.
-    // Operations that can update a record pass both Create and Update (see SetFrom(T)).
+    // Operations that can update a record pass both Create and Update (see SetFrom(T)). A polymorphic lookup SetFrom
+    // could not write is an error unless it is read-only for one of them, and so would not have been sent.
     private void RemoveReadOnlyProperties(params DataverseOperation[] operations)
     {
+        foreach (var (member, error) in _unwritable)
+        {
+            if (!EntityPayload.IsReadOnlyForAny(typeof(T), member, operations))
+                UnwritableReferences.Throw(error);
+        }
+
         if (_setFromProperties.Count == 0)
             return;
 

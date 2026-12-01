@@ -227,7 +227,8 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
     // A polymorphic lookup is written under the navigation property of the target it points at, so its name
     // depends on its value. The property is replaced by one computed property per distinct navigation property;
     // only the one matching the reference's table writes a value. An unset reference writes nothing, as SetFrom
-    // does for a single-table lookup.
+    // does for a single-table lookup. A reference that cannot be bound throws, unless a payload builder is collecting
+    // such references to decide once it knows which properties it sends.
     private static void ReplaceWithBinds(JsonTypeInfo typeInfo, JsonPropertyInfo property, EntityMember member)
     {
         var get = property.Get;
@@ -243,7 +244,18 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                 if (get(obj) is not DataverseReference reference || reference.Id == Guid.Empty)
                     return null;
 
-                var (target, value) = member.ResolveBind(reference);
+                DataverseLookupTargetAttribute target;
+                string value;
+                try
+                {
+                    (target, value) = member.ResolveBind(reference);
+                }
+                catch (InvalidOperationException ex) when (UnwritableReferences.TryDefer(member, ex))
+                {
+                    // A payload builder decides once read-only and excluded properties are known (see UnwritableReferences).
+                    return null;
+                }
+
                 return string.Equals(target.NavigationProperty, navigation, StringComparison.Ordinal) ? value : null;
             };
             bind.ShouldSerialize = static (_, value) => value is not null;
