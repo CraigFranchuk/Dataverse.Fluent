@@ -30,6 +30,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   default such as `0`, because `SetFrom` would write it back over the empty column. A `[JsonConverter]` on the
   property that handles `null` is still used, and a property with `[JsonNumberHandling]` keeps System.Text.Json's
   message. Docs: model a lookup that can be empty, like any optional column, as nullable (`Guid?`).
+- Fixed: a polymorphic lookup that is not sent failed the write when it held a reference that cannot be written
+  ([#22](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/22)): one to a table that is not among its
+  `[DataverseLookupTarget]`s, such as a team owner on a model that lists only users, or one read without the
+  `lookuplogicalname` annotation. `SetFrom(record).UpdateAsync()` threw for a lookup marked `[DataverseReadOnly]`, and
+  `SetFromExcept` and `SetFrom(record, exclude)` threw for an excluded one, although neither is written. Such a lookup is
+  now left out like any other read-only or excluded property, in `SetFrom`, batches, bulk operations and deep inserts.
+  A lookup that is written still throws: at `SetFrom` when no operation leaves it out, and otherwise when the operation
+  that sends it is built.
 
 ## 1.3.0 (2026-11-20)
 

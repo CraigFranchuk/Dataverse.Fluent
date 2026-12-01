@@ -61,18 +61,14 @@ public sealed class DeepInsertBuilder<T>
         if (string.IsNullOrWhiteSpace(relationshipName))
             throw new ArgumentException("Relationship name cannot be null or whitespace.", nameof(relationshipName));
 
-        var serialized = JsonSerializer.SerializeToNode(relatedEntity, JsonDefaults.EntityPayload);
-
         // A List<T> or T[] binds to this overload (an exact type match beats the conversion to
-        // IEnumerable<T>), so a value that serializes to an array is treated as a collection.
-        if (serialized is JsonArray && relatedEntity is System.Collections.IEnumerable collection)
+        // IEnumerable<T>), so a collection is added as one; System.Text.Json writes any other IEnumerable as an array too.
+        if (relatedEntity is System.Collections.IEnumerable collection and not string)
         {
             AddRelatedCollection(collection, relationshipName);
         }
-        else if (serialized is JsonObject obj)
+        else if (EntityPayload.Serialize(relatedEntity, DataverseOperation.Create) is JsonObject obj)
         {
-            // Filter out read-only properties for Create operation
-            PropertyFilter.RemoveReadOnlyProperties<TRelated>(obj, DataverseOperation.Create);
             _relatedSingle[relationshipName] = obj;
         }
 
@@ -108,13 +104,8 @@ public sealed class DeepInsertBuilder<T>
             if (entity is null)
                 continue;
 
-            var serialized = JsonSerializer.SerializeToNode(entity, entity.GetType(), JsonDefaults.EntityPayload);
-            if (serialized is JsonObject obj)
-            {
-                // Filter out read-only properties for Create operation
-                PropertyFilter.RemoveReadOnlyProperties(entity.GetType(), obj, DataverseOperation.Create);
+            if (EntityPayload.Serialize(entity, entity.GetType(), DataverseOperation.Create) is JsonObject obj)
                 relatedArray.Add(obj);
-            }
         }
 
         if (relatedArray.Count > 0)
@@ -180,20 +171,11 @@ public sealed class DeepInsertBuilder<T>
 
     private void SerializeParentEntity()
     {
-        var serialized = JsonSerializer.SerializeToNode(_parentEntity, JsonDefaults.EntityPayload);
-        if (serialized is JsonObject obj)
+        // Without the properties that are read-only for Create.
+        if (_parentEntity is { } parent && EntityPayload.Serialize(parent, typeof(T), DataverseOperation.Create) is JsonObject obj)
         {
-            // Get read-only properties for Create operation
-            var readOnlyProps = PropertyFilter.GetReadOnlyProperties<T>(DataverseOperation.Create);
-
             foreach (var prop in obj)
-            {
-                // Only add properties that are not read-only for Create
-                if (!readOnlyProps.Contains(prop.Key))
-                {
-                    _payload[prop.Key] = prop.Value?.DeepClone();
-                }
-            }
+                _payload[prop.Key] = prop.Value?.DeepClone();
         }
     }
 
