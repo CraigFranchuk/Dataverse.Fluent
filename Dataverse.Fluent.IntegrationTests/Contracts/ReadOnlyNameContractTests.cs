@@ -7,7 +7,13 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // _x_value (a property mapped by its read name, without [DataverseLookup]) and annotations such as a formatted value or
 // @odata.etag. The library depends on none of them being applied: it leaves such properties out of the payloads it
 // builds from a record (EntityTypeMetadata, issue #25). Each test also writes to the test output whether Dataverse
-// rejected the request or ignored the name, which the comments here record once known.
+// rejected the request or ignored the name. As established on 2026-12-01:
+// - a lookup's _x_value is rejected on update and on create, 400 0x80060888 "CRM do not support direct update of Entity
+//   Reference properties, Use Navigation properties instead.";
+// - a formatted-value annotation after its column is rejected, 400 0x80048d19 ("annotations for a property must be in a
+//   single group and must appear before the property"), so a model with one failed every write until #25;
+// - the same annotation without its column is accepted and ignored;
+// - an @odata.etag in the body is accepted and ignored: it is not a concurrency check, If-Match is.
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class ReadOnlyNameContractTests : IClassFixture<DataverseTestFixture>
@@ -75,6 +81,8 @@ public class ReadOnlyNameContractTests : IClassFixture<DataverseTestFixture>
         Report($"POST with _parentaccountid_value: {create ?? "accepted"}; parent afterwards: {afterCreate?["_parentaccountid_value"]?.ToString() ?? "null"}");
         Assert.Null(afterUpdate["_parentaccountid_value"]);
         Assert.Null(afterCreate?["_parentaccountid_value"]);
+        Assert.Contains("0x80060888", update, StringComparison.Ordinal);
+        Assert.Contains("0x80060888", create, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -96,8 +104,9 @@ public class ReadOnlyNameContractTests : IClassFixture<DataverseTestFixture>
 
         Report($"PATCH with name and name@{FormattedValue}: {withColumn ?? "accepted"}; name afterwards: {afterWithColumn["name"]}");
         Report($"PATCH with statecode@{FormattedValue} alone: {alone ?? "accepted"}; statecode afterwards: {afterAlone["statecode"]}");
-        if (withColumn is null)
-            Assert.Equal(name, (string?)afterWithColumn["name"]);
+        Assert.Contains("0x80048d19", withColumn, StringComparison.Ordinal);
+        Assert.NotEqual(name, (string?)afterWithColumn["name"]);
+        Assert.Null(alone);
         Assert.Equal(0, (int)afterAlone["statecode"]!);
     }
 
@@ -114,6 +123,7 @@ public class ReadOnlyNameContractTests : IClassFixture<DataverseTestFixture>
         var after = await GetAsync(id, "name");
 
         Report($"PATCH with a stale @odata.etag in the body: {outcome ?? "accepted"}; name afterwards: {after["name"]}");
-        Assert.DoesNotContain("412", outcome ?? string.Empty, StringComparison.Ordinal);
+        Assert.Null(outcome);
+        Assert.Equal(name, (string?)after["name"]);
     }
 }

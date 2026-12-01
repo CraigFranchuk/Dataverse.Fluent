@@ -2,7 +2,8 @@ using System.Text.Json.Nodes;
 
 namespace Dataverse.Fluent.IntegrationTests.Contracts;
 
-// Dataverse sends an empty column that was selected as an explicit null, not by leaving it out. The library depends on
+// Dataverse sends an empty column that was selected as an explicit null, not by leaving it out (established on
+// 2026-12-01 for a lookup, _primarycontactid_value, and a whole number, numberofemployees). The library depends on
 // this: DataverseColumnResolver.RejectNullWithItsName fails the read of that null into a non-nullable value-type
 // property with an error naming it (a left-out column would leave the property at its default without one), and the
 // Response options of JsonDefaults write nulls so test fakes look the same.
