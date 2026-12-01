@@ -45,9 +45,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   related record. Such a model, and a property that is a dictionary, now throw `InvalidOperationException` when the
   type is first used, naming the property and the type: map the related type, or mark the property `[JsonIgnore]`.
   This also applies to typed `Expand(x => x.Navigation)` and `WithRelated`, which accepted an unmapped related type.
-  `string`, `byte[]`, collections of values such as `List<int>`, `[JsonExtensionData]`, and `object`, `JsonElement`,
-  `JsonDocument` and `JsonNode` for a column read as raw JSON are unchanged. The schema validator reports the error as
-  DVS003.
+  `string`, `byte[]`, collections of values such as `List<int>`, and `object`, `JsonElement`, `JsonDocument` and
+  `JsonNode` for a column read as raw JSON are unchanged. The schema validator reports the error as DVS003.
+- Fixed: a `[JsonExtensionData]` property was mapped as a column
+  ([#24](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/24)). `SelectAll()` requested it by its property
+  name, and a record read and sent back with `SetFrom`, a batch or a bulk operation wrote everything it had captured:
+  `@odata.etag`, formatted-value annotations and the `_x_value` of lookups the model leaves out. It is now filled on
+  read but never selected or written, and `DataverseEntityMapping` reports it as `Ignored`, so the schema validator no
+  longer looks for a column of its name. The `dataverse-fluent` tool leaves it alone in the same way.
 
 ## 1.3.0 (2026-11-20)
 
