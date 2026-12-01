@@ -67,12 +67,12 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
         if (_mode == Mode.EntityWrite)
             ConfigureForWrite(typeInfo);
         else
-            ConfigureForRead(typeInfo, type, writeReferences: _mode == Mode.Response);
+            ConfigureForRead(typeInfo, type, options, writeReferences: _mode == Mode.Response);
 
         return typeInfo;
     }
 
-    private static void ConfigureForRead(JsonTypeInfo typeInfo, Type type, bool writeReferences)
+    private static void ConfigureForRead(JsonTypeInfo typeInfo, Type type, JsonSerializerOptions options, bool writeReferences)
     {
         var isEntityType = DataverseTypeMapping.ResolveEntitySetName(type) != null;
 
@@ -99,7 +99,83 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                 property.Name = member.Name.ToLowerInvariant();
             else
                 property.Name = ProvisionalNamingPolicy.Strip(property.Name);
+
+            if (isEntityType)
+                RejectNullWithItsName(typeInfo, property, member, options);
         }
+    }
+
+    // Dataverse sends null for an empty column (see the contract test NullColumnContractTests). A non-nullable
+    // value-type property cannot hold it, and a default would be written back over the empty column by SetFrom, so the
+    // read fails, as it does in System.Text.Json and Entity Framework. The error names the property and the column and
+    // says to make the property nullable, instead of System.Text.Json's "could not be converted to System.Int32". Only
+    // value-type properties read by a value converter are wrapped: a struct read as a JSON object is left as it is, so is
+    // a property with number handling, and a property whose own [JsonConverter] handles null still gets the null.
+    private static void RejectNullWithItsName(JsonTypeInfo owner, JsonPropertyInfo property, MemberInfo member, JsonSerializerOptions options)
+    {
+        var type = property.PropertyType;
+        if (!type.IsValueType || Nullable.GetUnderlyingType(type) is not null)
+            return;
+
+        // System.Text.Json applies [JsonNumberHandling] (numbers read from or written as strings) only around its own
+        // converters, so a wrapped property would lose it: such a property keeps System.Text.Json's error.
+        var numberHandling = property.NumberHandling ?? owner.NumberHandling ?? options.NumberHandling;
+        if (numberHandling != JsonNumberHandling.Strict)
+            return;
+
+        var converter = property.CustomConverter;
+        if (converter is null)
+        {
+            var typeInfo = options.GetTypeInfo(type);
+            if (typeInfo.Kind != JsonTypeInfoKind.None)
+                return;
+            converter = typeInfo.Converter;
+        }
+
+        // A factory from [JsonConverter] has no single type: left as it is.
+        if (converter.Type != type)
+            return;
+
+        var typeName = CSharpName(type);
+        var message = $"{member.DeclaringType?.Name}.{member.Name} is {typeName}, but Dataverse returned null for " +
+            $"'{property.Name}', which it does for an empty column. Make the property {typeName}? to read an empty value.";
+        property.CustomConverter = (JsonConverter)Activator.CreateInstance(
+            typeof(NonNullableValueConverter<>).MakeGenericType(type), converter, message)!;
+    }
+
+    // The name a C# developer writes for the type: int rather than Int32.
+    private static string CSharpName(Type type) => Type.GetTypeCode(type) switch
+    {
+        TypeCode.Boolean when !type.IsEnum => "bool",
+        TypeCode.Byte when !type.IsEnum => "byte",
+        TypeCode.SByte when !type.IsEnum => "sbyte",
+        TypeCode.Int16 when !type.IsEnum => "short",
+        TypeCode.UInt16 when !type.IsEnum => "ushort",
+        TypeCode.Int32 when !type.IsEnum => "int",
+        TypeCode.UInt32 when !type.IsEnum => "uint",
+        TypeCode.Int64 when !type.IsEnum => "long",
+        TypeCode.UInt64 when !type.IsEnum => "ulong",
+        TypeCode.Single => "float",
+        TypeCode.Double => "double",
+        TypeCode.Decimal => "decimal",
+        TypeCode.Char => "char",
+        _ => type.Name
+    };
+
+    // Rejects null with a message that names the property, unless the property's own converter handles null;
+    // everything else, and every write, goes to that converter.
+    private sealed class NonNullableValueConverter<T>(JsonConverter<T> inner, string nullMessage) : JsonConverter<T>
+        where T : struct
+    {
+        public override bool HandleNull => true;
+
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.TokenType == JsonTokenType.Null && !inner.HandleNull
+                ? throw new JsonException(nullMessage)
+                : inner.Read(ref reader, typeToConvert, options);
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+            => inner.Write(writer, value, options);
     }
 
     private static void ConfigureForWrite(JsonTypeInfo typeInfo)

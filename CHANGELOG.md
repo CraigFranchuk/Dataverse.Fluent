@@ -21,6 +21,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   expecting, the names from before the registration, while `$select` and `$filter` used the new ones.
   `ClearResolvers()` had the same effect in reverse. Payloads and reads now follow the registered resolvers whenever
   they change.
+- Changed: reading an empty column into a non-nullable value-type property still fails, but with an error you can act
+  on ([#21](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/21)). Dataverse returns an empty column as
+  `null`, and System.Text.Json's "The JSON value could not be converted to System.Int32" did not say which model
+  property was wrong. On a type mapped to a table, the `JsonException` now names the property and the column and says
+  to make the property nullable: *Account.Employees is int, but Dataverse returned null for 'numberofemployees', which
+  it does for an empty column. Make the property int? to read an empty value.* The read is not changed to use a
+  default such as `0`, because `SetFrom` would write it back over the empty column. A `[JsonConverter]` on the
+  property that handles `null` is still used, and a property with `[JsonNumberHandling]` keeps System.Text.Json's
+  message. Docs: model a lookup that can be empty, like any optional column, as nullable (`Guid?`).
 
 ## 1.3.0 (2026-11-20)
 
