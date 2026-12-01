@@ -38,6 +38,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   now left out like any other read-only or excluded property, in `SetFrom`, batches, bulk operations and deep inserts.
   A lookup that is written still throws: at `SetFrom` when no operation leaves it out, and otherwise when the operation
   that sends it is built.
+- Changed (**breaking**): a property that holds a class, or a collection of one, must hold a type mapped to a table
+  ([#23](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/23)). A related record whose type had no
+  `[DataverseEntity]`, `[EntitySet]` or resolver mapping was treated as a column: `SelectAll()` selected it, and
+  `SetFrom`, batches and bulk operations wrote it as a nested object, which on a create is a deep insert of the
+  related record. Such a model, and a property that is a dictionary, now throw `InvalidOperationException` when the
+  type is first used, naming the property and the type: map the related type, or mark the property `[JsonIgnore]`.
+  This also applies to typed `Expand(x => x.Navigation)` and `WithRelated`, which accepted an unmapped related type.
+  `string`, `byte[]`, collections of values such as `List<int>`, `[JsonExtensionData]`, and `object`, `JsonElement`,
+  `JsonDocument` and `JsonNode` for a column read as raw JSON are unchanged. The schema validator reports the error as
+  DVS003.
 
 ## 1.3.0 (2026-11-20)
 

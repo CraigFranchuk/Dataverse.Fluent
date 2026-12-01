@@ -199,8 +199,12 @@ maps the note's columns.
 | `[JsonIgnore]` | property | Never read, written or selected |
 
 A property whose type is a mapped entity, or a collection of one, is a navigation property: it is read from
-`$expand` and never written. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming
-rules; see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
+`$expand` and never written. Any other property that holds a class, or a collection of one, is an error when the type
+is first used, because it would be selected and written as a column: map the related type with `[DataverseEntity]` or
+`[EntitySet]`, or mark the property `[JsonIgnore]`. A dictionary is an error too. `string`, `byte[]`, a collection of
+values (`List<int>`), and `object`, `JsonElement`, `JsonDocument` or `JsonNode` for a column read as raw JSON are
+columns. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules; see
+[Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
 
 `DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and
 for each property its kind (column, lookup, polymorphic lookup, navigation, ignored), names, lookup targets, read-only
