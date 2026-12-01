@@ -149,7 +149,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS025 | error | A polymorphic lookup maps a table the column cannot point at. | |
 | DVS026 | error | A polymorphic target's entity set or navigation property is wrong. | Yes |
 | DVS027 | error | A lookup is mapped as a plain column under its logical name (`[JsonPropertyName("primarycontactid")]`). Dataverse returns it as `_primarycontactid_value`, so the property is never filled. | |
-| DVS028 | error | A lookup is mapped by its value name (`[JsonPropertyName("_primarycontactid_value")]`), so `SetFrom` writes it under that name, which Dataverse rejects with HTTP 400. | Yes: becomes `[DataverseLookup]`, for a single-table lookup (with `[DataverseReadOnly(DataverseOperation.Update)]` when it cannot be updated); `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]` for a lookup Dataverse sets itself (`createdby`) |
+| DVS028 | info | A lookup the model could write is mapped by its value name (`[JsonPropertyName("_primarycontactid_value")]`), so it is read-only: the client never writes a lookup under that name, which Dataverse rejects. Not reported for a lookup Dataverse sets itself (`createdby`), or one marked `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]`. | Yes: becomes `[DataverseLookup]`, for a single-table lookup (with `[DataverseReadOnly(DataverseOperation.Update)]` when it cannot be updated) |
 
 ### Navigation properties
 
@@ -165,7 +165,6 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 |------|----------|---------|-----|
 | DVS040 | warning | The column cannot be updated (`ticketnumber`, a primary key), but `SetFrom` sends it on update, where Dataverse ignores it. | Yes: `[DataverseReadOnly(DataverseOperation.Update)]` |
 | DVS041 | warning | The column cannot be written at all (`createdon`, `fullname`, `versionnumber`), but `SetFrom` sends it. | Yes: `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]` |
-| DVS042 | info | `SetFrom` sends an annotation property (a name with `@`), which Dataverse ignores. | Yes: `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]` |
 
 ### Types
 

@@ -53,6 +53,24 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `@odata.etag`, formatted-value annotations and the `_x_value` of lookups the model leaves out. It is now filled on
   read but never selected or written, and `DataverseEntityMapping` reports it as `Ignored`, so the schema validator no
   longer looks for a column of its name. The `dataverse-fluent` tool leaves it alone in the same way.
+- Fixed: a property read by a name a write cannot set was written by `SetFrom`, batches, bulk operations and deep
+  inserts ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup mapped by its value name,
+  `[JsonPropertyName("_parentaccountid_value")]`, made the write fail: Dataverse rejects that name with HTTP 400. An
+  annotation, such as `[JsonPropertyName("statecode@OData.Community.Display.V1.FormattedValue")]` or `@odata.etag`,
+  sent a value that sets nothing. Such a property is now read, selected and filtered as before but never written, and
+  `DataverseEntityMapping` reports `IsWrittenOnCreate` and `IsWrittenOnUpdate` as false for it. A write-only
+  `{navigation}@odata.bind` property is still written; a lookup that should be written is mapped with
+  `[DataverseLookup]`.
+
+### Dataverse.Fluent.Schema
+
+- Changed (**breaking**): DVS028 is now an info hint, and its constant is renamed from `SchemaCodes.LookupValueWritten`
+  to `SchemaCodes.LookupReadByValueName` ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup
+  mapped by its value name is no longer written, so it is not an error: it is read-only. The hint, and its fix to
+  `[DataverseLookup]`, are reported for a lookup the model could write; not for one Dataverse sets itself (`createdby`)
+  or one marked `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]`.
+- Removed (**breaking**): DVS042 and `SchemaCodes.AnnotationWritten`. An annotation property is never written, so
+  there is nothing to mark.
 
 ## 1.3.0 (2026-11-20)
 

@@ -125,6 +125,7 @@ public sealed class DataverseMemberMapping
         Lookup = member.Lookup;
         Targets = member.Targets;
         ReadOnlyFor = member.Property.GetCustomAttribute<DataverseReadOnlyAttribute>()?.ExcludeFrom ?? DataverseOperation.None;
+        _isWritable = member.IsWritable;
         (RelatedType, IsCollection) = Kind == DataverseMemberKind.Navigation
             ? EntityTypeMetadata.RelatedRecordType(member.Property.PropertyType)
             : (null, false);
@@ -170,16 +171,19 @@ public sealed class DataverseMemberMapping
 
     /// <summary>
     /// Whether <c>SetFrom</c>, batches, deep inserts and bulk operations send the property when they create a record.
-    /// A column or lookup is sent unless it is marked read-only for <see cref="DataverseOperation.Create"/>.
+    /// A column or lookup is sent unless it is marked read-only for <see cref="DataverseOperation.Create"/>. A column read
+    /// by a name a write cannot set is never sent: an annotation, such as a formatted value or <c>@odata.etag</c>, or a
+    /// lookup's <c>_x_value</c> mapped without <see cref="DataverseLookupAttribute"/>.
     /// </summary>
-    public bool IsWrittenOnCreate => IsWritable && !ReadOnlyFor.HasFlag(DataverseOperation.Create);
+    public bool IsWrittenOnCreate => _isWritable && !ReadOnlyFor.HasFlag(DataverseOperation.Create);
 
     /// <summary>
     /// Whether <c>SetFrom</c>, batches and bulk operations send the property when they update a record (including an
     /// upsert). A column or lookup is sent unless it carries any read-only marker: a create-only marker also keeps it
-    /// out of updates, so its default value is never written over an existing record.
+    /// out of updates, so its default value is never written over an existing record. A column read by a name a write
+    /// cannot set is never sent.
     /// </summary>
-    public bool IsWrittenOnUpdate => IsWritable && ReadOnlyFor == DataverseOperation.None;
+    public bool IsWrittenOnUpdate => _isWritable && ReadOnlyFor == DataverseOperation.None;
 
-    private bool IsWritable => Kind is DataverseMemberKind.Column or DataverseMemberKind.Lookup or DataverseMemberKind.PolymorphicLookup;
+    private readonly bool _isWritable;
 }

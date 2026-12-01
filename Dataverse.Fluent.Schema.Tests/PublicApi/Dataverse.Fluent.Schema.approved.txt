@@ -72,7 +72,6 @@ namespace Dataverse.Fluent.Schema
     }
     public static class SchemaCodes
     {
-        public const string AnnotationWritten = "DVS042";
         public const string CollectionNavigationNotFound = "DVS030";
         public const string ColumnNotFound = "DVS010";
         public const string CompanionColumn = "DVS016";
@@ -83,9 +82,9 @@ namespace Dataverse.Fluent.Schema
         public const string LookupMappedAsColumn = "DVS027";
         public const string LookupNavigationPropertyMismatch = "DVS021";
         public const string LookupNotFound = "DVS020";
+        public const string LookupReadByValueName = "DVS028";
         public const string LookupTargetEntitySetMismatch = "DVS022";
         public const string LookupTargetMismatch = "DVS026";
-        public const string LookupValueWritten = "DVS028";
         public const string LossyType = "DVS012";
         public const string MissingLookupTarget = "DVS024";
         public const string NavigationNotFound = "DVS031";
