@@ -117,9 +117,22 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   property a `[JsonConverter]` that chooses the date, as Entity Framework requires a value converter for a type that
   does not match its column. Checked at the same time: a date and time written without an offset is read as UTC by
   Dataverse, as the library writes one in a filter.
+- Added: multi-select choice columns ([#33](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/33)). On a type
+  mapped to a table, a property that is a list of an enum or an integer type (`List<Colour>`, `int[]`,
+  `IReadOnlyList<int>`, ...) maps a multi-select column: the Web API's text, `"100000000,100000001"`, is read into the
+  list and written from it by `SetFrom`, `Set`, batches and bulk operations. An empty list is written as `null`, which
+  clears the column (Dataverse rejects `""`). In filters, `x.Colours.Contains(value)` is sent as `ContainValues` and
+  `!x.Colours.Contains(value)` as `DoesNotContainValues` (FetchXML: `contain-values`, `not-contain-values`), because
+  Dataverse rejects `not` around a query function; comparing the column with a value throws `NotSupportedException`.
+  Checked 2026-12-01: Dataverse indexes the values for these filters after a write, so a filter can miss a record for a
+  few seconds after it is written.
 
 ### Dataverse.Fluent.Schema
 
+- Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
+  incompatible type (DVS011), and the suggestion for one that is incompatible is `List<int>?` or a list of an enum;
+  `string` is still accepted. With `CheckChoiceEnums`, the enum's members are checked against the column's options
+  ([#33](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/33)).
 - Added: DVS043 (warning), `SchemaCodes.DefaultWritten`: a non-nullable `bool`, number or enum mapped to a column that
   can be empty (requirement level `None` or `Recommended`), which `SetFrom` writes as `false` or `0` over the column's
   value when the property is not set ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). The

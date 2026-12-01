@@ -109,6 +109,11 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
             if (isEntityType)
             {
                 RequireADate(property, member);
+
+                // A collection of choice values maps a multi-select column, read as text such as "1,3".
+                if (property.CustomConverter is null && MultiSelectChoices.CreateConverter(property.PropertyType) is { } multiSelect)
+                    property.CustomConverter = multiSelect;
+
                 RejectNullWithItsName(typeInfo, property, member, options);
             }
         }
@@ -276,6 +281,11 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                     // DefaultValueContractTests). An explicit Set(x => x.Property, value) still sends it.
                     else if (IsUnsetDefaultType(property.PropertyType))
                         property.ShouldSerialize = static (_, value) => value is not null && !IsUnsetDefault(value);
+
+                    // A collection of choice values maps a multi-select column, written as text such as "1,3"; an
+                    // empty one clears it.
+                    if (property.CustomConverter is null && MultiSelectChoices.CreateConverter(property.PropertyType) is { } multiSelect)
+                        property.CustomConverter = multiSelect;
                     break;
             }
         }

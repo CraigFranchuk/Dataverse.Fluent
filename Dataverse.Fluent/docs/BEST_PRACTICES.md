@@ -106,6 +106,11 @@ environment's web servers, as Microsoft recommends. An `HttpClient` you supply, 
   writing a default (`0`, `0001-01-01`) over real data.
 - Choice (option set) columns are integers in the Web API. Map them as `int?`, or as an enum with integer values; do
   not use `JsonStringEnumConverter`.
+- Map a multi-select choice column as a list of its values: `List<Colour>?`, `int[]?` or `IReadOnlyList<int>?`. The Web
+  API carries it as text, `"100000000,100000001"`; the client reads and writes that text, and an empty list clears the
+  column. Filter with `x.Colours.Contains(Colour.Red)` (sent as `ContainValues`) or `!x.Colours.Contains(...)`
+  (`DoesNotContainValues`); comparing the column with `==` throws, as Dataverse rejects it. Dataverse indexes the values
+  for these filters after the write, so a filter can miss a record for a few seconds after it is written.
 - Map a date-only column (Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`. Dataverse rejects a date and
   time for it with HTTP 400. A Date Only column with the User Local behaviour is a date and time in the Web API and
   maps as `DateTime?`: a date picked in the Dataverse UI is midnight in the user's time zone, so its UTC date can be the

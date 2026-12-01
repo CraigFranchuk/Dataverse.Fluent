@@ -176,7 +176,7 @@ The Web API types follow from the column types. Each row was checked against an 
 | Single line of text, multiple lines, entity name | `Edm.String` | `string` |
 | Whole number | `Edm.Int32` | `int?` (`long`, `decimal` and `double` also fit) |
 | Choice, status, status reason | `Edm.Int32` | `int?` or an enum based on `int` |
-| Choices (multi-select) | `Edm.String` such as `"1,3"` | `string` |
+| Choices (multi-select) | `Edm.String` such as `"1,3"` | A list of an enum or an integer type (`List<Colour>?`, `int[]?`), or `string` |
 | BigInt | `Edm.Int64` | `long?` |
 | Decimal, currency | `Edm.Decimal` | `decimal?` |
 | Floating point | `Edm.Double` | `double?` |

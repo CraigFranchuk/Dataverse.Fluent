@@ -76,12 +76,16 @@ public class RuleTests
     }
 
     [Fact]
-    public void MultiSelectChoices_AreText()
+    public void MultiSelectChoices_AreACollectionOfValues_OrText()
     {
         var column = Column("Virtual", typeName: "MultiSelectPicklistType");
 
         Assert.Null(ClrTypeRules.Check(column, typeof(string)));
-        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(List<int>))!.Code);
+        Assert.Null(ClrTypeRules.Check(column, typeof(List<int>)));
+        Assert.Null(ClrTypeRules.Check(column, typeof(int[])));
+        Assert.Null(ClrTypeRules.Check(column, typeof(IReadOnlyList<DayOfWeek>)));
+        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(List<string>))!.Code);
+        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(int?))!.Code);
     }
 
     [Theory]

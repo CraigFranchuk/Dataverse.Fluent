@@ -196,6 +196,14 @@ internal sealed class FakeTable(string logicalName, string entitySet)
         return Column(name + "name", "Virtual", create: false, update: false, of: name, typeName: "VirtualType");
     }
 
+    /// <summary>A multi-select choice column with the given option values, and its name column.</summary>
+    public FakeTable MultiSelect(string name, params int[] options)
+    {
+        _options[name] = options;
+        Column(name, "Virtual", typeName: "MultiSelectPicklistType");
+        return Column(name + "name", "Virtual", create: false, update: false, of: name, typeName: "VirtualType");
+    }
+
     /// <summary>A lookup, its relationship to each target, and its name column.</summary>
     public FakeTable Lookup(string name, string type, params (string Target, string Navigation)[] targets)
     {

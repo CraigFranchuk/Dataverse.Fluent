@@ -189,7 +189,7 @@ internal sealed class SchemaReader : IDisposable
     /// <summary>The options of a choice column with their labels, or <see langword="null"/> when they cannot be read.</summary>
     public async Task<IReadOnlyList<(int Value, string? Label)>?> GetOptionsAsync(string table, ColumnSchema column, CancellationToken ct)
     {
-        var cast = column.AttributeType switch
+        var cast = column.IsMultiSelectChoice ? "MultiSelectPicklistAttributeMetadata" : column.AttributeType switch
         {
             "State" => "StateAttributeMetadata",
             "Status" => "StatusAttributeMetadata",
