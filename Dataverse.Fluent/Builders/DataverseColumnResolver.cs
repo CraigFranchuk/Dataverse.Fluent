@@ -252,11 +252,32 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
     // _x_value@Microsoft.Dynamics.CRM.lookuplogicalname annotation, in either order. Each fills its part of the
     // reference; a null ID clears it. With writeReferences (the Response resolver) both are also written, the
     // annotation only when the table is known, as Dataverse sends it.
+    //
+    // A record whose constructor takes the property (a positional record) still needs a property for the parameter to
+    // bind to, so it is kept under a name no response has: the constructor receives null, and the two values then fill
+    // the reference through the property's init or set accessor. A property without one cannot be filled that way.
     private static void ReplaceWithReferenceReaders(JsonTypeInfo typeInfo, JsonPropertyInfo property, EntityMember member, bool writeReferences)
     {
         var get = property.Get;
         var set = property.Set;
-        typeInfo.Properties.Remove(property);
+
+        if (IsConstructorParameter(typeInfo, member.Property))
+        {
+            if (set is null)
+            {
+                throw new InvalidOperationException(
+                    $"{member.Property.DeclaringType?.Name}.{member.Property.Name} is a polymorphic lookup set only by the constructor, which a " +
+                    "response cannot fill: it carries the lookup's ID and its table as two values. Give the property an init accessor.");
+            }
+
+            property.Name = ProvisionalNames.ConvertName(member.Property.Name);
+            property.ShouldSerialize = static (_, _) => false;
+        }
+        else
+        {
+            typeInfo.Properties.Remove(property);
+        }
+
         if (get is null || set is null)
             return;
 
@@ -275,6 +296,12 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
         }
         typeInfo.Properties.Add(table);
     }
+
+    // Whether the constructor System.Text.Json creates the type with takes the property as a parameter. Parameters bind to
+    // properties by name, ignoring case.
+    private static bool IsConstructorParameter(JsonTypeInfo typeInfo, PropertyInfo property)
+        => typeInfo.ConstructorAttributeProvider is ConstructorInfo constructor
+            && constructor.GetParameters().Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The naming policy every option set uses. System.Text.Json rejects duplicate names (case-insensitively,

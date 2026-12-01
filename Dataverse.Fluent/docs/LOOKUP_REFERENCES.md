@@ -72,7 +72,9 @@ if (contact.ParentCustomerId?.LogicalName == "account") { /* ... */ }
 - **Reads:** the ID comes from `_parentcustomerid_value`, and the table from its
   `Microsoft.Dynamics.CRM.lookuplogicalname` annotation. Queries, retrieves, FetchXML, delta queries, batch retrieves
   and writes that return the record request that annotation automatically when the type, or a related record it
-  expands, has a polymorphic lookup. A retrieved record can therefore be written back unchanged.
+  expands, has a polymorphic lookup. A retrieved record can therefore be written back unchanged. The two values fill
+  the property through its `set` or `init` accessor, so a positional record works; a property set only by a
+  constructor, with neither accessor, cannot be read and throws `InvalidOperationException`.
 - **Filters** use the ID: `Where(c => c.ParentCustomerId!.Id == accountId)` becomes
   `_parentcustomerid_value eq '...'`, and `c.ParentCustomerId == null` tests for no value. OData cannot filter on
   the table of a lookup, so a filter on `LogicalName` throws `NotSupportedException`.

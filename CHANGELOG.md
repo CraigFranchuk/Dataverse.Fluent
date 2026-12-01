@@ -61,6 +61,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `DataverseEntityMapping` reports `IsWrittenOnCreate` and `IsWrittenOnUpdate` as false for it. A write-only
   `{navigation}@odata.bind` property is still written; a lookup that should be written is mapped with
   `[DataverseLookup]`.
+- Fixed: a type created through its constructor with a polymorphic lookup among the parameters, such as a positional
+  record `record Opportunity(string? Name, [property: DataverseLookup("customerid")] ... DataverseReference?
+  CustomerId)`, could be written but not read ([#26](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/26)):
+  every read threw System.Text.Json's "Each parameter in the deserialization constructor ... must bind to an object
+  property". It is now read; the lookup's ID and table fill the property through its `init` accessor. A lookup set
+  only by a constructor, with no `set` or `init` accessor, cannot be filled from a response and now throws an
+  `InvalidOperationException` that names the property, instead of the same constructor error.
 
 ### Dataverse.Fluent.Schema
 
