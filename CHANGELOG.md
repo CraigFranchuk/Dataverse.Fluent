@@ -85,6 +85,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   narrow it, and one that declares none keeps it. The `dataverse-fluent fix` command no longer adds a target to an
   override that keeps the overridden targets, which would replace them; it asks for the target on the overridden
   property instead.
+- Fixed: a model with C# `required` members could not be read with a `Select` that left one out
+  ([#29](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/29)): System.Text.Json failed the read with "missing
+  required properties", while a `required DataverseReference` was not enforced at all. On a type mapped to a table,
+  `required` now constrains only the code that creates a record; a property a response leaves out reads as its default.
+  `[JsonRequired]` is still enforced, now also on a polymorphic lookup, whose ID the response must then contain. Types
+  that are not mapped to a table, such as action and function responses, keep `required` as System.Text.Json applies
+  it.
 
 ### Dataverse.Fluent.Schema
 

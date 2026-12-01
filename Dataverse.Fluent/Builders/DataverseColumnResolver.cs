@@ -85,6 +85,12 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                 continue;
             }
 
+            // C# 'required' says what code that creates a record must set. A query selects only the columns it needs,
+            // so on a type mapped to a table it does not make a column required in a response. [JsonRequired], which
+            // says exactly that, still does. Other types, such as action responses, keep System.Text.Json's rule.
+            if (isEntityType && property.IsRequired && !member.IsDefined(typeof(JsonRequiredAttribute), inherit: true))
+                property.IsRequired = false;
+
             if (property.PropertyType == typeof(DataverseReference) && member is PropertyInfo
                 && EntityTypeMetadata.For(type).Find(member) is { Kind: EntityMemberKind.PolymorphicLookup } polymorphic)
             {
@@ -260,6 +266,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
     {
         var get = property.Get;
         var set = property.Set;
+        var required = property.IsRequired;
 
         if (IsConstructorParameter(typeInfo, member.Property))
         {
@@ -272,6 +279,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
 
             property.Name = ProvisionalNames.ConvertName(member.Property.Name);
             property.ShouldSerialize = static (_, _) => false;
+            property.IsRequired = false; // no response has its name; the ID below carries [JsonRequired]
         }
         else
         {
@@ -283,6 +291,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
 
         var id = typeInfo.CreateJsonPropertyInfo(typeof(Guid?), member.Name);
         id.Set = (obj, value) => set(obj, value is Guid g ? DataverseReference.WithId((DataverseReference?)get(obj), g) : null);
+        id.IsRequired = required; // [JsonRequired]: the lookup's ID must be in the response.
         if (writeReferences)
             id.Get = obj => get(obj) is DataverseReference { Id: var g } && g != Guid.Empty ? g : null;
         typeInfo.Properties.Add(id);

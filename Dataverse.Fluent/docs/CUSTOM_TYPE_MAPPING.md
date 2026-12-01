@@ -216,6 +216,11 @@ column. Make the property int? to read an empty value.* The read fails rather th
 then write that `0` back over the empty column. Keep non-nullable types for columns that always have a value, such as
 the primary key.
 
+C# `required` members keep their meaning for code that creates a model, but do not limit what a query selects: on a
+type mapped to a table, a `required` property left out of a `Select` reads as its default instead of failing the read.
+Mark a property `[JsonRequired]` when a response must contain it. Types that are not mapped to a table, such as action
+responses, keep System.Text.Json's rule.
+
 ### Clearing a field on purpose
 
 Omitting nulls means "this property was not specified" — it does **not** clear an existing
