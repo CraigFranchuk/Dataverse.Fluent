@@ -99,8 +99,11 @@ for use inside `Where`.
 
 ### `AggregateBuilder<T>`
 
-`Where`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias), `Count(alias)`,
-then `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. An alias is an
+`Where`, `WhereAny`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias),
+`Count(alias)`, `IncludeFormattedValues()` (the label of a grouped choice, the display form of an aggregate), then
+`GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. There is no `OrderBy` or
+`Top`: Dataverse refuses `$orderby` with `$apply`, and `$top` alone limits the groups in no chosen order. For the top
+groups by a value, use a FetchXML aggregate with `top` and `<order alias="..."/>`. An alias is an
 identifier (a letter or underscore, then letters, digits or underscores), used once, and not the name of a grouped
 column. Give the result properties nullable types: Dataverse leaves an aggregate over rows with no value out of the row, which
 a non-nullable property reads as `0`. When Dataverse pages

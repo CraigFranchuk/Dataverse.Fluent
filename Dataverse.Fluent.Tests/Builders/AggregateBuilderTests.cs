@@ -364,6 +364,52 @@ public class AggregateBuilderTests
         Assert.Null(Assert.Single(rows).Total);
     }
 
+    // ────────── Formatted values (#123) ──────────
+
+    private sealed class FormattedState
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("statecode")]
+        public int? StateCode { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("statecode@OData.Community.Display.V1.FormattedValue")]
+        public string? StateLabel { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("n@OData.Community.Display.V1.FormattedValue")]
+        public string? CountText { get; set; }
+    }
+
+    [Fact]
+    public async Task IncludeFormattedValues_RequestsThem_OnEveryPage_AndTheyAreRead()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new Dictionary<string, object>
+        {
+            ["value"] = new[] { new Dictionary<string, object> { ["statecode"] = 0, ["statecode@OData.Community.Display.V1.FormattedValue"] = "Active", ["n@OData.Community.Display.V1.FormattedValue"] = "7,552" } },
+            ["@odata.nextLink"] = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=2"
+        });
+        handler.AddJsonResponse(_ => true, new { value = new[] { new Dictionary<string, object> { ["statecode"] = 1, ["statecode@OData.Community.Display.V1.FormattedValue"] = "Inactive" } } });
+
+        var rows = await client.Aggregate<TestAccount>().GroupBy(a => a.StateCode).Count("n").IncludeFormattedValues()
+            .GetListAsync<FormattedState>(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Active", "Inactive"], rows.Select(r => r.StateLabel));
+        Assert.Equal("7,552", rows[0].CountText);
+        Assert.All(handler.Requests, r => Assert.Equal("odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\"", r.Header("Prefer")));
+    }
+
+    [Fact]
+    public async Task WithoutIncludeFormattedValues_NoPreferIsSent()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = Array.Empty<object>() });
+
+        await client.Aggregate<TestAccount>().Count("n").IncludeFormattedValues(false).GetListAsync<FormattedState>(TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
+    }
+
     [Fact]
     public async Task GetListAsync_CalledTwice_ThrowsInvalidOperationException()
     {

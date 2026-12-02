@@ -91,6 +91,29 @@ public class AggregateTests : IClassFixture<DataverseTestFixture>
             rows.OrderBy(r => r.NumberOfEmployees).Select(r => (r.NumberOfEmployees ?? 0, r.Total ?? 0, r.Count ?? 0)));
     }
 
+    private sealed class ByState
+    {
+        [JsonPropertyName("statecode")] public int? StateCode { get; set; }
+        [JsonPropertyName("statecode@OData.Community.Display.V1.FormattedValue")] public string? State { get; set; }
+        [JsonPropertyName("n")] public int? Count { get; set; }
+    }
+
+    [Fact]
+    public async Task IncludeFormattedValues_ReadsTheLabelOfAGroupedChoice()
+    {
+        // Read-only: groups existing accounts by state.
+        var rows = await _fixture.Client.Aggregate<Account>()
+            .Where(a => a.Name.StartsWith("A"))
+            .GroupBy(a => a.StateCode)
+            .Count("n")
+            .IncludeFormattedValues()
+            .GetListAsync<ByState>(Ct);
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.False(string.IsNullOrEmpty(r.State), $"statecode {r.StateCode} has no label."));
+        Assert.Contains(rows, r => r.StateCode == 0 && r.State == "Active");
+    }
+
     [Fact]
     public async Task AnAggregateOverNoRows_IsReadIntoNullableProperties()
     {
