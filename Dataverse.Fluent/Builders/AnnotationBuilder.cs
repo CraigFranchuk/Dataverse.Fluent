@@ -259,7 +259,7 @@ public sealed class AnnotationBuilder
     /// <exception cref="InvalidOperationException">Thrown when regarding object is not specified</exception>
     public async Task<Annotation> CreateAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
         if (string.IsNullOrEmpty(_regardingEntityType))
         {
@@ -302,6 +302,7 @@ public sealed class AnnotationBuilder
         if (_returnRepresentation)
             request.Headers["Prefer"] = "return=representation";
 
+        _guard.Use();
         using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
         var annotation = body.Count == 0 ? new Annotation() : JsonSerializer.Deserialize<Annotation>(body) ?? new Annotation();
@@ -321,7 +322,7 @@ public sealed class AnnotationBuilder
     /// <exception cref="InvalidOperationException">Thrown when annotation ID is not set</exception>
     public async Task UpdateAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
         if (_annotationId == null)
         {
@@ -346,6 +347,7 @@ public sealed class AnnotationBuilder
 
         // If-Match: * makes the PATCH update-only; without it Dataverse would create a new
         // annotation when the ID does not exist.
+        _guard.Use();
         await _client.ExecuteRequestAsync(
             HttpMethod.Patch,
             $"annotations({_annotationId})",
@@ -378,13 +380,14 @@ public sealed class AnnotationBuilder
     /// <exception cref="InvalidOperationException">Thrown when annotation ID is not set</exception>
     public async Task DeleteAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
         if (_annotationId == null)
         {
             throw new InvalidOperationException("AnnotationId must be set for delete operations. Use WithId() method.");
         }
 
+        _guard.Use();
         await DeleteAsync(_annotationId.Value, ct).ConfigureAwait(false);
     }
 
@@ -414,13 +417,14 @@ public sealed class AnnotationBuilder
     /// <exception cref="InvalidOperationException">Thrown when annotation ID is not set</exception>
     public async Task<Annotation> RetrieveAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
         if (_annotationId == null)
         {
             throw new InvalidOperationException("AnnotationId must be set for retrieve operations. Use WithId() method.");
         }
 
+        _guard.Use();
         return await RetrieveAsync(_annotationId.Value, ct).ConfigureAwait(false);
     }
 
@@ -454,13 +458,14 @@ public sealed class AnnotationBuilder
     /// <exception cref="InvalidOperationException">Thrown when annotation ID is not set</exception>
     public async Task<(string FileName, string MimeType, byte[] Content)> DownloadFileAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
         if (_annotationId == null)
         {
             throw new InvalidOperationException("AnnotationId must be set for download operations. Use WithId() method.");
         }
 
+        _guard.Use();
         return await DownloadFileAsync(_annotationId.Value, ct).ConfigureAwait(false);
     }
 

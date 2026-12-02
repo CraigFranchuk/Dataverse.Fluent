@@ -249,8 +249,9 @@ public sealed class EntityReadBuilder<T>
     public async Task<T?> RetrieveAsync(CancellationToken ct = default)
     {
         // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
-        var url = BuildUrl();
         _request.ThrowIfAlreadyExecuted();
+        var url = BuildUrl();
+        _request.MarkExecuted();
 
         // Deserialized straight from the response stream (no intermediate JSON DOM), unless an expand needs checking.
         if (_expandClauses.Count == 0)
@@ -286,8 +287,9 @@ public sealed class EntityReadBuilder<T>
     public async Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)
     {
         // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
-        var url = BuildUrl();
         _request.ThrowIfAlreadyExecuted();
+        var url = BuildUrl();
+        _request.MarkExecuted();
 
         var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
         return DataverseClient.DeserializeEntityResult<T>(json);

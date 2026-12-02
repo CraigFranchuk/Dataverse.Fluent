@@ -99,6 +99,150 @@ public class BuilderReuseTests
         Assert.Equal(callsAfterFirst, handler.Calls);
     }
 
+    // ────────── A call that fails validation sends nothing, so it does not consume the builder (#137) ──────────
+
+    public static TheoryData<string> ValidatedTerminals =>
+    [
+        "Entity.CreateAsync", "Entity.UpdateAsync", "Entity.UpsertAsync", "Entity.DeleteAsync", "Entity.RetrieveAsync",
+        "Entity.ToCreateRequest", "Entity.ToUpdateRequest", "Entity.ToUpsertRequest", "Entity.ToDeleteRequest",
+        "Associate.AssociateAsync", "Associate.AssociateAsync (target key)", "Associate.DisassociateAsync",
+        "Annotation.CreateAsync", "Annotation.UpdateAsync", "Annotation.DeleteAsync", "Annotation.RetrieveAsync",
+        "Annotation.DownloadFileAsync",
+    ];
+
+    // A call on ONE builder that fails validation, what corrects it, and the call that then succeeds.
+    private static (Func<Task> Fail, Action Correct, Func<Task> Succeed) Corrected(DataverseClient client, string name)
+    {
+        var id = Guid.NewGuid();
+        switch (name)
+        {
+            case "Entity.CreateAsync":
+            {
+                // An ID cannot be taken back, so the correction is to update the record instead.
+                var b = client.Entity<TestAccount>(id).Set("name", "x");
+                return (() => b.CreateAsync(), () => { }, () => b.UpdateAsync());
+            }
+            case "Entity.UpdateAsync": { var b = client.Entity<TestAccount>().Set("name", "x"); return (() => b.UpdateAsync(), () => b.WithId(id), () => b.UpdateAsync()); }
+            case "Entity.UpsertAsync":
+            {
+                var b = client.Entity<TestAccount>().Set("name", "x");
+                return (() => b.UpsertAsync(), () => b.UsingAlternateKey("accountnumber", "A-1"), () => b.UpsertAsync());
+            }
+            case "Entity.DeleteAsync": { var b = client.Entity<TestAccount>(); return (() => b.DeleteAsync(), () => b.WithId(id), () => b.DeleteAsync()); }
+            case "Entity.RetrieveAsync": { var b = client.Entity<TestAccount>(); return (() => b.RetrieveAsync(), () => b.WithId(id), () => b.RetrieveAsync()); }
+            case "Entity.ToCreateRequest":
+            {
+                var b = client.Entity<TestAccount>(id).Set("name", "x");
+                return (() => Task.FromResult(b.ToCreateRequest()), () => { }, () => Task.FromResult(b.ToUpdateRequest()));
+            }
+            case "Entity.ToUpdateRequest":
+            {
+                var b = client.Entity<TestAccount>().Set("name", "x");
+                return (() => Task.FromResult(b.ToUpdateRequest()), () => b.WithId(id), () => Task.FromResult(b.ToUpdateRequest()));
+            }
+            case "Entity.ToUpsertRequest":
+            {
+                var b = client.Entity<TestAccount>().Set("name", "x");
+                return (() => Task.FromResult(b.ToUpsertRequest()), () => b.WithId(id), () => Task.FromResult(b.ToUpsertRequest()));
+            }
+            case "Entity.ToDeleteRequest":
+            {
+                var b = client.Entity<TestAccount>();
+                return (() => Task.FromResult(b.ToDeleteRequest()), () => b.WithId(id), () => Task.FromResult(b.ToDeleteRequest()));
+            }
+            case "Associate.AssociateAsync":
+            {
+                var b = client.Associate().From<TestAccount>(id).Via("nav");
+                return (() => b.AssociateAsync(), () => b.To<TestContact>(id), () => b.AssociateAsync());
+            }
+            case "Associate.AssociateAsync (target key)":
+            {
+                // A target key with '#' cannot be written in @odata.id (#136); giving the target by ID instead works.
+                var b = client.Associate().From<TestAccount>(id).Via("nav").To<TestContact>("emailaddress1", "a#b");
+                return (() => b.AssociateAsync(), () => b.To<TestContact>(id), () => b.AssociateAsync());
+            }
+            case "Associate.DisassociateAsync":
+            {
+                var b = client.Associate().From<TestAccount>(id).To<TestContact>(id);
+                return (() => b.DisassociateAsync(), () => b.Via("nav"), () => b.DisassociateAsync());
+            }
+            case "Annotation.CreateAsync":
+            {
+                var b = client.Annotation().WithSubject("x");
+                return (() => b.CreateAsync(), () => b.Regarding<TestAccount>(id), () => b.CreateAsync());
+            }
+            case "Annotation.UpdateAsync": { var b = client.Annotation().WithSubject("x"); return (() => b.UpdateAsync(), () => b.WithId(id), () => b.UpdateAsync()); }
+            case "Annotation.DeleteAsync": { var b = client.Annotation(); return (() => b.DeleteAsync(), () => b.WithId(id), () => b.DeleteAsync()); }
+            case "Annotation.RetrieveAsync": { var b = client.Annotation(); return (() => b.RetrieveAsync(), () => b.WithId(id), () => b.RetrieveAsync()); }
+            case "Annotation.DownloadFileAsync": { var b = client.Annotation(); return (() => b.DownloadFileAsync(), () => b.WithId(id), () => b.DownloadFileAsync()); }
+            default: throw new ArgumentOutOfRangeException(nameof(name), name, null);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ValidatedTerminals))]
+    public async Task TerminalCallThatFailsValidation_SendsNothing_AndLeavesTheBuilderUsable(string terminal)
+    {
+        var handler = new StubHandler();
+        var (fail, correct, succeed) = Corrected(
+            new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(handler)), terminal);
+
+        var ex = await Assert.ThrowsAnyAsync<Exception>(fail);
+        Assert.DoesNotContain("already been executed", ex.Message);
+        Assert.Equal(0, handler.Calls);
+
+        correct();
+        await succeed();
+
+        // Then it is consumed as usual.
+        var again = await Assert.ThrowsAsync<InvalidOperationException>(succeed);
+        Assert.Contains("already been executed", again.Message);
+    }
+
+    [Fact]
+    public void FailedBuild_LeavesThePayloadForTheNextOperation()
+    {
+        // The properties SetFrom copied that are read-only for one operation are left out of that request only: a
+        // failed update does not take them out of the create-only upsert that follows.
+        var client = new DataverseClient(new NoTransport());
+        var write = client.Entity<UpdateReadOnlyAccount>().SetFrom(new UpdateReadOnlyAccount { Name = "x", AccountNumber = "A-1" });
+
+        Assert.Throws<InvalidOperationException>(() => write.ToUpdateRequest());
+        var request = write.WithId(Guid.NewGuid()).ToUpsertRequest(UpsertConflictResolution.PreventUpdate);
+
+        Assert.Equal("A-1", (string?)request.Payload!["accountnumber"]);
+    }
+
+    [Fact]
+    public async Task UsedBuilder_ReportsThatItWasUsed_BeforeValidating()
+    {
+        // After a successful update, a create on the same builder is refused for having been used, not for its ID.
+        var client = new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(new StubHandler()));
+        var write = client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x");
+        await write.UpdateAsync();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => write.CreateAsync());
+
+        Assert.Contains("already been executed", ex.Message);
+    }
+
+    [EntitySet("testaccounts")]
+    private sealed class UpdateReadOnlyAccount
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [System.Text.Json.Serialization.JsonPropertyName("accountnumber")]
+        public string? AccountNumber { get; set; }
+    }
+
+    private sealed class NoTransport : IDataverseTransport
+    {
+        public string BaseUrl => "https://test.crm.dynamics.com/api/data/v9.2";
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task DifferentTerminalOnTheSameBuilder_Throws()
     {

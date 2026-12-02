@@ -433,7 +433,7 @@ public sealed class EntityWriteBuilder<T>
             }
         }
 
-        // Decided when the operation is known (see RemoveReadOnlyProperties).
+        // Decided when the operation is known (see BuildPayload).
         foreach (var found in unwritable)
         {
             _unwritable.RemoveAll(u => ReferenceEquals(u.Member, found.Member));
@@ -443,10 +443,12 @@ public sealed class EntityWriteBuilder<T>
         return this;
     }
 
-    // Removes the properties copied by SetFrom that are marked [DataverseReadOnly] for any of the operations.
-    // Operations that can update a record pass both Create and Update (see SetFrom(T)). A polymorphic lookup SetFrom
-    // could not write is an error unless it is read-only for one of them, and so would not have been sent.
-    private void RemoveReadOnlyProperties(params DataverseOperation[] operations)
+    // The payload for the operations: a copy of the builder's, without the properties copied by SetFrom that are marked
+    // [DataverseReadOnly] for any of them. Operations that can update a record pass both Create and Update (see
+    // SetFrom(T)). A polymorphic lookup SetFrom could not write is an error unless it is read-only for one of them, and
+    // so would not have been sent. The builder's own payload is left as it is, so a call that fails can be corrected and
+    // made again, as another operation if need be.
+    private JsonObject BuildPayload(params DataverseOperation[] operations)
     {
         foreach (var (member, error) in _unwritable)
         {
@@ -454,18 +456,21 @@ public sealed class EntityWriteBuilder<T>
                 UnwritableReferences.Throw(error);
         }
 
-        if (_setFromProperties.Count == 0)
-            return;
-
+        var payload = _payload.DeepClone().AsObject();
         foreach (var operation in operations)
         {
+            if (_setFromProperties.Count == 0)
+                break;
+
             var readOnly = PropertyFilter.GetReadOnlyProperties<T>(operation);
             foreach (var name in _setFromProperties)
             {
                 if (readOnly.Contains(name))
-                    _payload.Remove(name);
+                    payload.Remove(name);
             }
         }
+
+        return payload;
     }
 
     /// <summary>
@@ -554,6 +559,7 @@ public sealed class EntityWriteBuilder<T>
     {
         _request.ThrowIfAlreadyExecuted();
         var request = BuildCreateRequest();
+        _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
 
@@ -577,6 +583,7 @@ public sealed class EntityWriteBuilder<T>
     {
         _request.ThrowIfAlreadyExecuted();
         var request = BuildUpdateRequest();
+        _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
         return await response.ReadEntityAsync<T>(ct).ConfigureAwait(false);
@@ -621,6 +628,7 @@ public sealed class EntityWriteBuilder<T>
     {
         _request.ThrowIfAlreadyExecuted();
         var request = BuildUpsertRequest(conflictResolution);
+        _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
         var entity = await response.ReadEntityAsync<T>(ct).ConfigureAwait(false);
@@ -647,7 +655,9 @@ public sealed class EntityWriteBuilder<T>
     public DataverseRequest ToCreateRequest()
     {
         _request.ThrowIfAlreadyExecuted();
-        return BuildCreateRequest();
+        var request = BuildCreateRequest();
+        _request.MarkExecuted();
+        return request;
     }
 
     /// <summary>
@@ -657,7 +667,9 @@ public sealed class EntityWriteBuilder<T>
     public DataverseRequest ToUpdateRequest()
     {
         _request.ThrowIfAlreadyExecuted();
-        return BuildUpdateRequest();
+        var request = BuildUpdateRequest();
+        _request.MarkExecuted();
+        return request;
     }
 
     /// <summary>
@@ -670,7 +682,9 @@ public sealed class EntityWriteBuilder<T>
     public DataverseRequest ToUpsertRequest(UpsertConflictResolution conflictResolution = UpsertConflictResolution.Upsert)
     {
         _request.ThrowIfAlreadyExecuted();
-        return BuildUpsertRequest(conflictResolution);
+        var request = BuildUpsertRequest(conflictResolution);
+        _request.MarkExecuted();
+        return request;
     }
 
     private DataverseRequest BuildCreateRequest()
@@ -680,8 +694,7 @@ public sealed class EntityWriteBuilder<T>
         if (_request.HasAlternateKey)
             throw new InvalidOperationException("Alternate key should not be set for Create. Use UpsertAsync to create a record by alternate key.");
 
-        RemoveReadOnlyProperties(DataverseOperation.Create);
-        return CreateRequest(HttpMethod.Post, BuildUrl(), ifMatch: null, ifNoneMatch: null);
+        return CreateRequest(HttpMethod.Post, BuildUrl(), BuildPayload(DataverseOperation.Create), ifMatch: null, ifNoneMatch: null);
     }
 
     private DataverseRequest BuildUpdateRequest()
@@ -690,8 +703,8 @@ public sealed class EntityWriteBuilder<T>
 
         // A PATCH without If-Match is an upsert, so an update always sends one: the ETag (WithETag rejects a blank
         // one), or * to require only that the record exists.
-        RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-        return CreateRequest(HttpMethod.Patch, url, ifMatch: _etag ?? "*", ifNoneMatch: null);
+        return CreateRequest(HttpMethod.Patch, url, BuildPayload(DataverseOperation.Create, DataverseOperation.Update),
+            ifMatch: _etag ?? "*", ifNoneMatch: null);
     }
 
     private DataverseRequest BuildUpsertRequest(UpsertConflictResolution conflictResolution)
@@ -713,19 +726,17 @@ public sealed class EntityWriteBuilder<T>
         {
             // Create only: 412 when the record exists. Nothing is written over an existing record, so only the
             // properties read-only for Create are left out.
-            RemoveReadOnlyProperties(DataverseOperation.Create);
-            return CreateRequest(HttpMethod.Patch, url, ifMatch: null, ifNoneMatch: "*");
+            return CreateRequest(HttpMethod.Patch, url, BuildPayload(DataverseOperation.Create), ifMatch: null, ifNoneMatch: "*");
         }
 
         // Create or update: no conditional header.
-        RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-        return CreateRequest(HttpMethod.Patch, url, ifMatch: null, ifNoneMatch: null);
+        return CreateRequest(HttpMethod.Patch, url, BuildPayload(DataverseOperation.Create, DataverseOperation.Update),
+            ifMatch: null, ifNoneMatch: null);
     }
 
-    private DataverseRequest CreateRequest(HttpMethod method, string url, string? ifMatch, string? ifNoneMatch)
+    private DataverseRequest CreateRequest(HttpMethod method, string url, JsonObject payload, string? ifMatch, string? ifNoneMatch)
     {
-        // The request gets its own copy of the payload, so it is unaffected by later use of the builder.
-        var request = new DataverseRequest(method, url) { Payload = _payload.DeepClone().AsObject() };
+        var request = new DataverseRequest(method, url) { Payload = payload };
 
         var headers = _request.BuildHeaders(ifMatch: ifMatch, ifNoneMatch: ifNoneMatch);
         if (headers != null)

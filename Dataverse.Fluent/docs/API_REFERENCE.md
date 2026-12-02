@@ -4,7 +4,9 @@ An overview of the public API. Every member also has XML documentation, so Intel
 parameters and exceptions. The guides linked below show each area in use.
 
 All asynchronous methods take an optional `CancellationToken`. Builders are single-use: a terminal method (`...Async`
-or `To...Request`) consumes the builder, and calling a terminal method again throws `InvalidOperationException`.
+or `To...Request`) consumes the builder, and calling a terminal method again throws `InvalidOperationException`. On
+the single-record, association and annotation builders, a call that fails validation (no ID, say) sends nothing and
+leaves the builder usable: correct it and call again.
 
 ## Client
 

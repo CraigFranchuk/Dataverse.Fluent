@@ -12,8 +12,9 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// Terminal methods (e.g., <see cref="AssociateAsync"/>, <see cref="DisassociateAsync"/>) mark the builder as consumed;
-/// subsequent calls will throw <see cref="InvalidOperationException"/>.
+/// Terminal methods (e.g., <see cref="AssociateAsync"/>, <see cref="DisassociateAsync"/>) mark the builder as consumed
+/// when they send the request; subsequent calls will throw <see cref="InvalidOperationException"/>. A call that fails
+/// validation sends nothing and leaves the builder usable.
 /// </remarks>
 public sealed class AssociationBuilder
 {
@@ -298,7 +299,7 @@ public sealed class AssociationBuilder
     /// <c>?</c>. Give the target by its ID instead.</exception>
     public async Task AssociateAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         ValidateState();
 
         var url = BuildRefUrl();
@@ -307,6 +308,7 @@ public sealed class AssociationBuilder
             ["@odata.id"] = $"{_client.BaseUrl}/{_targetEntitySet}({_targetKey!(KeyPlacement.JsonBody)})"
         };
 
+        _guard.Use();
         await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Post, url, payload, null, ct).ConfigureAwait(false);
     }
 
@@ -316,7 +318,7 @@ public sealed class AssociationBuilder
     /// </summary>
     public async Task DisassociateAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         ValidateState();
 
         string url;
@@ -331,6 +333,7 @@ public sealed class AssociationBuilder
             url = $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}({_targetKey!(KeyPlacement.UrlPath)})/$ref";
         }
 
+        _guard.Use();
         await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Delete, url, null, null, ct).ConfigureAwait(false);
     }
 

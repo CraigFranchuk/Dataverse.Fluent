@@ -189,7 +189,9 @@ public sealed class EntityBuilder<T>
     public async Task DeleteAsync(CancellationToken ct = default)
     {
         _request.ThrowIfAlreadyExecuted();
-        using var response = await RequestSender.SendAsync(_request.Client, BuildDeleteRequest(), ct).ConfigureAwait(false);
+        var request = BuildDeleteRequest();
+        _request.MarkExecuted();
+        using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -199,7 +201,9 @@ public sealed class EntityBuilder<T>
     public DataverseRequest ToDeleteRequest()
     {
         _request.ThrowIfAlreadyExecuted();
-        return BuildDeleteRequest();
+        var request = BuildDeleteRequest();
+        _request.MarkExecuted();
+        return request;
     }
 
     private DataverseRequest BuildDeleteRequest()
