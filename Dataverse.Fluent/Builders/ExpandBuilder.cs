@@ -41,7 +41,7 @@ public sealed class ExpandBuilder<TParent, TRelated>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        _selectProperties.AddRange(MemberPathExtractor.GetPropertyNames(selector));
+        _selectProperties.AddRange(MemberPathExtractor.GetColumnNames(selector));
         return this;
     }
 
@@ -93,7 +93,7 @@ public sealed class ExpandBuilder<TParent, TRelated>
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        var propertyNames = MemberPathExtractor.GetPropertyNames(keySelector);
+        var propertyNames = MemberPathExtractor.GetColumnNames(keySelector);
         if (propertyNames.Count > 0)
         {
             var direction = descending ? " desc" : " asc";

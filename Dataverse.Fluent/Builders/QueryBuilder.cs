@@ -60,7 +60,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = MemberPathExtractor.GetPropertyNames(selector);
+        var propertyNames = MemberPathExtractor.GetColumnNames(selector);
 
         if (propertyNames.Count > 0)
         {
@@ -181,7 +181,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        var propertyNames = MemberPathExtractor.GetPropertyNames(keySelector);
+        var propertyNames = MemberPathExtractor.GetColumnNames(keySelector);
 
         if (propertyNames.Count > 0)
         {
