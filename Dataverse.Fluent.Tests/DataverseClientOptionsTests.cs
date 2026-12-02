@@ -93,6 +93,56 @@ public class DataverseClientOptionsTests
         Assert.Empty(options.GetValidationErrors(requireAuthentication: true));
     }
 
+    // ────────── Every constructor (#87) ──────────
+
+    public static TheoryData<string> Constructors => ["token", "credential", "options", "http transport"];
+
+    private static IDataverseTransport Construct(string constructor, string baseUrl) => constructor switch
+    {
+        "token" => new DataverseClient(baseUrl, () => Task.FromResult("t")).Transport,
+        "credential" => new DataverseClient(baseUrl, new FakeTokenCredential(TimeProvider.System, TimeSpan.FromHours(1))).Transport,
+        "options" => new DataverseClient(new DataverseClientOptions { BaseUrl = baseUrl, TokenProvider = () => Task.FromResult("t") }).Transport,
+        "http transport" => new DataverseHttpTransport(new DataverseClientOptions { BaseUrl = baseUrl, TokenProvider = () => Task.FromResult("t") }),
+        _ => throw new ArgumentOutOfRangeException(nameof(constructor))
+    };
+
+    [Theory]
+    [MemberData(nameof(Constructors))]
+    public void EveryConstructor_DropsATrailingSlash(string constructor)
+    {
+        var transport = Construct(constructor, BaseUrl + "/");
+
+        Assert.Equal(BaseUrl, transport.BaseUrl);
+        (transport as IDisposable)?.Dispose();
+    }
+
+    [Theory]
+    [MemberData(nameof(Constructors))]
+    public void EveryConstructor_RejectsABaseUrlWithoutTheApiPath(string constructor)
+    {
+        var ex = Assert.ThrowsAny<ArgumentException>(() => Construct(constructor, "https://test.crm.dynamics.com"));
+
+        Assert.Contains("must include the Web API path", ex.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(Constructors))]
+    public void EveryConstructor_RejectsHttp(string constructor)
+    {
+        var ex = Assert.ThrowsAny<ArgumentException>(() => Construct(constructor, "http://test.crm.dynamics.com/api/data/v9.2"));
+
+        Assert.Contains("absolute HTTPS URL", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void TheUrlConstructors_RejectABlankBaseUrl(string baseUrl)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new DataverseClient(baseUrl, () => Task.FromResult("t")));
+        Assert.ThrowsAny<ArgumentException>(() => new DataverseClient(baseUrl, new FakeTokenCredential(TimeProvider.System, TimeSpan.FromHours(1))));
+    }
+
     [Fact]
     public void ADiRegistration_WithoutTheApiPath_FailsOnFirstUse()
     {

@@ -585,6 +585,64 @@ public class RequestOptionsTests
         Assert.Contains("MSCRM.SuppressDuplicateDetection: false\r\n", seen[1]);     // below them
     }
 
+    // ────────── Coverage (#87) ──────────
+
+    [Fact]
+    public async Task ALongQuerySentInsideBatch_CarriesTheOptionsInItsPart_IncludingPreferences()
+    {
+        // A URL over the direct limit is sent as a GET inside $batch, where only the part's own headers apply.
+        var (client, handler) = CreateHttpClient(BatchResponse("200 OK", """{"value":[{"name":"A"}]}"""));
+        var scoped = client.WithOptions(o =>
+        {
+            o.CallerObjectId = UserObjectId;
+            o.Headers["Prefer"] = "odata.include-annotations=\"*\"";
+        });
+        var ids = Enumerable.Range(0, 1000).Select(_ => Guid.NewGuid()).ToList();
+
+        var rows = await scoped.Query<TestAccount>()
+            .Where(a => ids.Contains(a.AccountId))
+            .GetAllAsync(pageSize: 50, TestContext.Current.CancellationToken);
+
+        Assert.Equal("A", Assert.Single(rows).Name);
+        var batch = Assert.Single(handler.Requests);
+        Assert.EndsWith("/$batch", batch.Uri.AbsolutePath);
+        Assert.Contains($"CallerObjectId: {UserObjectId}\r\n", batch.Body!);
+        Assert.Contains("Prefer: odata.include-annotations=\"*\",odata.maxpagesize=50\r\n", batch.Body!);
+    }
+
+    [Fact]
+    public async Task TheOptionsTransport_CopiesEveryMemberOfTheRequest()
+    {
+        // The options transport sends a copy of each request. A property added to DataverseRequest must be copied in
+        // RequestOptionsTransport.SendAsync, and then added to this list.
+        var properties = typeof(DataverseRequest)
+            .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Select(p => p.Name)
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(["Content", "Headers", "Method", "Payload", "Url"], properties);
+
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport).WithOptions(o => o.DetectDuplicates = true);
+        using var content = new StringContent("raw");
+        var request = new DataverseRequest(HttpMethod.Patch, "testaccounts(accountnumber='a')")
+        {
+            Payload = new JsonObject { ["name"] = "x" },
+            Content = content,
+            Headers = { ["If-Match"] = "*" }
+        };
+
+        using var response = await client.Transport.SendAsync(request, TestContext.Current.CancellationToken);
+
+        var sent = Assert.Single(transport.Requests);
+        Assert.NotSame(request, sent);
+        Assert.Equal(HttpMethod.Patch, sent.Method);
+        Assert.Equal(request.Url, sent.Url);
+        Assert.Same(request.Payload, sent.Payload);
+        Assert.Same(content, sent.Content);
+        Assert.Equal("*", sent.Headers["If-Match"]);
+        Assert.Equal("false", sent.Headers["MSCRM.SuppressDuplicateDetection"]);
+    }
+
     // ────────── Over HTTP ──────────
 
     [Fact]
