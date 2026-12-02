@@ -106,17 +106,29 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds an order clause using a property expression.
+    /// Adds an order clause using a property expression. Repeated calls add orders after the earlier ones; the same
+    /// order given twice is sent once.
     /// </summary>
     /// <param name="selector">Expression selecting the property to order by.</param>
     /// <param name="descending">Whether to sort in descending order.</param>
+    /// <exception cref="ArgumentException">The column is already ordered in the other direction.</exception>
     public FetchBuilder<T> AddOrder<TProperty>(Expression<Func<T, TProperty>> selector, bool descending = false)
     {
         ArgumentNullException.ThrowIfNull(selector);
 
         var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetColumn(selector));
-        _orders.Add((propertyName, descending));
-        
+        var existing = _orders.FindIndex(o => string.Equals(o.attribute, propertyName, StringComparison.Ordinal));
+        if (existing < 0)
+        {
+            _orders.Add((propertyName, descending));
+        }
+        else if (_orders[existing].descending != descending)
+        {
+            throw new ArgumentException(
+                $"The query is already ordered by '{propertyName}' {(_orders[existing].descending ? "descending" : "ascending")}; " +
+                "a second order on the same column could never take effect. Order by each column once.", nameof(selector));
+        }
+
         return this;
     }
 

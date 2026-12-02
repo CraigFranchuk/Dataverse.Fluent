@@ -72,10 +72,10 @@ public sealed class EntityReadBuilder<T>
     }
 
     /// <summary>
-    /// Specifies which properties to retrieve in the response.
-    /// Call with no arguments to retrieve all entity properties (same as not calling Select at all).
+    /// Adds properties to retrieve in the response. Repeated calls add to the properties already selected, as they do on a
+    /// query; a property selected twice is sent once. Without any <c>Select</c>, every column is returned.
     /// </summary>
-    /// <param name="properties">Property names (logical names) to select. If empty, no $select clause is added.</param>
+    /// <param name="properties">Property names (logical names) to select. If empty, nothing is added.</param>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
     /// <example>
     /// <code>
@@ -88,16 +88,16 @@ public sealed class EntityReadBuilder<T>
     /// </example>
     public EntityReadBuilder<T> Select(params string[] properties)
     {
-        _selectProperties.Clear();
         if (properties?.Length > 0)
         {
-            _selectProperties.AddRange(properties);
+            ODataQueryOptions.AddSelect(_selectProperties, properties);
         }
         return this;
     }
 
     /// <summary>
-    /// Specifies which properties to retrieve using a strongly-typed expression.
+    /// Adds properties to retrieve using a strongly-typed expression. Repeated calls add to the properties already
+    /// selected; a property selected twice is sent once.
     /// </summary>
     /// <typeparam name="TProjection">The projection type (typically anonymous type)</typeparam>
     /// <param name="selector">Lambda expression selecting properties (e.g., x => new { x.Name, x.Revenue })</param>
@@ -121,9 +121,7 @@ public sealed class EntityReadBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = EntityRequest.ExtractPropertyNames(selector);
-        _selectProperties.Clear();
-        _selectProperties.AddRange(propertyNames);
+        ODataQueryOptions.AddSelect(_selectProperties, EntityRequest.ExtractPropertyNames(selector));
 
         return this;
     }
@@ -131,7 +129,8 @@ public sealed class EntityReadBuilder<T>
     /// <summary>
     /// Selects all properties defined on the generic type T with [JsonPropertyName] attributes.
     /// This is a network optimization to explicitly request only the properties your POCO has,
-    /// avoiding retrieval of all 100+ Dataverse system columns.
+    /// avoiding retrieval of all 100+ Dataverse system columns. Like <c>Select</c>, it adds to the properties already
+    /// selected.
     /// </summary>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
     /// <example>
@@ -145,8 +144,7 @@ public sealed class EntityReadBuilder<T>
     /// </example>
     public EntityReadBuilder<T> SelectAll()
     {
-        _selectProperties.Clear();
-        _selectProperties.AddRange(ODataPropertyNameCache.GetSelectAllProperties<T>());
+        ODataQueryOptions.AddSelect(_selectProperties, ODataPropertyNameCache.GetSelectAllProperties<T>());
 
         return this;
     }
@@ -156,11 +154,12 @@ public sealed class EntityReadBuilder<T>
     /// </summary>
     /// <param name="expand">Raw OData expand string (e.g., "contact_customer_accounts($select=firstname,lastname)").</param>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
+    /// <exception cref="ArgumentException">A navigation property in <paramref name="expand"/> is already expanded.</exception>
     public EntityReadBuilder<T> Expand(string expand)
     {
         if (!string.IsNullOrWhiteSpace(expand))
         {
-            _expandClauses.Add(expand);
+            ODataQueryOptions.AddExpand(_expandClauses, expand);
         }
         return this;
     }
@@ -183,6 +182,8 @@ public sealed class EntityReadBuilder<T>
     ///     .RetrieveAsync();
     /// </code>
     /// </example>
+    /// <exception cref="ArgumentException">The navigation property is already expanded: expand each one once, with all of
+    /// its options in that call.</exception>
     public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
     {
         if (string.IsNullOrWhiteSpace(navigationProperty))
@@ -190,7 +191,7 @@ public sealed class EntityReadBuilder<T>
 
         var builder = new ExpandBuilder<T, TRelated>(navigationProperty);
         configure?.Invoke(builder);
-        _expandClauses.Add(builder.Build());
+        ODataQueryOptions.AddExpand(_expandClauses, builder.Build());
         return this;
     }
 

@@ -40,19 +40,21 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
-    /// Adds $select clause.
+    /// Adds columns to <c>$select</c>. Repeated calls add to the columns already selected; a column selected twice is
+    /// sent once.
     /// </summary>
     public QueryBuilder<T> Select(params string[] properties)
     {
         if (properties?.Length > 0)
         {
-            _options.Select.AddRange(properties);
+            ODataQueryOptions.AddSelect(_options.Select, properties);
         }
         return this;
     }
 
     /// <summary>
-    /// Adds $select clause using a lambda expression that defines which properties to include.
+    /// Adds columns to <c>$select</c> using a lambda expression that defines which properties to include. Repeated calls
+    /// add to the columns already selected; a column selected twice is sent once.
     /// </summary>
     /// <typeparam name="TProjection">The projection type (typically an anonymous type with selected properties).</typeparam>
     /// <param name="selector">Lambda expression defining the properties to select (e.g., e => new { e.Name, e.CreatedOn }).</param>
@@ -60,12 +62,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = MemberPathExtractor.GetColumnNames(selector);
-
-        if (propertyNames.Count > 0)
-        {
-            _options.Select.AddRange(propertyNames);
-        }
+        ODataQueryOptions.AddSelect(_options.Select, MemberPathExtractor.GetColumnNames(selector));
 
         return this;
     }
@@ -74,11 +71,12 @@ public sealed class QueryBuilder<T>
     /// Adds a raw $expand clause.
     /// </summary>
     /// <param name="expand">Raw OData expand string (e.g., "contact_customer_accounts($select=firstname,lastname)").</param>
+    /// <exception cref="ArgumentException">A navigation property in <paramref name="expand"/> is already expanded.</exception>
     public QueryBuilder<T> Expand(string expand)
     {
         if (!string.IsNullOrWhiteSpace(expand))
         {
-            _options.Expand.Add(expand);
+            ODataQueryOptions.AddExpand(_options.Expand, expand);
         }
         return this;
     }
@@ -89,6 +87,8 @@ public sealed class QueryBuilder<T>
     /// <typeparam name="TRelated">The related entity type being expanded.</typeparam>
     /// <param name="navigationProperty">The navigation property name (e.g., "contact_customer_accounts").</param>
     /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
+    /// <exception cref="ArgumentException">The navigation property is already expanded: expand each one once, with all of
+    /// its options in that call.</exception>
     public QueryBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
     {
         if (string.IsNullOrWhiteSpace(navigationProperty))
@@ -96,7 +96,7 @@ public sealed class QueryBuilder<T>
 
         var builder = new ExpandBuilder<T, TRelated>(navigationProperty);
         configure?.Invoke(builder);
-        _options.Expand.Add(builder.Build());
+        ODataQueryOptions.AddExpand(_options.Expand, builder.Build());
         return this;
     }
 
@@ -159,36 +159,34 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
-    /// Adds $orderby clause (raw OData orderby string).
+    /// Adds sort keys to <c>$orderby</c> (raw OData orderby string). Repeated calls add keys after the earlier ones; a key
+    /// given twice is sent once.
     /// </summary>
+    /// <exception cref="ArgumentException">A column is already sorted in the other direction.</exception>
     public QueryBuilder<T> OrderBy(string orderBy)
     {
         if (!string.IsNullOrWhiteSpace(orderBy))
         {
-            _options.OrderBy.Add(orderBy);
+            ODataQueryOptions.AddOrderBy(_options.OrderBy, [orderBy]);
         }
         return this;
     }
 
     /// <summary>
-    /// Adds $orderby clause using a lambda expression.
+    /// Adds sort keys to <c>$orderby</c> using a lambda expression. Repeated calls add keys after the earlier ones, as
+    /// <c>ThenBy</c> would; a key given twice is sent once.
     /// Supports both single properties (e.g., x => x.Name) and multiple properties (e.g., x => new { x.Name, x.Revenue }).
     /// </summary>
     /// <typeparam name="TKey">The property or projection type.</typeparam>
     /// <param name="keySelector">Lambda expression defining the property or properties to order by.</param>
     /// <param name="descending">Whether to sort in descending order (default: false = ascending).</param>
+    /// <exception cref="ArgumentException">A column is already sorted in the other direction.</exception>
     public QueryBuilder<T> OrderBy<TKey>(Expression<Func<T, TKey>> keySelector, bool descending = false)
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        var propertyNames = MemberPathExtractor.GetColumnNames(keySelector);
-
-        if (propertyNames.Count > 0)
-        {
-            var direction = descending ? " desc" : " asc";
-            foreach (var name in propertyNames)
-                _options.OrderBy.Add(name + direction);
-        }
+        var direction = descending ? " desc" : " asc";
+        ODataQueryOptions.AddOrderBy(_options.OrderBy, MemberPathExtractor.GetColumnNames(keySelector).Select(name => name + direction));
 
         return this;
     }

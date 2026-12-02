@@ -386,6 +386,18 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `AddAttribute`, `AddAttributes` and `AddOrder`. The message names the property and what to do instead: for a
   navigation property, `Expand`; for a formatted value, select the column it formats and call
   `IncludeFormattedValues()`. A get-only property mapped with `[DataverseColumn]` is still a column.
+- **Breaking:** repeated `Select`, `OrderBy` and `Expand` calls follow one rule in every read builder
+  ([#105](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/105)). They used to combine in some builders and
+  replace in others, so moving a chain from a query to a retrieve lost columns, and a second `OrderBy` inside an expand
+  dropped the first sort key.
+  - Each call now adds to what earlier calls set, and a name given twice is sent once. **`Select` and `SelectAll()` on a
+    retrieve now add to the selection instead of replacing it**, and `Select()` with no arguments no longer clears it.
+    `OrderBy` inside an expand adds sort keys instead of replacing them. A query no longer sends `$select=name,name`.
+  - `OrderBy` on a column already sorted in the other direction throws `ArgumentException`: the first key decides the
+    order, so the second could never take effect. `FetchBuilder.AddOrder` follows the same rule.
+  - Expanding a navigation property that is already expanded throws `ArgumentException`, whether either call is typed,
+    named or a raw string. Its options cannot be merged, and Dataverse would receive the navigation property twice. Put
+    all of a navigation property's options in one `Expand` call.
 
 ### Dataverse.Fluent.Schema
 
