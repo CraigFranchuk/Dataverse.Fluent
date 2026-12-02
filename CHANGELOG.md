@@ -404,6 +404,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `InvalidOperationException` if Dataverse leaves the count out, as `CountAsync()` does. `Count()` is no longer needed
   with it; it still requests the count for `GetPagedAsync()`, as `PagedResult<T>.TotalCount`. Code that read the total
   as nullable, with `.Value`, `.HasValue` or `?? 0`, no longer compiles: use the total directly.
+- **Breaking:** delta query fixes ([#107](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/107)).
+  - `DeltaResults<T>.DeltaToken` is renamed `DeltaLink`, and `Since(string deltaToken)` takes `deltaLink`. The value has
+    always been the whole `@odata.deltaLink` URL, not a token, and `Since` sent it as the request URL: a caller who kept
+    only the `$deltatoken` value sent `GET {base}/{token}` and got a 404. `Since` now throws `ArgumentException` for a
+    value without a `$deltatoken`, saying to pass the whole link.
+  - `Select` together with `Since` throws `InvalidOperationException`, in either order. The delta link keeps the columns
+    of the query that returned it, so the `Select` was silently ignored. Choose the columns on the initial query.
+  - `DeltaBuilder` gains a lambda `Select(x => new { x.Name, x.Revenue })`, as every other read builder has.
+  - A `Prefer` header given to `WithHeaders` under any casing, such as `prefer`, is combined with the builder's own
+    preferences. It was dropped: the header names were compared with their case.
+  - `StreamAsync(pageSize)` throws `ArgumentOutOfRangeException` for a page size above 5,000, as `QueryBuilder` does,
+    instead of using 5,000.
+  - The documentation said an expired delta link returns HTTP 410 Gone, which has not been verified; an invalid one
+    returns a 4xx. It now says to restart on any 4xx from a `Since` query. The XML documentation of `DeltaLink`,
+    `NextLink` and `EntityReference.Removed`, which described other members, is corrected.
 
 ### Dataverse.Fluent.Schema
 

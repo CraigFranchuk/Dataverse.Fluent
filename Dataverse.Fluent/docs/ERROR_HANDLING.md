@@ -55,11 +55,10 @@ using var response = await client.Transport.SendAsync(
 
 | Status | Typical cause |
 |--------|---------------|
-| 400 Bad Request | Invalid query, payload or option; change tracking not enabled for a delta query |
+| 400 Bad Request | Invalid query, payload or option; change tracking not enabled for a delta query; a delta link that is invalid or has expired (treat any 4xx from a `Since` query as a reason to restart) |
 | 401 Unauthorized | Rejected token. The client refreshes once and retries before this surfaces. |
 | 403 Forbidden | Missing security role or privilege |
 | 404 Not Found | Record does not exist, or `UpdateAsync` on a missing record |
-| 410 Gone | Expired delta token |
 | 412 Precondition Failed | Optimistic concurrency conflict, or `PreventUpdate` on an existing record. See [UPSERT_CONFLICT_RESOLUTION.md](UPSERT_CONFLICT_RESOLUTION.md). |
 | 429 Too Many Requests | Throttled. Retried automatically, honouring `Retry-After`. |
 | 5xx | Server error. GET requests, and a `$batch` that holds only GETs, are retried; writes are not. |
