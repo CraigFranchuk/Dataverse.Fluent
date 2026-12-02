@@ -63,7 +63,7 @@ internal static class DataverseResiliencePipeline
         if (outcome.Result?.StatusCode == HttpStatusCode.TooManyRequests)
             return true;
 
-        if (request is not null && IsSafeMethod(request.Method))
+        if (request is not null && (IsSafeMethod(request.Method) || IsReadOnlyBatch(request)))
             return HttpClientResiliencePredicates.IsTransient(outcome);
 
         // Unsafe (or unknown) method: only retry when the request never reached the server.
@@ -82,6 +82,11 @@ internal static class DataverseResiliencePipeline
     internal static bool IsFault(Outcome<HttpResponseMessage> outcome)
         => outcome.Result?.StatusCode != HttpStatusCode.TooManyRequests
            && HttpClientResiliencePredicates.IsTransient(outcome);
+
+    // A $batch is a POST, but one that holds only GETs changes nothing, so it is as safe to send again as a GET.
+    // A long query, or a record addressed by a key IIS rejects in a URL, is sent this way (see RequestSender).
+    private static bool IsReadOnlyBatch(HttpRequestMessage request)
+        => request.Content is Builders.BatchContent { IsReadOnly: true };
 
     private static bool IsSafeMethod(HttpMethod method)
         => method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options;

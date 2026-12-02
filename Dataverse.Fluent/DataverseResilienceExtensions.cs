@@ -19,7 +19,7 @@ public static class DataverseResilienceExtensions
     /// <para>
     /// Retries are write-safe: GET/HEAD/OPTIONS are retried on transient failures (HTTP 408, 429, 5xx,
     /// network errors, timeouts); other methods only on HTTP 429 (honoring <c>Retry-After</c>) or when the
-    /// connection could not be established.
+    /// connection could not be established. A <c>$batch</c> that holds only GET operations is retried like a GET.
     /// </para>
     /// </summary>
     /// <param name="builder">The <see cref="IHttpClientBuilder"/>.</param>

@@ -62,7 +62,7 @@ using var response = await client.Transport.SendAsync(
 | 410 Gone | Expired delta token |
 | 412 Precondition Failed | Optimistic concurrency conflict, or `PreventUpdate` on an existing record. See [UPSERT_CONFLICT_RESOLUTION.md](UPSERT_CONFLICT_RESOLUTION.md). |
 | 429 Too Many Requests | Throttled. Retried automatically, honouring `Retry-After`. |
-| 5xx | Server error. GET requests are retried; writes are not. |
+| 5xx | Server error. GET requests, and a `$batch` that holds only GETs, are retried; writes are not. |
 
 For the Dataverse error code catalogue see the
 [Web API error codes](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/web-service-error-codes)

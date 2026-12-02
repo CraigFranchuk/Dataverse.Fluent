@@ -54,7 +54,8 @@ A client created without an `HttpClient` sends requests through this pipeline:
 
 - **Write-safe retries.** GET requests are retried on transient failures. POST, PATCH, PUT, DELETE and `$batch`
   requests are retried only on HTTP 429, honouring `Retry-After`, or when the connection could not be established.
-  A write that times out or fails with a 5xx is never sent twice.
+  A write that times out or fails with a 5xx is never sent twice. A `$batch` that holds only GET operations is retried
+  like a GET.
 - **A circuit breaker** that throttling (429) does not trip.
 - **Timeouts sized for Dataverse:** 150 seconds per attempt, above Dataverse's 2-minute execution limit, and
   10 minutes in total.

@@ -257,6 +257,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   options sit among the transports. A transport of your own only has to pass a request's `Content` on unchanged.
 - Changed: an impersonation header a request sets itself replaces the impersonation from `WithOptions`, whichever of
   `CallerObjectId` and `MSCRMCallerID` names it. Both headers were sent when the request used the other one.
+- Fixed: a read the client sends inside `$batch` was not retried on a transient failure
+  ([#76](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/76)). A query whose URL is over 28,000 characters,
+  and a retrieve by a key containing `&`, `?` or `+`, travel as a GET inside `POST $batch`, and a POST is retried only
+  on HTTP 429 or when the connection could not be established. Such a read failed on the first 503 or timeout, where
+  the same read with a shorter URL was retried. A `$batch` that holds only GET operations is now retried like a GET.
+  This includes a batch you build yourself from `AddRetrieve` and `AddGet` alone. A batch with any write is still
+  never sent twice.
 
 ### Dataverse.Fluent.Schema
 
