@@ -464,7 +464,7 @@ public sealed partial class BatchBuilder
         for (int i = 0; i < results.Count; i++)
         {
             if (results[i].ContentId == 0)
-                results[i] = new BatchOperationResult(i + 1, results[i].StatusCode, results[i].Body, results[i].EntityId, results[i].Location) { RequestId = results[i].RequestId };
+                results[i] = new BatchOperationResult(i + 1, results[i].StatusCode, results[i].Body, results[i].EntityId, results[i].Location) { RequestId = results[i].RequestId, Headers = results[i].Headers };
         }
 
         return results;
@@ -578,7 +578,7 @@ public sealed partial class BatchBuilder
             result.Body,
             result.EntityId,
             result.Location,
-            result.WasRolledBack) { RequestId = result.RequestId };
+            result.WasRolledBack) { RequestId = result.RequestId, Headers = result.Headers };
     }
 
     private static void ParseMultipartParts(string body, string boundary, List<BatchOperationResult> results)
@@ -652,7 +652,24 @@ public sealed partial class BatchBuilder
         var location = ExtractEntityIdHeader(innerHeaders);
         var entityId = ODataEntityId.TryParse(location);
 
-        return new BatchOperationResult(contentId, statusCode, body, entityId, location) { RequestId = ExtractHeader(innerHeaders, "REQ_ID") };
+        return new BatchOperationResult(contentId, statusCode, body, entityId, location)
+        {
+            RequestId = ExtractHeader(innerHeaders, "REQ_ID"),
+            Headers = ParseHeaders(innerHeaders)
+        };
+    }
+
+    // The "Name: value" lines that follow the status line of a response part, in order.
+    private static List<KeyValuePair<string, string>> ParseHeaders(string headers)
+    {
+        var parsed = new List<KeyValuePair<string, string>>();
+        foreach (var line in headers.Split('\n').Skip(1))
+        {
+            var colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0)
+                parsed.Add(new(line[..colon].Trim(), line[(colon + 1)..].Trim()));
+        }
+        return parsed;
     }
 
     private static (string Headers, string Body) SplitHeadersAndBody(string segment)

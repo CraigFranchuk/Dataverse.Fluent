@@ -8,7 +8,8 @@ namespace Dataverse.Fluent.Builders;
 /// <summary>
 /// Sends a builder's request, inside a <c>$batch</c> when Dataverse would reject it as a direct request. In a batch
 /// the request's URL travels in the body, which is not subject to the limits IIS applies to a request line. The caller
-/// gets the same response, or the same <see cref="DataverseException"/>, as from a direct request.
+/// gets the same response as from a direct request (the operation's status, headers and body), or the same
+/// <see cref="DataverseException"/>.
 /// </summary>
 /// <remarks>
 /// A request is batched when, as confirmed against Dataverse on 2026-11-18:
@@ -102,13 +103,36 @@ internal static class RequestSender
         if (!operation.IsSuccess)
             throw DataverseException.FromBatchOperation(operation);
 
+        return new DataverseResponse(ToResponseMessage(operation));
+    }
+
+    // The operation's response as a direct request would have received it: its status, body and headers.
+    private static HttpResponseMessage ToResponseMessage(BatchOperationResult operation)
+    {
         var message = new HttpResponseMessage(operation.StatusCode);
         if (!string.IsNullOrEmpty(operation.Body))
             message.Content = new StringContent(operation.Body, Encoding.UTF8, "application/json");
-        if (operation.Location != null)
+
+        foreach (var (name, value) in operation.Headers)
+        {
+            // The body is held as text, so its length is recomputed; a part's own framing headers do not apply.
+            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (message.Headers.TryAddWithoutValidation(name, value))
+                continue;
+
+            // A content header, such as the text/plain of a $count. It replaces the default set above.
+            message.Content.Headers.Remove(name);
+            message.Content.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        // A result built without headers (by a caller of the public constructor) still reports the record it addressed.
+        if (operation.Location != null && ODataEntityId.GetEntityUrl(message) is null)
             message.Headers.TryAddWithoutValidation(ODataEntityId.HeaderName, operation.Location);
 
-        return new DataverseResponse(message);
+        return message;
     }
 
     private static DataverseRequest CreateRequest(HttpMethod method, string url, JsonObject? payload, IDictionary<string, string>? headers)

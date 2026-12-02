@@ -66,6 +66,12 @@ public class BatchOperationResult
     internal string? RequestId { get; init; }
 
     /// <summary>
+    /// The headers of the operation's response, in order, as Dataverse wrote them in the batch response. Used to give a
+    /// request the client sent inside <c>$batch</c> on its own the same response as a direct request.
+    /// </summary>
+    internal IReadOnlyList<KeyValuePair<string, string>> Headers { get; init; } = [];
+
+    /// <summary>
     /// Initializes a new <see cref="BatchOperationResult"/>.
     /// </summary>
     public BatchOperationResult(int contentId, HttpStatusCode statusCode, string body, Guid? entityId = null, string? location = null, bool wasRolledBack = false)

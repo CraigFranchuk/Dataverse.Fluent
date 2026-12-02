@@ -288,6 +288,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   transport always sent it to the configured host, but a long one skipped `$batch` and failed, and one over the
   batched limit was sent instead of failing before the request. A custom transport whose `BaseUrl` ends in `/` no
   longer produces `//` in a batch operation.
+- Changed: smaller client and request option defects
+  ([#83](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/83)):
+  - `DataverseRequestOptions.Headers` rejects a header that a property sends, such as `CallerObjectId`, whether or
+    not the property is set. Only a header whose property was also set was rejected, so `CallerSystemUserId` together
+    with `Headers["CallerObjectId"] = "not-a-guid"` sent both impersonation headers, one of them unvalidated.
+  - `DataverseClientOptions.BaseUrl` (and the `baseUrl` of every constructor and DI registration) must include the
+    Web API path and have no query string or fragment. `https://org.crm.dynamics.com` was accepted, and every request
+    then failed with an HTML 404. **A base URL without a path now fails when the client is created**, with a message
+    that shows the URL to use.
+  - A request the client sends inside `$batch` on its own (a long URL, or a key containing `&`, `?` or `+`) now
+    returns the operation's response headers, such as `ETag`, `Preference-Applied` and the request ID, and its own
+    `Content-Type`. Only the record's URL was kept, and the content type was always `application/json`, even for a
+    `$count`.
+  - An unknown `BypassBusinessLogic` value throws `ArgumentException` whose message names `BypassBusinessLogic` and
+    the value. It was an `ArgumentOutOfRangeException` for a parameter named `bypass`, which is not a name you wrote.
 
 ### Dataverse.Fluent.Schema
 
