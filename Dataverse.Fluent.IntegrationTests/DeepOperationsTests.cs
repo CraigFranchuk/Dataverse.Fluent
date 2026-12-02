@@ -351,6 +351,67 @@ public class DeepOperationsTests : IAsyncDisposable
         {
             _createdContactIds.Add(contact.ContactId);
         }
+
+        // Until #138 the second WithRelated replaced the first, so only the secondary contact was created.
+        Assert.Equal(["Primary", "Secondary"], contacts.Select(c => c.FirstName).Order());
+    }
+
+    // A model whose records hold their related records, to deep insert more than one level (#138).
+    [EntitySet("accounts")]
+    private sealed class AccountWithContacts
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("contact_customer_accounts")]
+        public List<ContactWithTasks>? Contacts { get; set; }
+    }
+
+    [EntitySet("contacts")]
+    private sealed class ContactWithTasks
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("lastname")]
+        public string? LastName { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("Contact_Tasks")]
+        public List<TaskRecord>? Tasks { get; set; }
+    }
+
+    [EntitySet("tasks")]
+    private sealed class TaskRecord
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("subject")]
+        public string? Subject { get; set; }
+    }
+
+    [Fact]
+    public async Task DeepInsert_RecordsHeldOnTheModels_AreCreatedAtEveryLevel()
+    {
+        // Until #138 navigation properties were left out, so neither the contact on the parent nor the tasks were created.
+        var ct = TestContext.Current.CancellationToken;
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var parent = new AccountWithContacts
+        {
+            Name = $"Deep levels {tag}",
+            Contacts = [new ContactWithTasks { LastName = $"held {tag}", Tasks = [new TaskRecord { Subject = $"t1 {tag}" }] }]
+        };
+        var given = new ContactWithTasks { LastName = $"given {tag}", Tasks = [new TaskRecord { Subject = $"t2 {tag}" }, new TaskRecord { Subject = $"t3 {tag}" }] };
+
+        var created = await _fixture.Client.DeepInsert(parent).WithRelated(p => p.Contacts, [given]).ExecuteAsync(ct);
+        _createdAccountIds.Add(created.Id!.Value);
+
+        var contacts = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"contacts?$select=lastname&$filter=_parentcustomerid_value eq {created.Id}", ct: ct);
+        var tasks = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"tasks?$select=subject,_regardingobjectid_value&$filter=endswith(subject,'{tag}')", ct: ct);
+        var contactIds = contacts["value"]!.AsArray().ToDictionary(c => (string)c!["lastname"]!, c => (string)c!["contactid"]!);
+
+        Assert.Equal([$"given {tag}", $"held {tag}"], contactIds.Keys.Order());
+        var regarding = tasks["value"]!.AsArray().ToDictionary(t => (string)t!["subject"]!, t => (string)t!["_regardingobjectid_value"]!);
+        Assert.Equal(contactIds[$"held {tag}"], regarding[$"t1 {tag}"]);
+        Assert.Equal(contactIds[$"given {tag}"], regarding[$"t2 {tag}"]);
+        Assert.Equal(contactIds[$"given {tag}"], regarding[$"t3 {tag}"]);
+        // Deleting the account deletes its contacts, and their tasks with them.
     }
 
     public async ValueTask DisposeAsync()

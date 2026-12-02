@@ -228,18 +228,19 @@ public class MappingModelTests
     }
 
     [Fact]
-    public async Task DeepInsert_ChildLookupsAreBinds_AndTheirNavigationIsOmitted()
+    public async Task DeepInsert_ChildLookupsAreBinds_AndTheRecordsTheirNavigationHoldsAreCreated()
     {
+        // Until #138 the child's navigation property was left out, so the account it held was silently not created.
         var transport = new FakeTransport("{}");
         var client = new DataverseClient(transport);
 
         await client.DeepInsert(new MappedAccount { Name = "Parent" })
-            .WithRelated(new[] { new MappedContact { FullName = "c", ParentAccountId = AccountId, PrimaryFor = [new MappedAccount()] } }, "contact_customer_accounts")
+            .WithRelated(new[] { new MappedContact { FullName = "c", ParentAccountId = AccountId, PrimaryFor = [new MappedAccount { Name = "Held" }] } }, "contact_customer_accounts")
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var child = transport.Requests.Single().Payload!["contact_customer_accounts"]![0]!.AsObject();
         Assert.Equal($"/accounts({AccountId})", (string?)child["parentcustomerid_account@odata.bind"]);
-        Assert.False(child.ContainsKey("account_primary_contact"));
+        Assert.Equal("Held", (string?)child["account_primary_contact"]![0]!["name"]);
     }
 
     [Fact]
