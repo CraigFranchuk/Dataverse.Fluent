@@ -434,6 +434,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `client.Transport`.
   - The first integration tests for aggregates: each aggregate and a group-by over seeded accounts, and an aggregate
     over no rows. Contract tests record what Dataverse does with a lookup in `$apply`, many groups, and an empty set.
+- Changed: `StreamAsync` on `QueryBuilder` and `DeltaBuilder` consumes the builder, checks its page size and builds the
+  request when it is called, not when the stream is first read
+  ([#109](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/109)). It was an async iterator, so none of that ran
+  until the first row was read: in between, the builder could be changed, which changed the request, or run again, and
+  an out-of-range page size threw far from the call. `FetchBuilder.StreamAsync` already worked this way. A token passed
+  with `WithCancellation` is still honoured.
 
 ### Dataverse.Fluent.Schema
 

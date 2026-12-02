@@ -369,7 +369,7 @@ public sealed class QueryBuilder<T>
         ThrowIfPageSizeOutOfRange(pageSize);
         var results = new List<T>();
 
-        await foreach (var entity in StreamCore(pageSize, ct).ConfigureAwait(false))
+        await foreach (var entity in StartStream(pageSize, ct).ConfigureAwait(false))
         {
             results.Add(entity);
         }
@@ -380,20 +380,23 @@ public sealed class QueryBuilder<T>
     /// <summary>
     /// Streams all results asynchronously with automatic pagination (low memory usage).
     /// </summary>
-    /// <param name="pageSize">Records per page (max 5,000), sent as <c>Prefer: odata.maxpagesize</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>If <see cref="Top"/> is set, streaming stops after that many rows.</remarks>
-    public async IAsyncEnumerable<T> StreamAsync(
-        int pageSize = 2000,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    /// <param name="pageSize">Records per page (1 to 5,000), sent as <c>Prefer: odata.maxpagesize</c>.</param>
+    /// <param name="ct">Cancellation token. A token passed with <c>WithCancellation</c> is honoured too.</param>
+    /// <remarks>
+    /// <para>If <see cref="Top"/> is set, streaming stops after that many rows.</para>
+    /// <para>
+    /// The builder is consumed, the page size checked and the request built when this is called, not when the stream is
+    /// first read: a later change to the builder does not change what is sent, and a second terminal call throws at once.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageSize"/> is outside 1 to 5,000.</exception>
+    /// <exception cref="InvalidOperationException">The builder has already been executed.</exception>
+    public IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, CancellationToken ct = default)
     {
         _guard.Use();
         ThrowIfPageSizeOutOfRange(pageSize);
 
-        await foreach (var entity in StreamCore(pageSize, ct).ConfigureAwait(false))
-        {
-            yield return entity;
-        }
+        return StartStream(pageSize, ct);
     }
 
     /// <summary>
@@ -455,26 +458,35 @@ public sealed class QueryBuilder<T>
         return (await CollectUpToTopAsync(page, ct).ConfigureAwait(false), count);
     }
 
-    private async IAsyncEnumerable<T> StreamCore(
-        int pageSize,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    // Takes everything the stream sends from the builder now, then returns the iterator that sends it, so a change to the
+    // builder after StreamAsync() or GetAllAsync() was called does not change the request.
+    private IAsyncEnumerable<T> StartStream(int pageSize, CancellationToken ct)
     {
         // Page size goes in Prefer: odata.maxpagesize (re-sent on every page, as Dataverse requires).
         // $top is deliberately not sent: it is a total limit that disables paging, and Dataverse
         // ignores it alongside maxpagesize. Top() is therefore enforced client-side.
-        var effectivePageSize = pageSize;
-        if (_top.HasValue)
-            effectivePageSize = Math.Min(effectivePageSize, _top.Value);
+        var effectivePageSize = _top.HasValue ? Math.Min(pageSize, _top.Value) : pageSize;
 
         // $count is not requested either: the stream has nowhere to surface it.
-        string? nextLink = BuildUrl(includeTop: false, includeCount: false);
-        var remaining = _top ?? int.MaxValue;
+        var url = BuildUrl(includeTop: false, includeCount: false);
+        return StreamCore(url, effectivePageSize, _top ?? int.MaxValue, _includeFormattedValues, ct);
+    }
+
+    private async IAsyncEnumerable<T> StreamCore(
+        string url,
+        int pageSize,
+        int limit,
+        bool formattedValues,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        string? nextLink = url;
+        var remaining = limit;
         var followed = new HashSet<string>(StringComparer.Ordinal);
 
         while (!string.IsNullOrEmpty(nextLink))
         {
             // The first request is the query's own URL; every later one is a next link.
-            var page = await ExecuteWithPreferences(nextLink, effectivePageSize, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
+            var page = await ExecuteWithPreferences(nextLink, pageSize, formattedValues, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
 
             foreach (var entity in page.GetItems())
             {
