@@ -354,6 +354,31 @@ namespace Dataverse.Fluent.Tests.Builders
                 visitor.ToFetchXmlFilter((TestAccount a) => statuses.Contains(a.StateCode)));
         }
 
+        // A null was written as <value>null</value>, which matches a text column holding "null" (#52). OData throws too.
+        [Fact]
+        public void ToFetchXmlFilter_ContainsWithANullValue_Throws()
+        {
+            var names = new List<string?> { "a", null };
+            var numbers = new int?[] { 1, null };
+
+            var ex = Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => names.Contains(a.Name)));
+            Assert.Contains("cannot contain null", ex.Message);
+            Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => !names.Contains(a.Name)));
+            Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => numbers.Contains(a.StateCode)));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_ContainsWithTheTextNull_IsAValue()
+        {
+            var names = new List<string> { "null" };
+
+            Assert.Equal("<condition attribute=\"name\" operator=\"in\"><value>null</value></condition>",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => names.Contains(a.Name)));
+        }
+
         // ────────── Inline array literals ──────────
 
         [Fact]

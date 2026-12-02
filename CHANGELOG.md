@@ -171,6 +171,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   was escaped. A `char` is now escaped like a string and matches literally. Null text
   (`x.Name.Contains(value)` with `value` null) was sent as `contains(name, null)`, and in FetchXML as the text "null",
   which matched names containing "null"; it now throws `ArgumentNullException`, as `string.Contains` does.
+- Fixed: a FetchXML filter on a list that holds `null` sent the text "null"
+  ([#52](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/52)). `AddFilter(x => names.Contains(x.Name))` with
+  a `null` in `names` sent `<value>null</value>`, which matches a record whose name is the text "null". It now throws
+  `NotSupportedException`, as the same filter in `Where` already did; test the column for `null` separately.
 
 ### Dataverse.Fluent.Schema
 
