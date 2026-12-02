@@ -317,6 +317,28 @@ var totals = await client.Fetch<AccountTotals>("""
     """).ExecuteAsync();
 ```
 
+For the groups with the largest values, order by an alias and take the top: `Aggregate<T>()` cannot, because Dataverse
+refuses `$orderby` with OData `$apply`.
+
+```csharp
+[EntitySet("accounts")]
+public class AccountsByName
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("count")] public int Count { get; set; }
+}
+
+var largest = await client.Fetch<AccountsByName>("""
+    <fetch aggregate='true' top='10'>
+      <entity name='account'>
+        <attribute name='name' alias='name' groupby='true' />
+        <attribute name='accountid' alias='count' aggregate='count' />
+        <order alias='count' descending='true' />
+      </entity>
+    </fetch>
+    """).ExecuteAsync();
+```
+
 An aggregate with more than 5,000 groups is read page by page, like any other query. Dataverse refuses an aggregate over
 more than 50,000 rows (error `0x8004e023`): filter the rows first. It leaves an aggregate over rows with no value out of
 the row, so give such properties nullable types, or a non-nullable one reads `0`.

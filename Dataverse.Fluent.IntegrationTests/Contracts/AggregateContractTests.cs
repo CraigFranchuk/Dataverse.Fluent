@@ -16,6 +16,11 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - Any aggregate over more than 50,000 rows is refused, 400 0x8004e023.
 // - FetchXmlExecutor: a FetchXML aggregate over more than 5,000 groups returns 5,000 with morerecords, and page 2 by
 //   number returns the rest, all distinct; its paging cookie holds no position.
+// - AggregateBuilder has no OrderBy or Top (#123): $orderby with $apply is refused, by an alias (0x8006088a) and by a
+//   grouped column (0x80041134), and so are orderby() and top() transforms; $top is accepted but limits the groups in
+//   no chosen order. A FetchXML aggregate sorts by an alias and takes top, which the docs give as the route.
+// - AggregateBuilder.IncludeFormattedValues: the formatted-value preference returns the label of a grouped choice column
+//   and the display form of an aggregate.
 // Needs more than 50,000 accounts, of which 5,001 to 10,000 are named A... (the reference environment has 7,552).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
@@ -85,6 +90,74 @@ public class AggregateContractTests : IClassFixture<DataverseTestFixture>
         Report($"{rows} groups on the first page; @odata.nextLink {(page["@odata.nextLink"] is null ? "absent" : "present")}");
         Assert.Equal(5000, rows);
         Assert.NotNull(page["@odata.nextLink"]);
+    }
+
+    private static string ApplyOverMany(string transforms) => Uri.EscapeDataString($"filter(startswith(name,'{ManyAccounts}'))/{transforms}");
+
+    [Theory]
+    [InlineData("n desc", "0x8006088a")]
+    [InlineData("statecode desc", "0x80041134")]
+    public async Task OrderByWithApply_IsRefused(string orderBy, string errorCode)
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() =>
+            GetAsync($"accounts?$apply={ApplyOverMany("groupby((statecode),aggregate($count as n))")}&$orderby={Uri.EscapeDataString(orderBy)}"));
+
+        Report($"{orderBy}: {ex.ErrorCode} {ex.Message}");
+        Assert.Equal(errorCode, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("orderby(n desc)")]
+    [InlineData("top(1)")]
+    public async Task OrderByAndTopTransforms_AreRefused(string transform)
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() =>
+            GetAsync($"accounts?$apply={ApplyOverMany($"groupby((statecode),aggregate($count as n))/{transform}")}"));
+
+        Assert.Equal("0x80060888", ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task TopWithApply_LimitsTheGroups()
+    {
+        ContractTest.RequireOptIn();
+
+        var page = await GetAsync($"accounts?$apply={ApplyOverMany("groupby((name),aggregate($count as n))")}&$top=3");
+
+        Assert.Equal(3, page["value"]!.AsArray().Count);
+        Assert.Null(page["@odata.nextLink"]);
+    }
+
+    [Fact]
+    public async Task AFetchXmlAggregate_SortsByAnAlias_AndTakesTop()
+    {
+        // The route the docs give for the top groups by a value.
+        ContractTest.RequireOptIn();
+        const string groups = "<attribute name='name' alias='nm' groupby='true'/><attribute name='accountid' alias='n' aggregate='count'/><order alias='n' descending='true'/>";
+
+        var page = await GetAsync($"accounts?fetchXml={FetchAggregate(groups, " top='3'")}");
+
+        var counts = page["value"]!.AsArray().Select(r => (int)r!["n"]!).ToList();
+        Report(page["value"]!.ToJsonString());
+        Assert.Equal(3, counts.Count);
+        Assert.Equal(counts.OrderByDescending(n => n), counts);
+    }
+
+    [Fact]
+    public async Task FormattedValues_AreReturned_ForAGroupedChoiceAndAnAggregate()
+    {
+        ContractTest.RequireOptIn();
+
+        var page = await GetAsync($"accounts?$apply={ApplyOverMany("groupby((statecode),aggregate($count as n))")}", "odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\"");
+
+        var row = page["value"]!.AsArray()[0]!.AsObject();
+        Report(row.ToJsonString());
+        Assert.False(string.IsNullOrEmpty((string?)row["statecode@OData.Community.Display.V1.FormattedValue"]));
+        Assert.False(string.IsNullOrEmpty((string?)row["n@OData.Community.Display.V1.FormattedValue"]));
     }
 
     [Fact]

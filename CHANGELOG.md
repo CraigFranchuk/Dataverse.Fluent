@@ -478,6 +478,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   typed: a variable number of conditions cannot be written as one lambda. It takes a list, which can be written inline: `WhereAny([a => ..., a => ...])`. The
   predicates are combined into one before translation, so a member that is always true makes the group add no filter, one
   that is always false drops out, a group that is always false throws as `Where` does, and an empty list throws.
+- Added: `AggregateBuilder<T>.IncludeFormattedValues()`
+  ([#123](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/123)). It returns the label of a grouped choice column
+  (`statecode` 0 as `Active`) and the display form of an aggregate, read with a result property named
+  `column@OData.Community.Display.V1.FormattedValue`. `AggregateBuilder` gets no `OrderBy` or `Top`, as checked against
+  Dataverse: it refuses `$orderby` with `$apply`, by an alias or a grouped column, and refuses `orderby()` and `top()`
+  transforms; it accepts `$top`, but that limits the groups in no chosen order. The documentation gives a FetchXML
+  aggregate with `top` and `<order alias="..."/>` for the top groups by a value; contract tests pin each behaviour.
 - Changed: repeated `ReturnRepresentation(selector)` calls add to the columns a write returns, as `Select` does on a read
   ([#120](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/120)). A second call replaced the first, and a column
   selected twice was sent twice, so `.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => a.Revenue)` returned

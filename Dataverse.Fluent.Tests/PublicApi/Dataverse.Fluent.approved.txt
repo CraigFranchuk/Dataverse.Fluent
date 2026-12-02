@@ -326,6 +326,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.AggregateBuilder<T> CountDistinct<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>> GetListAsync<TResult>(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> keySelector) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> IncludeFormattedValues(bool include = true) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }

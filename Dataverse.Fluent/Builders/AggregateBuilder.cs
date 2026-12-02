@@ -34,6 +34,7 @@ public sealed class AggregateBuilder<T>
     private readonly List<string> _aggregateExpressions = [];
     private readonly List<string> _aliases = [];
     private readonly List<string> _filters = [];
+    private bool _includeFormattedValues;
     private SingleUseGuard _guard;
 
     internal AggregateBuilder(IDataverseTransport client, string? entitySet = null)
@@ -162,6 +163,24 @@ public sealed class AggregateBuilder<T>
         => AddAggregate(selector, "countdistinct", alias);
 
     /// <summary>
+    /// Requests formatted values: the label of a grouped choice column (<c>statecode</c> 0 as <c>Active</c>) and the
+    /// display form of an aggregate (<c>$60,500,000.00</c>). Read one with a result property named
+    /// <c>column@OData.Community.Display.V1.FormattedValue</c> or <c>alias@OData.Community.Display.V1.FormattedValue</c>.
+    /// </summary>
+    /// <param name="include">Whether to request formatted values. Defaults to <c>true</c>.</param>
+    /// <remarks>
+    /// There is no <c>OrderBy</c> or <c>Top</c>: Dataverse refuses <c>$orderby</c> with <c>$apply</c>, by an alias or a
+    /// grouped column, and accepts <c>$top</c> but applies it before any order, so it would return groups in no chosen
+    /// order (checked 2026-12-02). To read the top groups by a value, use a FetchXML aggregate with <c>top</c> and
+    /// <c>&lt;order alias="..." descending="true"/&gt;</c> through <see cref="IDataverseClient.Fetch{T}"/>.
+    /// </remarks>
+    public AggregateBuilder<T> IncludeFormattedValues(bool include = true)
+    {
+        _includeFormattedValues = include;
+        return this;
+    }
+
+    /// <summary>
     /// Adds a record count aggregate (<c>$count as alias</c>).
     /// </summary>
     /// <param name="alias">The alias name the record count is projected to in the result.</param>
@@ -211,12 +230,16 @@ public sealed class AggregateBuilder<T>
         string? url = _entitySet + "?$apply=" + Uri.EscapeDataString(BuildApply());
         _guard.Use();
 
+        // Sent on every page: a next link carries the query but not the preferences.
+        Dictionary<string, string>? headers = _includeFormattedValues
+            ? new() { ["Prefer"] = ODataPaging.FormattedValuesPreference }
+            : null;
         var rows = new List<TResult>();
         var followed = new HashSet<string>(StringComparer.Ordinal);
 
         while (url is not null)
         {
-            var page = await ReadPageAsync<TResult>(url, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
+            var page = await ReadPageAsync<TResult>(url, headers, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
             if (page is null)
                 break;
 
@@ -229,11 +252,11 @@ public sealed class AggregateBuilder<T>
         return rows;
     }
 
-    private async Task<Models.ODataCollectionResponse<TResult>?> ReadPageAsync<TResult>(string url, bool nextPage, CancellationToken ct)
+    private async Task<Models.ODataCollectionResponse<TResult>?> ReadPageAsync<TResult>(string url, Dictionary<string, string>? headers, bool nextPage, CancellationToken ct)
     {
         try
         {
-            return await RequestSender.ExecuteAsync<Models.ODataCollectionResponse<TResult>>(_client, HttpMethod.Get, url, null, nextPage, ct).ConfigureAwait(false);
+            return await RequestSender.ExecuteAsync<Models.ODataCollectionResponse<TResult>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false);
         }
         catch (JsonException ex)
         {
