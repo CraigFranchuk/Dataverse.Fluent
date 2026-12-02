@@ -259,6 +259,10 @@ var accounts = await client.Query<Account>()
 `DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().Via<Account>(a => a.Contacts)` take a
 navigation property in the same way.
 
+An expanded collection holds at most 5,000 related rows per record (in a retrieve, at most the page size, if one is
+set). When Dataverse leaves related rows out, the client logs a warning, because the collection does not say so. To read
+every related row, query the related table filtered by the record, which pages.
+
 ### Paging
 
 Dataverse pages with the `Prefer: odata.maxpagesize` header and `@odata.nextLink`. `Top()` caps the total number of

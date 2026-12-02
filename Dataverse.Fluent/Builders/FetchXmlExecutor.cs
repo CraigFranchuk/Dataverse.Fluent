@@ -47,8 +47,15 @@ internal class FetchXmlExecutor<T>
     /// attributes, and when <c>@Microsoft.Dynamics.CRM.morerecords</c> is true, the <c>pagingcookie</c>
     /// attribute of the returned <c>@Microsoft.Dynamics.CRM.fetchxmlpagingcookie</c> element is
     /// URL-decoded twice and set as the next request's <c>paging-cookie</c>. When no cookie is returned,
-    /// paging falls back to simple page numbers. Queries with <c>top</c>, an explicit <c>page</c>, or
-    /// <c>aggregate="true"</c> are executed as a single request.
+    /// paging falls back to simple page numbers. Queries with <c>top</c> or an explicit <c>page</c> are executed as a
+    /// single request.
+    /// <para>
+    /// An aggregate (<c>aggregate="true"</c>) is paged too, by page number alone. Measured on 2026-12-02 (#110): an
+    /// aggregate with more than 5,000 groups returns 5,000 rows with <c>morerecords</c>, page 2 by number returns the rest
+    /// (7,552 groups as 5,000 and 2,552, all distinct, with or without an <c>order</c>), and the cookie it returns holds no
+    /// position (<c>last="1" first="1"</c>), so it is not sent. Dataverse refuses an aggregate over more than 50,000 rows
+    /// outright.
+    /// </para>
     /// </remarks>
     public async IAsyncEnumerable<T> StreamAsync(
         string fetchXml,
@@ -97,19 +104,20 @@ internal class FetchXmlExecutor<T>
                 yield break;
             }
 
-            // Without a cookie Dataverse falls back to simple paging (page numbers only).
-            fetch.SetAttributeValue("paging-cookie", ExtractPagingCookie(response.FetchXmlPagingCookie));
+            // Without a cookie Dataverse falls back to simple paging (page numbers only). An aggregate's cookie holds no
+            // position, so an aggregate is always paged by number.
+            fetch.SetAttributeValue("paging-cookie", IsAggregate(fetch) ? null : ExtractPagingCookie(response.FetchXmlPagingCookie));
             page++;
         }
     }
 
+    // A query with top is one request: Dataverse rejects a top above 5,000. One with an explicit page is the caller's own
+    // paging.
     private static bool SupportsAutoPaging(XElement fetch)
-    {
-        if (fetch.Attribute("top") is not null || fetch.Attribute("page") is not null)
-            return false;
+        => fetch.Attribute("top") is null && fetch.Attribute("page") is null;
 
-        return !string.Equals((string?)fetch.Attribute("aggregate"), "true", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsAggregate(XElement fetch)
+        => string.Equals((string?)fetch.Attribute("aggregate"), "true", StringComparison.OrdinalIgnoreCase);
 
     // The annotation value is an XML element such as
     //   <cookie pagenumber="2" pagingcookie="%253ccookie%2520page..." istracking="False" />

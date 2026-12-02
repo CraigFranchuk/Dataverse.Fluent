@@ -173,8 +173,10 @@ public sealed class AggregateBuilder<T>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// <para>
-    /// Give the result properties nullable types (<c>decimal?</c>, <c>int?</c>): an aggregate over rows that have no value,
-    /// and a grouped column that is empty in some rows, can be <c>null</c>.
+    /// Give the result properties nullable types (<c>decimal?</c>, <c>int?</c>). Dataverse leaves an aggregate over rows
+    /// that have no value out of the row (measured 2026-12-02): a nullable property then reads <c>null</c>, but a
+    /// non-nullable one reads <c>0</c>, even for a <c>max</c>. A grouped column that is empty in some rows is <c>null</c>
+    /// too.
     /// </para>
     /// <para>
     /// When Dataverse returns the rows in pages, the next links are followed and every row is returned.

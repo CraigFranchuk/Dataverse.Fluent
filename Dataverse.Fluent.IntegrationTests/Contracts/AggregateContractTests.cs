@@ -3,14 +3,20 @@ using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.IntegrationTests.Contracts;
 
-// What Dataverse does with the OData $apply requests AggregateBuilder sends (#108). Not yet established: run with
-// DATAVERSE_RUN_CONTRACT_TESTS=true, then record the date and the outcomes here. Each test writes what Dataverse
-// returned to the test output. The library depends on:
-// - AggregateBuilder.ThrowIfLookup: a lookup cannot be grouped or aggregated by in $apply, under its _x_value read name
-//   or its navigation name, and its message suggests grouping by a column of the related record instead.
-// - AggregateBuilder.GetListAsync: whether a result over many groups is paged with @odata.nextLink (it follows them).
-// - AggregateBuilder.GetListAsync remarks: what an aggregate over no rows returns (the docs say to use nullable types).
-// Needs a table with more than 5,000 rows for the paging test (Account in the reference environment).
+// What Dataverse does with the aggregate requests AggregateBuilder and FetchXmlExecutor send (#108, #110), as established
+// on 2026-12-02. Each test also writes what Dataverse returned to the test output. The library depends on:
+// - AggregateBuilder.ThrowIfLookup: a lookup cannot be grouped or aggregated by in $apply. "_ownerid_value" is refused
+//   with 400 0x80041103 ("doesn't contain attribute"), "ownerid" with 400 0x80060888 ("must evaluate to a property
+//   access value").
+// - Its message, and #124: groupby((primarycontactid/fullname)) works, and returns the grouped column flat, named
+//   contact_fullname (the related table and the column), not nested under the navigation property.
+// - AggregateBuilder.GetListAsync: a result over more than 5,000 groups comes 5,000 at a time with @odata.nextLink.
+// - AggregateBuilder.GetListAsync remarks: an aggregate over no rows is left out of the row, not sent as null, so a
+//   non-nullable property reads 0 and a nullable one null. A count over no rows is 0.
+// - Any aggregate over more than 50,000 rows is refused, 400 0x8004e023.
+// - FetchXmlExecutor: a FetchXML aggregate over more than 5,000 groups returns 5,000 with morerecords, and page 2 by
+//   number returns the rest, all distinct; its paging cookie holds no position.
+// Needs more than 50,000 accounts, of which 5,001 to 10,000 are named A... (the reference environment has 7,552).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class AggregateContractTests : IClassFixture<DataverseTestFixture>
@@ -22,8 +28,20 @@ public class AggregateContractTests : IClassFixture<DataverseTestFixture>
         _fixture = fixture;
     }
 
-    private Task<JsonObject> GetAsync(string url)
-        => _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: TestContext.Current.CancellationToken);
+    private const string FetchPrefer = "odata.include-annotations=\"Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords\"";
+
+    // Accounts named A...: more than 5,000 and fewer than 50,000 in the reference environment, so a group per account is
+    // more than a page, and Dataverse still aggregates them (it refuses an aggregate over more than 50,000 rows).
+    private const string ManyAccounts = "A";
+
+    private Task<JsonObject> GetAsync(string url, string? prefer = null)
+        => _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, url,
+            headers: prefer is null ? null : new Dictionary<string, string> { ["Prefer"] = prefer },
+            ct: TestContext.Current.CancellationToken);
+
+    private static string FetchAggregate(string attributes, string extra = "")
+        => Uri.EscapeDataString(
+            $"<fetch aggregate='true'{extra}><entity name='account'>{attributes}<filter><condition attribute='name' operator='like' value='{ManyAccounts}%'/></filter></entity></fetch>");
 
     private static void Report(string outcome) => TestContext.Current.TestOutputHelper?.WriteLine(outcome);
 
@@ -50,24 +68,58 @@ public class AggregateContractTests : IClassFixture<DataverseTestFixture>
         var page = await GetAsync($"accounts?$apply={Uri.EscapeDataString("groupby((primarycontactid/fullname),aggregate($count as n))")}");
 
         Report(page.ToJsonString()[..Math.Min(500, page.ToJsonString().Length)]);
-        Assert.NotNull(page["value"]);
+        var row = Assert.IsType<JsonObject>(page["value"]!.AsArray()[0]);
+        Assert.True(row.ContainsKey("contact_fullname"), $"Expected the grouped column flat as contact_fullname: {row.ToJsonString()}");
+        Assert.False(row.ContainsKey("primarycontactid"));
     }
 
     [Fact]
-    public async Task ManyGroups_ArePagedOrReturnedWhole()
+    public async Task ManyGroups_AreReturned5000AtATimeWithANextLink()
     {
-        // Grouping by the primary key makes one group per row: more than 5,000 on Account.
+        // Grouping by the primary key makes one group per row.
         ContractTest.RequireOptIn();
 
-        var page = await GetAsync($"accounts?$apply={Uri.EscapeDataString("groupby((accountid))")}");
+        var page = await GetAsync($"accounts?$apply={Uri.EscapeDataString($"filter(startswith(name,'{ManyAccounts}'))/groupby((accountid))")}");
 
         var rows = page["value"]!.AsArray().Count;
         Report($"{rows} groups on the first page; @odata.nextLink {(page["@odata.nextLink"] is null ? "absent" : "present")}");
-        Assert.True(rows > 0);
+        Assert.Equal(5000, rows);
+        Assert.NotNull(page["@odata.nextLink"]);
     }
 
     [Fact]
-    public async Task AnAggregateOverNoRows_ReturnsWhat()
+    public async Task AnAggregateOverMoreThan50000Rows_IsRefused()
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => GetAsync($"accounts?$apply={Uri.EscapeDataString("groupby((accountid))")}"));
+
+        Report($"{(int)ex.StatusCode} {ex.ErrorCode} {ex.Message}");
+        Assert.Contains("50000", ex.Message);
+    }
+
+    [Fact]
+    public async Task AFetchXmlAggregateWithManyGroups_IsPagedByPageNumber()
+    {
+        // FetchXmlExecutor pages an aggregate by number, without the cookie (#110).
+        ContractTest.RequireOptIn();
+        const string groups = "<attribute name='accountid' alias='id' groupby='true'/><attribute name='accountid' alias='n' aggregate='count'/>";
+        var total = (int)(await GetAsync($"accounts?fetchXml={FetchAggregate("<attribute name='accountid' alias='n' aggregate='count'/>")}"))["value"]!.AsArray()[0]!["n"]!;
+
+        var first = await GetAsync($"accounts?fetchXml={FetchAggregate(groups, " count='5000' page='1'")}", FetchPrefer);
+        var second = await GetAsync($"accounts?fetchXml={FetchAggregate(groups, " count='5000' page='2'")}", FetchPrefer);
+
+        var ids = first["value"]!.AsArray().Concat(second["value"]!.AsArray()).Select(r => (string)r!["id"]!).ToList();
+        Report($"{total} accounts; pages of {first["value"]!.AsArray().Count} and {second["value"]!.AsArray().Count}; cookie {first["@Microsoft.Dynamics.CRM.fetchxmlpagingcookie"]}");
+        Assert.True(total is > 5000 and <= 10000, $"Needs 5,001 to 10,000 accounts named {ManyAccounts}%, found {total}.");
+        Assert.True((bool)first["@Microsoft.Dynamics.CRM.morerecords"]!);
+        Assert.Equal(5000, first["value"]!.AsArray().Count);
+        Assert.Equal(total, ids.Count);
+        Assert.Equal(total, ids.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task AnAggregateOverNoRows_IsLeftOutOfTheRow()
     {
         ContractTest.RequireOptIn();
         var apply = $"filter(name eq '{Guid.NewGuid():N}')/aggregate(revenue with sum as total,revenue with max as highest,$count as n)";
@@ -75,6 +127,9 @@ public class AggregateContractTests : IClassFixture<DataverseTestFixture>
         var page = await GetAsync($"accounts?$apply={Uri.EscapeDataString(apply)}");
 
         Report(page["value"]!.ToJsonString());
-        Assert.True(page["value"]!.AsArray().Count <= 1);
+        var row = Assert.IsType<JsonObject>(Assert.Single(page["value"]!.AsArray()));
+        Assert.Equal(0, (int)row["n"]!);
+        Assert.False(row.ContainsKey("total"));
+        Assert.False(row.ContainsKey("highest"));
     }
 }
