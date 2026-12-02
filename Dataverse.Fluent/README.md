@@ -285,7 +285,7 @@ var accounts = await client.Query<Account>()
     .GetListAsync();
 ```
 
-`DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().Via<Account>(a => a.Contacts)` take a
+`DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().From<Account>(id).Via(a => a.Contacts)` take a
 navigation property in the same way.
 
 An expanded collection holds at most 5,000 related rows per record (in a retrieve, at most the page size, if one is

@@ -367,17 +367,17 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.AnnotationBuilder WithNoteText(string? noteText) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithSubject(string subject) { }
     }
-    public sealed class AssociationBuilder
+    public class AssociationBuilder
     {
         public System.Threading.Tasks.Task AssociateAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task DisassociateAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
         public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Guid id) { }
         public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(System.Guid id) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource, TKey>(System.Linq.Expressions.Expression<System.Func<TSource, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(System.Guid id) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource, TKey>(System.Linq.Expressions.Expression<System.Func<TSource, TKey>> keyExpression, TKey keyValue) { }
         public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
         public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Guid id) { }
         public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, string keyName, object keyValue) { }
@@ -386,8 +386,11 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(string keyName, object keyValue) { }
         public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget, TKey>(System.Linq.Expressions.Expression<System.Func<TTarget, TKey>> keyExpression, TKey keyValue) { }
         public Dataverse.Fluent.Builders.AssociationBuilder Via(string navigationProperty) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder Via<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, object?>> navigation) { }
         public Dataverse.Fluent.Builders.AssociationBuilder ViaSingleValued(string navigationProperty) { }
+    }
+    public sealed class AssociationBuilder<TSource> : Dataverse.Fluent.Builders.AssociationBuilder
+    {
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> Via(System.Linq.Expressions.Expression<System.Func<TSource, object?>> navigation) { }
     }
     public sealed class BatchBuilder
     {

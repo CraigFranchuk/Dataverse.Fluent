@@ -173,7 +173,8 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | Builder | Methods |
 |---------|---------|
 | `DeepInsertBuilder<T>` | `WithRelated(entities, navigation)`, `WithRelated(entity, navigation)`, `WithRelated(x => x.Navigation, entities or entity)`, `ReturnRepresentation`, `WithPrefer`, `ExecuteAsync()` → `DataverseCreateResult<T>` |
-| `AssociationBuilder` | `From(...)`, `Via(collectionNavigation)`, `ViaSingleValued(navigation)` or `Via<TSource>(x => x.Navigation)`, `To(...)`, `AssociateAsync()`, `DisassociateAsync()`; source and target by ID, alternate key or composite key |
+| `AssociationBuilder` | `From(...)`, `Via(collectionNavigation)` or `ViaSingleValued(navigation)`, `To(...)`, `AssociateAsync()`, `DisassociateAsync()`; source and target by ID, alternate key or composite key. A single-valued disassociate takes no `To`: it clears the lookup |
+| `AssociationBuilder<TSource>` | Returned by a typed `From<TSource>(...)`; adds `Via(x => x.Navigation)`, a navigation property of `TSource` |
 
 ## FetchXML
 

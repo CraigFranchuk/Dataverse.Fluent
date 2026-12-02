@@ -39,10 +39,10 @@ public class AssociationTests : IClassFixture<DataverseTestFixture>
             Assert.NotNull(contact);
             contactId = contact.ContactId;
 
-            // 3. Associate via primary keys
+            // 3. Associate via primary keys, naming the relationship by the source model's navigation property
             await _fixture.Client.Associate()
                 .From<Account>(accountId)
-                .Via("contact_customer_accounts")
+                .Via(a => a.Contacts)
                 .To<Contact>(contactId)
                 .AssociateAsync();
 
@@ -252,11 +252,11 @@ public class AssociationTests : IClassFixture<DataverseTestFixture>
             Assert.NotNull(contact);
             contactId = contact.ContactId;
 
-            // 3. Disassociate using single-valued navigation property
+            // 3. Disassociate using single-valued navigation property. It clears the lookup whichever account it holds,
+            // so it takes no target (#139).
             await _fixture.Client.Associate()
                 .From<Contact>(contactId)
                 .ViaSingleValued("parentcustomerid_account")
-                .To<Account>(accountId)
                 .DisassociateAsync();
 
             // 4. Verify the contact is no longer linked to the account

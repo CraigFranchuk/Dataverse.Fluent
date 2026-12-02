@@ -11,27 +11,31 @@ namespace Dataverse.Fluent.Builders;
 /// with primary key and alternate key addressing for both source and target entities.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <see cref="From{TSource}(Guid)"/> and the other typed <c>From</c> overloads return an
+/// <see cref="AssociationBuilder{TSource}"/>, whose <see cref="AssociationBuilder{TSource}.Via(Expression{Func{TSource, object}})"/>
+/// takes the relationship from the source's model.
+/// </para>
+/// <para>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
 /// Terminal methods (e.g., <see cref="AssociateAsync"/>, <see cref="DisassociateAsync"/>) mark the builder as consumed
 /// when they send the request; subsequent calls will throw <see cref="InvalidOperationException"/>. A call that fails
 /// validation sends nothing and leaves the builder usable.
+/// </para>
 /// </remarks>
-public sealed class AssociationBuilder
+public class AssociationBuilder
 {
-    private readonly IDataverseTransport _client;
-    private string? _sourceEntitySet;
-    private string? _sourceKeySegment;
-    private string? _navigationProperty;
-    private string? _targetEntitySet;
-    // The target's key predicate, formatted where it is written: in the JSON body of an associate, in the URL path of a
-    // disassociate.
-    private Func<KeyPlacement, string>? _targetKey;
-    private bool _isSingleValued;
-    private SingleUseGuard _guard;
+    // Shared by the stages of one operation: the builder From<TSource> returns works on the same request.
+    private protected readonly AssociationState _state;
 
     internal AssociationBuilder(IDataverseTransport client)
+        : this(new AssociationState(client ?? throw new ArgumentNullException(nameof(client))))
     {
-        _client = client ?? throw new ArgumentNullException(nameof(client));
+    }
+
+    private protected AssociationBuilder(AssociationState state)
+    {
+        _state = state;
     }
 
     // ───────────────────────── Source entity ─────────────────────────
@@ -41,11 +45,12 @@ public sealed class AssociationBuilder
     /// </summary>
     /// <typeparam name="TSource">The source entity POCO type (used to infer entity set name).</typeparam>
     /// <param name="id">The primary key ID of the source entity.</param>
-    public AssociationBuilder From<TSource>(Guid id)
+    public AssociationBuilder<TSource> From<TSource>(Guid id)
     {
-        _sourceEntitySet = InferEntitySet<TSource>();
-        _sourceKeySegment = id.ToString();
-        return this;
+        _state.SourceEntitySet = InferEntitySet<TSource>();
+        _state.SourceType = typeof(TSource);
+        _state.SourceKeySegment = id.ToString();
+        return new AssociationBuilder<TSource>(_state);
     }
 
     /// <summary>
@@ -55,8 +60,9 @@ public sealed class AssociationBuilder
     /// <param name="id">The primary key ID of the source entity.</param>
     public AssociationBuilder From(string entitySet, Guid id)
     {
-        _sourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _sourceKeySegment = id.ToString();
+        _state.SourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.SourceType = null;
+        _state.SourceKeySegment = id.ToString();
         return this;
     }
 
@@ -66,11 +72,12 @@ public sealed class AssociationBuilder
     /// <typeparam name="TSource">The source entity POCO type.</typeparam>
     /// <param name="keyName">The alternate key attribute name.</param>
     /// <param name="keyValue">The alternate key value.</param>
-    public AssociationBuilder From<TSource>(string keyName, object keyValue)
+    public AssociationBuilder<TSource> From<TSource>(string keyName, object keyValue)
     {
-        _sourceEntitySet = InferEntitySet<TSource>();
-        _sourceKeySegment = FormatAlternateKey(keyName, keyValue);
-        return this;
+        _state.SourceEntitySet = InferEntitySet<TSource>();
+        _state.SourceType = typeof(TSource);
+        _state.SourceKeySegment = FormatAlternateKey(keyName, keyValue);
+        return new AssociationBuilder<TSource>(_state);
     }
 
     /// <summary>
@@ -80,14 +87,15 @@ public sealed class AssociationBuilder
     /// <typeparam name="TKey">The alternate key property type.</typeparam>
     /// <param name="keyExpression">Expression pointing to the alternate key property.</param>
     /// <param name="keyValue">The alternate key value.</param>
-    public AssociationBuilder From<TSource, TKey>(Expression<Func<TSource, TKey>> keyExpression, TKey keyValue)
+    public AssociationBuilder<TSource> From<TSource, TKey>(Expression<Func<TSource, TKey>> keyExpression, TKey keyValue)
     {
         ArgumentNullException.ThrowIfNull(keyExpression);
 
-        _sourceEntitySet = InferEntitySet<TSource>();
+        _state.SourceEntitySet = InferEntitySet<TSource>();
+        _state.SourceType = typeof(TSource);
         var keyName = GetJsonPropertyName(keyExpression);
-        _sourceKeySegment = FormatAlternateKey(keyName, keyValue!);
-        return this;
+        _state.SourceKeySegment = FormatAlternateKey(keyName, keyValue!);
+        return new AssociationBuilder<TSource>(_state);
     }
 
     /// <summary>
@@ -95,14 +103,15 @@ public sealed class AssociationBuilder
     /// </summary>
     /// <typeparam name="TSource">The source entity POCO type.</typeparam>
     /// <param name="alternateKeys">Dictionary of alternate key names and values.</param>
-    public AssociationBuilder From<TSource>(Dictionary<string, object> alternateKeys)
+    public AssociationBuilder<TSource> From<TSource>(Dictionary<string, object> alternateKeys)
     {
         if (alternateKeys == null || alternateKeys.Count == 0)
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
-        _sourceEntitySet = InferEntitySet<TSource>();
-        _sourceKeySegment = FormatCompositeKey(alternateKeys);
-        return this;
+        _state.SourceEntitySet = InferEntitySet<TSource>();
+        _state.SourceType = typeof(TSource);
+        _state.SourceKeySegment = FormatCompositeKey(alternateKeys);
+        return new AssociationBuilder<TSource>(_state);
     }
 
     /// <summary>
@@ -113,8 +122,9 @@ public sealed class AssociationBuilder
     /// <param name="keyValue">The alternate key value.</param>
     public AssociationBuilder From(string entitySet, string keyName, object keyValue)
     {
-        _sourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _sourceKeySegment = FormatAlternateKey(keyName, keyValue);
+        _state.SourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.SourceType = null;
+        _state.SourceKeySegment = FormatAlternateKey(keyName, keyValue);
         return this;
     }
 
@@ -128,8 +138,9 @@ public sealed class AssociationBuilder
         if (alternateKeys == null || alternateKeys.Count == 0)
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
-        _sourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _sourceKeySegment = FormatCompositeKey(alternateKeys);
+        _state.SourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.SourceType = null;
+        _state.SourceKeySegment = FormatCompositeKey(alternateKeys);
         return this;
     }
 
@@ -144,14 +155,15 @@ public sealed class AssociationBuilder
         if (string.IsNullOrWhiteSpace(navigationProperty))
             throw new ArgumentException("Navigation property cannot be null or whitespace.", nameof(navigationProperty));
 
-        _navigationProperty = navigationProperty;
-        _isSingleValued = false;
+        _state.NavigationProperty = navigationProperty;
+        _state.IsSingleValued = false;
         return this;
     }
 
     /// <summary>
     /// Specifies a single-valued navigation property for the relationship.
-    /// Use this for single-valued lookups (e.g., setting or clearing a lookup field).
+    /// Use this for single-valued lookups (e.g., setting or clearing a lookup field). An associate sets the lookup to the
+    /// record given with <c>To</c>; a disassociate clears it, whichever record it holds, so it takes no <c>To</c>.
     /// </summary>
     /// <param name="navigationProperty">The schema name of the single-valued navigation property.</param>
     public AssociationBuilder ViaSingleValued(string navigationProperty)
@@ -159,23 +171,9 @@ public sealed class AssociationBuilder
         if (string.IsNullOrWhiteSpace(navigationProperty))
             throw new ArgumentException("Navigation property cannot be null or whitespace.", nameof(navigationProperty));
 
-        _navigationProperty = navigationProperty;
-        _isSingleValued = true;
+        _state.NavigationProperty = navigationProperty;
+        _state.IsSingleValued = true;
         return this;
-    }
-
-    /// <summary>
-    /// Specifies the relationship by a navigation property of the source model, such as <c>a =&gt; a.Contacts</c>.
-    /// The name of the relationship is the one the property is mapped to. A property that holds a single record is
-    /// treated as single-valued, as with <see cref="ViaSingleValued(string)"/>.
-    /// </summary>
-    /// <typeparam name="TSource">The source entity POCO type that declares the navigation property.</typeparam>
-    /// <param name="navigation">The navigation property.</param>
-    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="TSource"/>.</exception>
-    public AssociationBuilder Via<TSource>(Expression<Func<TSource, object?>> navigation)
-    {
-        var (name, isCollection) = NavigationPropertyReader.Read<TSource>(navigation);
-        return isCollection ? Via(name) : ViaSingleValued(name);
     }
 
     // ───────────────────────── Target entity ─────────────────────────
@@ -187,8 +185,8 @@ public sealed class AssociationBuilder
     /// <param name="id">The primary key ID of the target entity.</param>
     public AssociationBuilder To<TTarget>(Guid id)
     {
-        _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKey = _ => id.ToString();
+        _state.TargetEntitySet = InferEntitySet<TTarget>();
+        _state.TargetKey = _ => id.ToString();
         return this;
     }
 
@@ -199,8 +197,8 @@ public sealed class AssociationBuilder
     /// <param name="id">The primary key ID of the target entity.</param>
     public AssociationBuilder To(string entitySet, Guid id)
     {
-        _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKey = _ => id.ToString();
+        _state.TargetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.TargetKey = _ => id.ToString();
         return this;
     }
 
@@ -212,8 +210,8 @@ public sealed class AssociationBuilder
     /// <param name="keyValue">The alternate key value.</param>
     public AssociationBuilder To<TTarget>(string keyName, object keyValue)
     {
-        _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKey = TargetAlternateKey(keyName, keyValue);
+        _state.TargetEntitySet = InferEntitySet<TTarget>();
+        _state.TargetKey = TargetAlternateKey(keyName, keyValue);
         return this;
     }
 
@@ -228,9 +226,9 @@ public sealed class AssociationBuilder
     {
         ArgumentNullException.ThrowIfNull(keyExpression);
 
-        _targetEntitySet = InferEntitySet<TTarget>();
+        _state.TargetEntitySet = InferEntitySet<TTarget>();
         var keyName = GetJsonPropertyName(keyExpression);
-        _targetKey = TargetAlternateKey(keyName, keyValue!);
+        _state.TargetKey = TargetAlternateKey(keyName, keyValue!);
         return this;
     }
 
@@ -244,8 +242,8 @@ public sealed class AssociationBuilder
         if (alternateKeys == null || alternateKeys.Count == 0)
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
-        _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKey = TargetCompositeKey(alternateKeys);
+        _state.TargetEntitySet = InferEntitySet<TTarget>();
+        _state.TargetKey = TargetCompositeKey(alternateKeys);
         return this;
     }
 
@@ -257,8 +255,8 @@ public sealed class AssociationBuilder
     /// <param name="keyValue">The alternate key value.</param>
     public AssociationBuilder To(string entitySet, string keyName, object keyValue)
     {
-        _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKey = TargetAlternateKey(keyName, keyValue);
+        _state.TargetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.TargetKey = TargetAlternateKey(keyName, keyValue);
         return this;
     }
 
@@ -272,8 +270,8 @@ public sealed class AssociationBuilder
         if (alternateKeys == null || alternateKeys.Count == 0)
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
-        _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKey = TargetCompositeKey(alternateKeys);
+        _state.TargetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        _state.TargetKey = TargetCompositeKey(alternateKeys);
         return this;
     }
 
@@ -299,58 +297,68 @@ public sealed class AssociationBuilder
     /// <c>?</c>. Give the target by its ID instead.</exception>
     public async Task AssociateAsync(CancellationToken ct = default)
     {
-        _guard.ThrowIfUsed();
+        _state.Guard.ThrowIfUsed();
         ValidateState();
 
         var url = BuildRefUrl();
         var payload = new JsonObject
         {
-            ["@odata.id"] = $"{_client.BaseUrl}/{_targetEntitySet}({_targetKey!(KeyPlacement.JsonBody)})"
+            ["@odata.id"] = $"{_state.Client.BaseUrl}/{_state.TargetEntitySet}({_state.TargetKey!(KeyPlacement.JsonBody)})"
         };
 
-        _guard.Use();
-        await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Post, url, payload, null, ct).ConfigureAwait(false);
+        _state.Guard.Use();
+        await RequestSender.ExecuteJsonAsync(_state.Client, HttpMethod.Post, url, payload, null, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Executes the disassociate operation for a collection-valued navigation property.
-    /// DELETE {sourceEntitySet}({sourceKey})/{navigationProperty}({targetKey})/$ref
+    /// Executes the disassociate operation.
+    /// For a collection-valued navigation property: DELETE {sourceEntitySet}({sourceKey})/{navigationProperty}({targetKey})/$ref.
+    /// For a single-valued one (<see cref="ViaSingleValued"/>): DELETE {sourceEntitySet}({sourceKey})/{navigationProperty}/$ref,
+    /// which clears the lookup whichever record it holds.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The source, the relationship, or for a collection-valued one the
+    /// target, was not given; or a target was given for a single-valued one, where it would not be checked.</exception>
     public async Task DisassociateAsync(CancellationToken ct = default)
     {
-        _guard.ThrowIfUsed();
-        ValidateState();
+        _state.Guard.ThrowIfUsed();
+        ValidateState(requireTarget: !_state.IsSingleValued);
+        if (_state.IsSingleValued && _state.TargetKey is not null)
+        {
+            throw new InvalidOperationException(
+                $"A single-valued disassociate clears '{_state.NavigationProperty}' whichever record it holds, so it takes no " +
+                "target: the record given with To() would not be checked. Remove To(...).");
+        }
 
         string url;
-        if (_isSingleValued)
+        if (_state.IsSingleValued)
         {
             // Single-valued: DELETE {source}/{navProp}/$ref
-            url = $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}/$ref";
+            url = $"{_state.SourceEntitySet}({_state.SourceKeySegment})/{_state.NavigationProperty}/$ref";
         }
         else
         {
             // Collection-valued: DELETE {source}/{navProp}({targetKey})/$ref
-            url = $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}({_targetKey!(KeyPlacement.UrlPath)})/$ref";
+            url = $"{_state.SourceEntitySet}({_state.SourceKeySegment})/{_state.NavigationProperty}({_state.TargetKey!(KeyPlacement.UrlPath)})/$ref";
         }
 
-        _guard.Use();
-        await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Delete, url, null, null, ct).ConfigureAwait(false);
+        _state.Guard.Use();
+        await RequestSender.ExecuteJsonAsync(_state.Client, HttpMethod.Delete, url, null, null, ct).ConfigureAwait(false);
     }
 
     // ───────────────────────── Private helpers ─────────────────────────
 
     private string BuildRefUrl()
     {
-        return $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}/$ref";
+        return $"{_state.SourceEntitySet}({_state.SourceKeySegment})/{_state.NavigationProperty}/$ref";
     }
 
-    private void ValidateState()
+    private void ValidateState(bool requireTarget = true)
     {
-        if (string.IsNullOrWhiteSpace(_sourceEntitySet) || string.IsNullOrWhiteSpace(_sourceKeySegment))
+        if (string.IsNullOrWhiteSpace(_state.SourceEntitySet) || string.IsNullOrWhiteSpace(_state.SourceKeySegment))
             throw new InvalidOperationException("Source entity must be specified. Call From() before executing.");
-        if (string.IsNullOrWhiteSpace(_navigationProperty))
+        if (string.IsNullOrWhiteSpace(_state.NavigationProperty))
             throw new InvalidOperationException("Navigation property must be specified. Call Via() or ViaSingleValued() before executing.");
-        if (string.IsNullOrWhiteSpace(_targetEntitySet) || _targetKey is null)
+        if (requireTarget && (string.IsNullOrWhiteSpace(_state.TargetEntitySet) || _state.TargetKey is null))
             throw new InvalidOperationException("Target entity must be specified. Call To() before executing.");
     }
 
@@ -398,4 +406,64 @@ public sealed class AssociationBuilder
     // The name payloads use for the property, as everywhere else a property is named by a selector.
     private static string GetJsonPropertyName<TSource, TProperty>(Expression<Func<TSource, TProperty>> propertyExpression)
         => MemberPathExtractor.GetPropertyName(propertyExpression);
+}
+
+/// <summary>
+/// The <see cref="AssociationBuilder"/> stage after a typed <c>From&lt;TSource&gt;</c>: the relationship can be named by a
+/// navigation property of <typeparamref name="TSource"/>, whose type is then known rather than repeated.
+/// </summary>
+/// <typeparam name="TSource">The source record's model.</typeparam>
+public sealed class AssociationBuilder<TSource> : AssociationBuilder
+{
+    internal AssociationBuilder(AssociationState state)
+        : base(state)
+    {
+    }
+
+    /// <summary>
+    /// Specifies the relationship by a navigation property of the source's model, such as <c>a =&gt; a.Contacts</c>.
+    /// The name of the relationship is the one the property is mapped to. A property that holds a single record is
+    /// treated as single-valued, as with <see cref="AssociationBuilder.ViaSingleValued(string)"/>.
+    /// </summary>
+    /// <param name="navigation">The navigation property.</param>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="TSource"/>.</exception>
+    /// <exception cref="InvalidOperationException">The source was given again, as another type or by entity set name,
+    /// after this stage was returned.</exception>
+    public AssociationBuilder<TSource> Via(Expression<Func<TSource, object?>> navigation)
+    {
+        if (_state.SourceType != typeof(TSource))
+        {
+            throw new InvalidOperationException(
+                $"The source is no longer a {typeof(TSource).Name}: From was called again after From<{typeof(TSource).Name}>. " +
+                "Name the relationship of the current source.");
+        }
+
+        var (name, isCollection) = NavigationPropertyReader.Read<TSource>(navigation);
+        if (isCollection)
+            Via(name);
+        else
+            ViaSingleValued(name);
+        return this;
+    }
+}
+
+/// <summary>The state of one association operation, shared by the stages of <see cref="AssociationBuilder"/>.</summary>
+internal sealed class AssociationState(IDataverseTransport client)
+{
+    public IDataverseTransport Client { get; } = client;
+    public string? SourceEntitySet { get; set; }
+
+    // The model the source was given as, by a typed From; null when it was given by entity set name.
+    public Type? SourceType { get; set; }
+    public string? SourceKeySegment { get; set; }
+    public string? NavigationProperty { get; set; }
+    public string? TargetEntitySet { get; set; }
+
+    // The target's key predicate, formatted where it is written: in the JSON body of an associate, in the URL path of a
+    // disassociate.
+    public Func<KeyPlacement, string>? TargetKey { get; set; }
+    public bool IsSingleValued { get; set; }
+
+    // A mutable struct, so a field.
+    public SingleUseGuard Guard;
 }
