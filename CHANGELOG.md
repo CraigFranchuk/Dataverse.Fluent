@@ -279,6 +279,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `Content-Length`, `Expires`, ...) and the connection headers (`Host`, `Connection`, `Transfer-Encoding`, ...).
   Header values, including `SolutionUniqueName`, must now be printable ASCII; a tab is allowed. .NET refuses a request
   header that is not ASCII when it sends the request, so such a value failed on every request instead.
+- Fixed: a rooted URL that already holds the API path, such as the next link `/api/data/v9.2/accounts?$skiptoken=...`,
+  got the API path twice when the client sent it inside `$batch`
+  ([#79](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/79)): `.../api/data/v9.2/api/data/v9.2/accounts`,
+  which failed with a 404. This happened for a next link over 28,000 characters, and for a rooted URL given to
+  `BatchBuilder.Add` or `AddGet`. A direct request, a `$batch` operation and the length check now resolve a URL the
+  same way. As a result, an absolute next link on another host is now measured and checked like any other: the
+  transport always sent it to the configured host, but a long one skipped `$batch` and failed, and one over the
+  batched limit was sent instead of failing before the request. A custom transport whose `BaseUrl` ends in `/` no
+  longer produces `//` in a batch operation.
 
 ### Dataverse.Fluent.Schema
 

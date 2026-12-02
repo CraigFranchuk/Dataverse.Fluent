@@ -329,46 +329,19 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
         }
     }
 
-    // Converts full absolute nextLink URLs to relative paths safely
+    // The URL relative to the base URL (see RequestUrl). The host of an absolute URL, such as a nextLink, is always
+    // ignored, so the bearer token never goes to another server; one that differs is logged.
     private string ToRelativeUrl(string urlOrPath)
     {
-        if (string.IsNullOrWhiteSpace(urlOrPath))
-            return string.Empty;
-
-        var basePath = new Uri(_baseUrl).AbsolutePath.TrimEnd('/');
-
-        // Only http(s) URLs are absolute here: on Unix "/api/..." also parses as an absolute file:// URI.
-        if (!Uri.TryCreate(urlOrPath, UriKind.Absolute, out var absoluteUri)
-            || (absoluteUri.Scheme != Uri.UriSchemeHttps && absoluteUri.Scheme != Uri.UriSchemeHttp))
-        {
-            // Relative: a rooted path may already carry the API path (/api/data/v9.2/...).
-            return StripBasePath(urlOrPath, basePath).TrimStart('/');
-        }
-
-        // Warn if nextLink points to a different host — always use configured base URL
-        var baseHost = new Uri(_baseUrl).Host;
-        if (!string.Equals(absoluteUri.Host, baseHost, StringComparison.OrdinalIgnoreCase))
+        var relative = RequestUrl.ToRelative(_baseUrl, urlOrPath, out var otherHost);
+        if (otherHost != null)
         {
             _logger.LogWarning(
                 "Received nextLink with host {NextLinkHost} that does not match configured host {BaseUrlHost}. Using configured base URL.",
-                absoluteUri.Host, baseHost);
+                otherHost, new Uri(_baseUrl).Host);
         }
 
-        // For absolute URLs, keep PathAndQuery only — the host is always ignored. The base URL already
-        // carries the API path (e.g. /api/data/v9.2), so strip it to avoid sending it twice.
-        return StripBasePath(absoluteUri.PathAndQuery, basePath).TrimStart('/');
-    }
-
-    private static string StripBasePath(string pathAndQuery, string basePath)
-    {
-        if (basePath.Length > 0 &&
-            pathAndQuery.StartsWith(basePath, StringComparison.OrdinalIgnoreCase) &&
-            (pathAndQuery.Length == basePath.Length || pathAndQuery[basePath.Length] is '/' or '?'))
-        {
-            return pathAndQuery[basePath.Length..];
-        }
-
-        return pathAndQuery;
+        return relative;
     }
 
     /// <summary>

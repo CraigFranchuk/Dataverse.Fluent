@@ -27,7 +27,7 @@ internal sealed class BatchContent : MultipartContent
         : base("mixed", boundary)
     {
         _boundary = boundary;
-        _baseUrl = baseUrl;
+        _baseUrl = baseUrl.TrimEnd('/');
         _items = items;
         _scopedHeaders = scopedHeaders;
 
@@ -79,8 +79,9 @@ internal sealed class BatchContent : MultipartContent
         const string Crlf = "\r\n";
         var sb = new StringBuilder();
 
-        // HTTP request line
-        sb.Append(CultureInfo.InvariantCulture, $"{request.Method} {_baseUrl}/{request.RelativeUrl.TrimStart('/')} HTTP/1.1").Append(Crlf);
+        // HTTP request line. The URL is resolved as the transport resolves a direct request's, so a rooted URL that
+        // already holds the API path (/api/data/v9.2/accounts) does not get it twice.
+        sb.Append(CultureInfo.InvariantCulture, $"{request.Method} {_baseUrl}/{RequestUrl.ToRelative(_baseUrl, request.RelativeUrl)} HTTP/1.1").Append(Crlf);
 
         foreach (var (name, value) in PartHeaders(request))
             sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}").Append(Crlf);

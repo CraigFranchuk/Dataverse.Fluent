@@ -62,11 +62,10 @@ internal static class RequestSender
         if (request.Content != null)
             return false;
 
-        var relative = ToRelativeUrl(transport, request.Url);
-        if (relative is null)
-            return false;
-
-        var fullLength = transport.BaseUrl.Length + 1 + relative.Length;
+        // Measured as it is sent: the transport sends every form of URL, an absolute one on another host included, as
+        // {BaseUrl}/{relative}.
+        var relative = RequestUrl.ToRelative(transport.BaseUrl, request.Url);
+        var fullLength = transport.BaseUrl.TrimEnd('/').Length + 1 + relative.Length;
         if (fullLength > MaxBatchedUrlLength)
         {
             throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
@@ -85,26 +84,15 @@ internal static class RequestSender
             || path.Contains("%2B", StringComparison.OrdinalIgnoreCase);
     }
 
-    // The URL relative to the transport's base URL. An absolute URL (an @odata.nextLink) on the same base is made
-    // relative, so it can be batched; one on another base is sent as is (null).
-    private static string? ToRelativeUrl(IDataverseTransport transport, string url)
-    {
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            return url;
-
-        var baseUrl = transport.BaseUrl.TrimEnd('/');
-        return url.StartsWith(baseUrl + "/", StringComparison.OrdinalIgnoreCase) ? url[(baseUrl.Length + 1)..] : null;
-    }
-
     private static async Task<DataverseResponse> SendInBatchAsync(IDataverseTransport transport, DataverseRequest request, CancellationToken ct)
     {
-        var relative = new DataverseRequest(request.Method, ToRelativeUrl(transport, request.Url)!) { Payload = request.Payload };
+        var relative = new DataverseRequest(request.Method, RequestUrl.ToRelative(transport.BaseUrl, request.Url)) { Payload = request.Payload };
         foreach (var (name, value) in request.Headers)
             relative.Headers[name] = value;
 
         using var activity = DataverseTelemetry.Source.StartActivity("Dataverse Request Sent In Batch");
         activity?.SetTag("dataverse.batched.method", request.Method.ToString());
-        activity?.SetTag("dataverse.batched.url_length", transport.BaseUrl.Length + 1 + relative.Url.Length);
+        activity?.SetTag("dataverse.batched.url_length", transport.BaseUrl.TrimEnd('/').Length + 1 + relative.Url.Length);
 
         var result = await new BatchBuilder(transport).Add(relative).ExecuteAsync(ct).ConfigureAwait(false);
         if (result.Results.Count != 1)
