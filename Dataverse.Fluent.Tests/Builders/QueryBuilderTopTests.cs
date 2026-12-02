@@ -35,7 +35,7 @@ public class QueryBuilderTopTests
     {
         var transport = new PagingTransport(pageSizes: [5000, 5000], count: 5000);
 
-        var (items, total) = await new DataverseClient(transport).Query<TestAccount>().Top(7000).Count().GetListWithCountAsync(TestContext.Current.CancellationToken);
+        var (items, total) = await new DataverseClient(transport).Query<TestAccount>().Top(7000).GetListWithCountAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(7000, items.Count);
         Assert.Equal(5000, total);

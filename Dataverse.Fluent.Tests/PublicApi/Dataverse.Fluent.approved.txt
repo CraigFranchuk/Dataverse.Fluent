@@ -616,7 +616,7 @@ namespace Dataverse.Fluent.Builders
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "Items",
                 "TotalCount"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.List<T>, long?>> GetListWithCountAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.List<T>, long>> GetListWithCountAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(Dataverse.Fluent.Models.PagedResult<T> previousPage, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetPagedAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> IncludeFormattedValues(bool include = true) { }

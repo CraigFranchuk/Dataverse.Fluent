@@ -1510,7 +1510,7 @@ public class QueryBuilderTests
             ["@odata.count"] = 42
         });
 
-        var (items, total) = await client.Query<TestAccount>().Where("statecode eq 0").Count().GetListWithCountAsync();
+        var (items, total) = await client.Query<TestAccount>().Where("statecode eq 0").GetListWithCountAsync();
 
         Assert.Equal(["A", "B"], items.Select(i => i.Name));
         Assert.Equal(42, total);
@@ -1519,18 +1519,53 @@ public class QueryBuilderTests
         Assert.Equal("statecode eq 0", request.QueryOption("$filter"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetListWithCountAsync_RequestsTheCount_WhateverCountWasSetTo(bool? count)
+    {
+        // It used to request the count only after Count(), and otherwise returned a null total (#106).
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new Dictionary<string, object> { ["value"] = new[] { new { name = "A" } }, ["@odata.count"] = 7 });
+        var query = client.Query<TestAccount>();
+        if (count is { } include)
+            query = query.Count(include);
+
+        var (items, total) = await query.GetListWithCountAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(items);
+        Assert.Equal(7, total);
+        Assert.Equal("true", Assert.Single(handler.Requests).QueryOption("$count"));
+    }
+
     [Fact]
-    public async Task GetListWithCountAsync_WithoutCount_ReturnsNullTotal()
+    public async Task GetListWithCountAsync_WhenDataverseLeavesTheCountOut_Throws()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
         handler.AddJsonResponse(_ => true, new { value = new[] { new { name = "A" } } });
 
-        var (items, total) = await client.Query<TestAccount>().GetListWithCountAsync();
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.Query<TestAccount>().GetListWithCountAsync(TestContext.Current.CancellationToken));
 
-        Assert.Single(items);
-        Assert.Null(total);
-        Assert.Null(Assert.Single(handler.Requests).QueryOption("$count"));
+        Assert.Contains("@odata.count", ex.Message);
+    }
+
+    [Fact]
+    public async Task GetListAsync_SendsTheCountOnlyWhenCountWasCalled()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = Array.Empty<object>() });
+        handler.AddJsonResponse(_ => true, new { value = Array.Empty<object>() });
+
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+        await client.Query<TestAccount>().Count().GetPagedAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(handler.Requests[0].QueryOption("$count"));
+        Assert.Equal("true", handler.Requests[1].QueryOption("$count"));
     }
 
     [Fact]

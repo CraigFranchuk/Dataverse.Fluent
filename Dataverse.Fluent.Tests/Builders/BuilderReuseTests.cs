@@ -20,7 +20,7 @@ public class BuilderReuseTests
             var path = request.RequestUri!.AbsolutePath;
             var (body, mediaType) = path.EndsWith("/$count") ? ("0", "text/plain")
                 : path.EndsWith("/$batch") ? ("--batchresponse_1--", "multipart/mixed")
-                : ("{\"value\":[]}", "application/json");
+                : ("{\"value\":[],\"@odata.count\":0}", "application/json");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(body, Encoding.UTF8, mediaType)

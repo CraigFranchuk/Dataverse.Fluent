@@ -83,10 +83,10 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`, with nested select, filter, order and top through `ExpandBuilder`, whose options repeat by the same rules. Expanding a navigation property twice throws |
 | `Top(n)` | `$top`: caps the total number of rows |
 | `PageSize(n)` | `Prefer: odata.maxpagesize` (1 to 5,000) |
-| `Count()` | Request `@odata.count` |
+| `Count()` | Request `@odata.count` with `GetPagedAsync()`, as `TotalCount` |
 | `IncludeFormattedValues()` | Request display values |
 | `GetListAsync()` | One page as a `List<T>`: at most 5,000 rows. A warning is logged when more rows match and no `Top` or `PageSize` was set |
-| `GetListWithCountAsync()` | One page and `@odata.count` |
+| `GetListWithCountAsync()` | One page and `@odata.count`, which it always requests: `Count()` is not needed |
 | `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |

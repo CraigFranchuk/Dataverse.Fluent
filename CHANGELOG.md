@@ -398,6 +398,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   - Expanding a navigation property that is already expanded throws `ArgumentException`, whether either call is typed,
     named or a raw string. Its options cannot be merged, and Dataverse would receive the navigation property twice. Put
     all of a navigation property's options in one `Expand` call.
+- **Breaking:** `GetListWithCountAsync()` always requests the count, and returns it as `long` rather than `long?`
+  ([#106](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/106)). It sent `$count=true` only after `Count()`,
+  and otherwise returned the rows with a `null` total, the README's own example included. It now throws
+  `InvalidOperationException` if Dataverse leaves the count out, as `CountAsync()` does. `Count()` is no longer needed
+  with it; it still requests the count for `GetPagedAsync()`, as `PagedResult<T>.TotalCount`. Code that read the total
+  as nullable, with `.Value`, `.HasValue` or `?? 0`, no longer compiles: use the total directly.
 
 ### Dataverse.Fluent.Schema
 

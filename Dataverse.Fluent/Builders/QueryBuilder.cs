@@ -239,7 +239,10 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
-    /// Requests @odata.count in response.
+    /// Requests <c>@odata.count</c>, the number of records that match the query, with
+    /// <see cref="GetPagedAsync"/>: it is returned as <see cref="PagedResult{T}.TotalCount"/>.
+    /// <see cref="GetListWithCountAsync"/> requests the count itself; to count without reading rows, use
+    /// <see cref="CountAsync"/>.
     /// </summary>
     public QueryBuilder<T> Count(bool include = true)
     {
@@ -260,7 +263,7 @@ public sealed class QueryBuilder<T>
     {
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
-        var url = BuildUrl(includeTop: true, includeCount: true);
+        var url = BuildUrl(includeTop: true, includeCount: _includeCount);
         var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
 
         return await CollectUpToTopAsync(page, ct).ConfigureAwait(false);
@@ -312,7 +315,7 @@ public sealed class QueryBuilder<T>
     {
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
-        var url = BuildUrl(includeTop: true, includeCount: true);
+        var url = BuildUrl(includeTop: true, includeCount: _includeCount);
         var page = await ExecuteWithPreferences(url, _pageSize, _includeFormattedValues, nextPage: false, ct).ConfigureAwait(false);
 
         return ToPagedResult(page, _pageSize, _includeFormattedValues);
@@ -430,17 +433,25 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
-    /// Executes the query and returns results together with the total record count.
-    /// Equivalent to <see cref="GetListAsync"/> but also surfaces <c>@odata.count</c>. Like it, this returns a single
-    /// page of at most 5,000 rows, and logs a warning when rows are left behind without a limit having been set.
+    /// Executes the query and returns results together with the number of records that match it
+    /// (<c>@odata.count</c>), which it always requests: <see cref="Count"/> is not needed. Like
+    /// <see cref="GetListAsync"/>, this returns a single page of at most 5,000 rows, and logs a warning when rows are left
+    /// behind without a limit having been set.
     /// </summary>
-    public async Task<(List<T> Items, long? TotalCount)> GetListWithCountAsync(CancellationToken ct = default)
+    /// <remarks>
+    /// The count is of every matching record, not of the rows returned, and Dataverse caps it at 5,000: a count of 5,000
+    /// means "5,000 or more". To count a larger set, use <see cref="IDataverseClient.Aggregate{T}"/> with
+    /// <c>Count(alias)</c>.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Dataverse did not return <c>@odata.count</c>.</exception>
+    public async Task<(List<T> Items, long TotalCount)> GetListWithCountAsync(CancellationToken ct = default)
     {
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
         var url = BuildUrl(includeTop: true, includeCount: true);
         var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
-        var count = page.Count;
+        var count = page.Count
+            ?? throw new InvalidOperationException("Dataverse did not return @odata.count for the query, although it was requested.");
         return (await CollectUpToTopAsync(page, ct).ConfigureAwait(false), count);
     }
 
@@ -515,7 +526,7 @@ public sealed class QueryBuilder<T>
 
         _options.AppendTo(parts);
 
-        if (includeCount && _includeCount)
+        if (includeCount)
             parts.Add("$count=true");
 
         if (includeTop && _top.HasValue)
