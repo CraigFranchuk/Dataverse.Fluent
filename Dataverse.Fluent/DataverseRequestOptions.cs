@@ -8,8 +8,15 @@ namespace Dataverse.Fluent;
 /// sends with <see cref="IDataverseClient.WithOptions(Action{DataverseRequestOptions})"/>.
 /// </summary>
 /// <remarks>
+/// <para>
+/// On a client that already has options, the <c>WithOptions(o => ...)</c> delegate receives a copy of them, so it can
+/// add to them, change them or turn them off: <c>o.CallerObjectId = null</c> stops impersonating, and
+/// <c>o.BypassPowerAutomateFlows = false</c> lets flows run again.
+/// </para>
+/// <para>
 /// The <c>tag</c> and <c>partitionid</c> optional parameters are query string options, not headers, so they are not
 /// covered here.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -69,16 +76,39 @@ public sealed class DataverseRequestOptions
 
     /// <summary>
     /// Impersonates the user with this Microsoft Entra object ID (<c>CallerObjectId</c>), the preferred way to
-    /// impersonate. The calling user needs the <c>prvActOnBehalfOfAnotherUser</c> privilege. Set either this or
-    /// <see cref="CallerSystemUserId"/>.
+    /// impersonate. The calling user needs the <c>prvActOnBehalfOfAnotherUser</c> privilege. Setting it clears
+    /// <see cref="CallerSystemUserId"/>, since a request acts for one user; set it to <see langword="null"/> to stop
+    /// impersonating.
     /// </summary>
-    public Guid? CallerObjectId { get; set; }
+    public Guid? CallerObjectId
+    {
+        get => _callerObjectId;
+        set
+        {
+            _callerObjectId = value;
+            if (value != null)
+                _callerSystemUserId = null;
+        }
+    }
 
     /// <summary>
-    /// Impersonates the user with this <c>systemuserid</c> (<c>MSCRMCallerID</c>, the legacy header). Set either this
-    /// or <see cref="CallerObjectId"/>.
+    /// Impersonates the user with this <c>systemuserid</c> (<c>MSCRMCallerID</c>, the legacy header). Setting it
+    /// clears <see cref="CallerObjectId"/>, since a request acts for one user; set it to <see langword="null"/> to stop
+    /// impersonating.
     /// </summary>
-    public Guid? CallerSystemUserId { get; set; }
+    public Guid? CallerSystemUserId
+    {
+        get => _callerSystemUserId;
+        set
+        {
+            _callerSystemUserId = value;
+            if (value != null)
+                _callerObjectId = null;
+        }
+    }
+
+    private Guid? _callerObjectId;
+    private Guid? _callerSystemUserId;
 
     /// <summary>
     /// Other headers to send with every request, such as one Dataverse adds after this release. Names are
@@ -88,6 +118,29 @@ public sealed class DataverseRequestOptions
     /// <c>Content-Type</c>, or a connection header such as <c>Host</c>).
     /// </summary>
     public IDictionary<string, string> Headers { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A copy that shares nothing with these options, so that changing either leaves the other as it was.
+    /// </summary>
+    internal DataverseRequestOptions Clone()
+    {
+        var copy = new DataverseRequestOptions
+        {
+            BypassBusinessLogic = BypassBusinessLogic,
+            BypassPowerAutomateFlows = BypassPowerAutomateFlows,
+            DetectDuplicates = DetectDuplicates,
+            SolutionUniqueName = SolutionUniqueName,
+            _callerObjectId = _callerObjectId,
+            _callerSystemUserId = _callerSystemUserId
+        };
+
+        foreach (var id in BypassPluginStepIds)
+            copy.BypassPluginStepIds.Add(id);
+        foreach (var (name, value) in Headers)
+            copy.Headers[name] = value;
+
+        return copy;
+    }
 
     /// <summary>
     /// Validates the options and returns the headers they send. The result is a snapshot: changing the options
@@ -121,8 +174,7 @@ public sealed class DataverseRequestOptions
             headers[SolutionUniqueNameHeader] = ValidateValue(SolutionUniqueNameHeader, SolutionUniqueName);
         }
 
-        if (CallerObjectId != null && CallerSystemUserId != null)
-            throw new ArgumentException($"Set either {nameof(CallerObjectId)} or {nameof(CallerSystemUserId)}, not both.");
+        // At most one is set: setting either clears the other.
         if (CallerObjectId is { } objectId)
             headers[CallerObjectIdHeader] = FormatCaller(objectId, nameof(CallerObjectId));
         if (CallerSystemUserId is { } systemUserId)

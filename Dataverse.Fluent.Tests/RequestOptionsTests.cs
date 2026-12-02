@@ -162,16 +162,18 @@ public class RequestOptionsTests
     }
 
     [Fact]
-    public async Task NestedOptions_CombineTheirPreferences()
+    public async Task NestedOptions_SeeThePreferenceTheyChange()
     {
+        // The delegate receives the current Prefer value (#81), so it can add to it or replace it.
         var transport = new FakeTransport();
-        var client = new DataverseClient(transport)
-            .WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"a\",odata.maxpagesize=50")
-            .WithOptions(o => o.Headers["Prefer"] = "odata.maxpagesize=100");
+        var annotated = new DataverseClient(transport).WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"a\"");
+        var ct = TestContext.Current.CancellationToken;
 
-        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+        await annotated.WithOptions(o => o.Headers["Prefer"] += ",odata.maxpagesize=100").Query<TestAccount>().GetListAsync(ct);
+        await annotated.WithOptions(o => o.Headers["Prefer"] = "odata.maxpagesize=100").Query<TestAccount>().GetListAsync(ct);
 
-        Assert.Equal("odata.include-annotations=\"a\",odata.maxpagesize=100", Assert.Single(transport.Requests).Headers["Prefer"]);
+        Assert.Equal("odata.include-annotations=\"a\",odata.maxpagesize=100", transport.Requests[0].Headers["Prefer"]);
+        Assert.Equal("odata.maxpagesize=100", transport.Requests[1].Headers["Prefer"]);
     }
 
     [Fact]
@@ -270,6 +272,145 @@ public class RequestOptionsTests
         // Impersonating a new user replaces the previous one, whichever header named it.
         Assert.Equal(SystemUserId.ToString(), request.Headers["MSCRMCallerID"]);
         Assert.False(request.Headers.ContainsKey("CallerObjectId"));
+    }
+
+    // ────────── Changing and turning off options (#81) ──────────
+
+    [Fact]
+    public async Task NestedOptions_CanTurnEachOptionOff()
+    {
+        var transport = new FakeTransport();
+        var step = Guid.NewGuid();
+        var loader = new DataverseClient(transport).WithOptions(o =>
+        {
+            o.BypassBusinessLogic = BusinessLogicBypass.CustomSync;
+            o.BypassPluginStepIds.Add(step);
+            o.BypassPowerAutomateFlows = true;
+            o.DetectDuplicates = true;
+            o.SolutionUniqueName = "Loader";
+            o.CallerObjectId = UserObjectId;
+            o.Headers["MSCRM.Custom"] = "x";
+        });
+
+        var plain = loader.WithOptions(o =>
+        {
+            o.BypassBusinessLogic = BusinessLogicBypass.None;
+            o.BypassPluginStepIds.Clear();
+            o.BypassPowerAutomateFlows = false;
+            o.DetectDuplicates = false;
+            o.SolutionUniqueName = null;
+            o.CallerObjectId = null;
+            o.Headers.Remove("MSCRM.Custom");
+        });
+        await plain.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(Assert.Single(transport.Requests).Headers);
+    }
+
+    [Fact]
+    public async Task NestedOptions_StartFromTheCurrentOnes()
+    {
+        var transport = new FakeTransport();
+        var loader = new DataverseClient(transport).WithOptions(o =>
+        {
+            o.BypassBusinessLogic = BusinessLogicBypass.CustomSync;
+            o.BypassPowerAutomateFlows = true;
+            o.CallerObjectId = UserObjectId;
+        });
+        DataverseRequestOptions? seen = null;
+
+        var withoutFlowsBypass = loader.WithOptions(o =>
+        {
+            seen = o;
+            o.BypassPowerAutomateFlows = false;
+            o.BypassBusinessLogic |= BusinessLogicBypass.CustomAsync;
+        });
+        await withoutFlowsBypass.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(UserObjectId, seen!.CallerObjectId);
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal("CustomSync,CustomAsync", request.Headers["MSCRM.BypassBusinessLogicExecution"]);
+        Assert.Equal(UserObjectId.ToString(), request.Headers["CallerObjectId"]);
+        Assert.False(request.Headers.ContainsKey("MSCRM.SuppressCallbackRegistrationExpanderJob"));
+    }
+
+    [Fact]
+    public async Task NestedOptions_DoNotChangeTheClientTheyCameFrom()
+    {
+        var transport = new FakeTransport();
+        var asUser = new DataverseClient(transport).WithOptions(o => o.CallerObjectId = UserObjectId);
+
+        _ = asUser.WithOptions(o => { o.CallerObjectId = null; o.DetectDuplicates = true; });
+        await asUser.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal(UserObjectId.ToString(), request.Headers["CallerObjectId"]);
+        Assert.False(request.Headers.ContainsKey("MSCRM.SuppressDuplicateDetection"));
+    }
+
+    [Fact]
+    public async Task TurningEveryOptionOff_ReturnsAClientWithoutOptions()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var asUser = client.WithOptions(o => o.CallerObjectId = UserObjectId);
+
+        var plain = asUser.WithOptions(o => o.CallerObjectId = null);
+        await plain.Batch().AddCreate(new TestAccount { Name = "x" }).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Same(transport, plain.Transport);
+        Assert.DoesNotContain("CallerObjectId", Assert.Single(transport.Requests).Headers.Keys);
+    }
+
+    [Fact]
+    public async Task OptionsPassedAsAnObject_ReplaceTheCurrentOnes()
+    {
+        var transport = new FakeTransport();
+        var asUser = new DataverseClient(transport).WithOptions(o => o.CallerObjectId = UserObjectId);
+
+        await asUser.WithOptions(new DataverseRequestOptions { DetectDuplicates = true })
+            .Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal("false", request.Headers["MSCRM.SuppressDuplicateDetection"]);
+        Assert.False(request.Headers.ContainsKey("CallerObjectId"));
+    }
+
+    [Fact]
+    public async Task OptionsBehindATransportOfYourOwn_CannotBeSeen_AndStillApply()
+    {
+        // The delegate cannot see options set on the client a decorator wraps, so it starts empty and its headers are
+        // sent over them (a header in both takes the newer value).
+        var transport = new FakeTransport();
+        var inner = new DataverseClient(transport).WithOptions(o => { o.CallerObjectId = UserObjectId; o.SolutionUniqueName = "Inner"; });
+        DataverseRequestOptions? seen = null;
+
+        var outer = new DataverseClient(new PassThroughTransport(inner.Transport)).WithOptions(o =>
+        {
+            seen = o;
+            o.SolutionUniqueName = "Outer";
+        });
+        await outer.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(seen!.CallerObjectId);
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal("Outer", request.Headers["MSCRM.SolutionUniqueName"]);
+        Assert.Equal(UserObjectId.ToString(), request.Headers["CallerObjectId"]);
+    }
+
+    [Fact]
+    public async Task ARequestsOwnImpersonation_StillReplacesTheScopedOne()
+    {
+        var (client, handler) = CreateHttpClient();
+        var asUser = client.WithOptions(o => o.CallerObjectId = UserObjectId);
+        var request = asUser.Entity<TestAccount>().Set(a => a.Name, "x").ToCreateRequest();
+        request.Headers["MSCRMCallerID"] = SystemUserId.ToString();
+
+        await asUser.Batch().Add(request).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var body = Assert.Single(handler.Requests).Body!;
+        Assert.Contains($"MSCRMCallerID: {SystemUserId}\r\n", body);
+        Assert.DoesNotContain("CallerObjectId", body);
     }
 
     // ────────── Batches ──────────
@@ -467,16 +608,20 @@ public class RequestOptionsTests
     // ────────── Validation ──────────
 
     [Fact]
-    public void BothImpersonationIds_AreRejected()
+    public void SettingOneImpersonationId_ClearsTheOther()
     {
-        var client = new DataverseClient(new FakeTransport());
+        // A request acts for one user, so the later impersonation replaces the earlier (#81).
+        var options = new DataverseRequestOptions { CallerObjectId = UserObjectId };
 
-        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o =>
-        {
-            o.CallerObjectId = UserObjectId;
-            o.CallerSystemUserId = SystemUserId;
-        }));
-        Assert.Contains("not both", ex.Message);
+        options.CallerSystemUserId = SystemUserId;
+        Assert.Null(options.CallerObjectId);
+
+        options.CallerObjectId = UserObjectId;
+        Assert.Null(options.CallerSystemUserId);
+
+        // Clearing one leaves the other as it is.
+        options.CallerSystemUserId = null;
+        Assert.Equal(UserObjectId, options.CallerObjectId);
     }
 
     [Fact]

@@ -101,18 +101,30 @@ a `$batch` request, for example with the text it read from it, the options are s
 
 ## Combining options
 
-Calling `WithOptions` on a client returned by `WithOptions` adds to its options. When both calls set an option, the
-newer value wins. Setting either impersonation ID replaces the earlier impersonated user.
+On a client returned by `WithOptions`, the delegate of `WithOptions(o => ...)` receives a copy of that client's
+options. Add to them, change them, or turn them off:
 
 ```csharp
 var importer = client.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.CustomSync);
-var importAsUser = importer.WithOptions(o => o.CallerObjectId = userObjectId); // bypass and impersonate
+var importAsUser = importer.WithOptions(o => o.CallerObjectId = userObjectId);          // bypass and impersonate
+var asUser = importAsUser.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.None); // impersonate only
+var plain = asUser.WithOptions(o => o.CallerObjectId = null);                            // no options
 ```
+
+To turn an option off, set it back to its default: `BusinessLogicBypass.None`, `false`, `null`,
+`BypassPluginStepIds.Clear()`, or `Headers.Remove(name)`. A request acts for one user, so setting either impersonation
+ID clears the other. The client the delegate's options came from is not changed.
+
+`WithOptions(DataverseRequestOptions)` is different: the returned client sends exactly the options you pass, and an
+option you leave unset is not sent, impersonation included.
+
+If you wrap a client's transport in one of your own, the options set beneath it cannot be seen, so a later
+`WithOptions` starts from empty options and cannot turn them off; its headers are sent over them, the newer value
+winning where both set one.
 
 The options are read once, so changing a `DataverseRequestOptions` instance after the call does not affect the
 client. The options are validated when `WithOptions` is called. It throws `ArgumentException` in these cases:
 
-- Both impersonation IDs are set.
 - An ID is `Guid.Empty`.
 - A header name is not a valid HTTP token, or a value is not printable ASCII (a line break, another control
   character, or a character such as `é`). This applies to `SolutionUniqueName` too.

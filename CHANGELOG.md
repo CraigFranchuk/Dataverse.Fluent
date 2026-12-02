@@ -269,8 +269,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `odata.include-annotations="*"` in the options, `GetListAsync()` returned annotations and `GetAllAsync()`, which
   sends a page size, did not. `Prefer` is a list of preferences, so the two values are now joined:
   `odata.include-annotations="*",odata.maxpagesize=10`. A preference the request names replaces the same one from the
-  options, and `odata.include-annotations` lists are united. The same applies to the operations of a batch, and to a
-  second `WithOptions` call, **which now adds its preferences to the earlier ones instead of replacing them all.**
+  options, and `odata.include-annotations` lists are united. The same applies to the operations of a batch.
 - Changed: `WithOptions` rejects a header in `DataverseRequestOptions.Headers` that cannot be sent with every request
   ([#78](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/78)). `Headers["Content-Type"]` was accepted, and
   every request then failed with `'Content-Type' is not a valid request header`, while each operation of a batch got
@@ -316,6 +315,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   - `WithOptions` on a client whose `Transport` is `null`, such as a mock of the interface, throws
     `InvalidOperationException` saying to fake `IDataverseTransport` instead. It returned a client that failed with
     `NullReferenceException` on its first request.
+- **Breaking:** a `WithOptions` call on a client returned by `WithOptions` can now turn an option off
+  ([#81](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/81)). It could only add or replace, so a client that
+  impersonated a user, or bypassed flows, could not derive one that did not.
+  - The delegate of `WithOptions(o => ...)` receives a copy of the client's current options, so
+    `asUser.WithOptions(o => o.CallerObjectId = null)` stops impersonating and
+    `loader.WithOptions(o => o.BypassPowerAutomateFlows = false)` lets flows run. Calls that only add an option, such
+    as `importer.WithOptions(o => o.CallerObjectId = id)`, behave as before.
+  - **`WithOptions(DataverseRequestOptions)` now sends exactly the options passed**, replacing the client's current
+    ones. It used to add to them, so `asUser.WithOptions(new DataverseRequestOptions { DetectDuplicates = true })`
+    kept impersonating and now does not. Use the delegate overload to add to the current options.
+  - Setting `CallerObjectId` clears `CallerSystemUserId`, and the reverse, since a request acts for one user. Setting
+    both in one call no longer throws `ArgumentException`; the later one is used.
+  - Options set beneath a transport of your own cannot be seen, so they cannot be turned off from above it.
 
 ### Dataverse.Fluent.Schema
 
