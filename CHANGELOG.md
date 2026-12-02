@@ -139,6 +139,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   bare column (`$filter=creditonhold`, or the attribute name as text in FetchXML), which Dataverse accepts and ignores,
   and in FetchXML `!(bool)x.CreditOnHold` also lost its negation. A cast column is now compared with `true`, as
   `x.CreditOnHold.Value` already was.
+- Fixed: a condition that does not depend on the record, such as a captured flag, was sent as a constant, which
+  Dataverse ignores ([#48](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/48)). Checked 2026-12-01:
+  `$filter=true or name eq 'a'` and `$filter=false and name eq 'a'` both filter by the name alone, `$filter=false`
+  returns every record, and the FetchXML forms behave the same way. So `Where(x => includeAll || x.Age > 1)` filtered
+  by age when `includeAll` was true, and `Where(x => enabled && x.Age > 1)` returned records when `enabled` was false.
+  Constant conditions are now folded before translation, in OData and FetchXML filters: `true && X` and `false || X`
+  send `X`, and a filter that is always true sends no filter, so `Where(x => name == null || x.Name == name)` works as
+  an optional filter. **A filter that is always false now throws `NotSupportedException`**, because Dataverse has no
+  constant condition to express it; skip the query when the condition does not hold.
 
 ### Dataverse.Fluent.Schema
 

@@ -20,7 +20,12 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         
         // Evaluate everything that does not depend on the lambda parameter first, so only columns,
         // literals and operators remain to be translated; then make a bare boolean column a comparison.
-        Visit(BooleanPredicateNormalizer.Normalize(PartialEvaluator.Evaluate(expression)));
+        // Conditions that turned out constant (a captured flag) are folded away: Dataverse ignores a constant.
+        var folded = ConstantConditionFolder.Fold(PartialEvaluator.Evaluate(expression));
+        if (ConstantConditionFolder.IsAlwaysTrue(folded))
+            return string.Empty;
+
+        Visit(BooleanPredicateNormalizer.Normalize(folded));
         return _filter.ToString();
     }
 

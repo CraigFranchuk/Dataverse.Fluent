@@ -195,6 +195,11 @@ var raw = await client.Query<Account>().Where("revenue gt 1000000").GetListAsync
 | `a.Related.Column` | `related/column` |
 | `DataverseFunctions.Under(a.ParentAccountId, id)`, `EqualUserId`, `LastXDays`, ... | `Microsoft.Dynamics.CRM.*` query functions |
 
+A condition that does not depend on the record is evaluated and removed, so an optional filter can be written in one
+expression: `Where(a => name == null || a.Name == name)` sends no filter when `name` is null. Dataverse ignores a
+constant in a filter instead of applying it, so a filter that is always false (`Where(a => enabled && ...)` with
+`enabled` false) has no translation and throws `NotSupportedException`; skip the query in that case.
+
 Dataverse treats `%`, `_` and `[` as wildcards in string functions; the library escapes them, so
 `Name.Contains("50%")` matches the text `50%` only. Use a raw `Where("...")` filter for wildcard patterns. The text
 must be a value: Dataverse cannot match one column against another's text, so `a.Name.Contains(a.Other)` throws
