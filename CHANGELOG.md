@@ -264,6 +264,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   the same read with a shorter URL was retried. A `$batch` that holds only GET operations is now retried like a GET.
   This includes a batch you build yourself from `AddRetrieve` and `AddGet` alone. A batch with any write is still
   never sent twice.
+- Fixed: a `Prefer` value set with `WithOptions(o => o.Headers["Prefer"] = ...)` was dropped from every request whose
+  builder sends `Prefer` itself ([#77](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/77)). With
+  `odata.include-annotations="*"` in the options, `GetListAsync()` returned annotations and `GetAllAsync()`, which
+  sends a page size, did not. `Prefer` is a list of preferences, so the two values are now joined:
+  `odata.include-annotations="*",odata.maxpagesize=10`. A preference the request names replaces the same one from the
+  options, and `odata.include-annotations` lists are united. The same applies to the operations of a batch, and to a
+  second `WithOptions` call, **which now adds its preferences to the earlier ones instead of replacing them all.**
 
 ### Dataverse.Fluent.Schema
 

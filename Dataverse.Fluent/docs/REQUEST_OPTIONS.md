@@ -40,6 +40,22 @@ and [Impersonate another user](https://learn.microsoft.com/power-apps/developer/
 The `tag` and `partitionid` optional parameters go in the query string, not a header, so these options do not cover
 them.
 
+## Preferences
+
+`Prefer` is a list of preferences, and most builders send some of their own: a page size, annotations,
+`return=representation`. A `Prefer` value in `Headers` is joined with them, not replaced by them:
+
+```csharp
+var annotated = client.WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"*\"");
+
+await annotated.Query<Account>().GetAllAsync(pageSize: 100);
+// Prefer: odata.include-annotations="*",odata.maxpagesize=100
+```
+
+When the request and the options name the same preference, the request's value is sent. The exception is
+`odata.include-annotations`, where the two lists are united, so a builder that asks for the annotations it reads does
+not take away the ones you asked for.
+
 ## Impersonation
 
 ```csharp
