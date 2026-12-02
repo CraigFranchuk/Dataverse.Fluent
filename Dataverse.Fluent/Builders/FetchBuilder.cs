@@ -88,6 +88,30 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
+    /// Adds a <c>&lt;filter type="or"&gt;</c> group that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
+    /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
+    /// for a fixed one, write <c>||</c> inside one <c>AddFilter</c>.
+    /// </summary>
+    /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
+    /// so it adds no filter; one that is always false drops out.</param>
+    /// <example>
+    /// <code>
+    /// var prefixes = new[] { "Con", "Fab" };
+    /// client.FetchBuilder&lt;Account&gt;().AddFilterAny(prefixes.Select(p =&gt; (Expression&lt;Func&lt;Account, bool&gt;&gt;)(a =&gt; a.Name.StartsWith(p))));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="predicates"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="predicates"/> or one of them is null.</exception>
+    /// <exception cref="NotSupportedException">Every condition is always false, so no record could match.</exception>
+    public FetchBuilder<T> AddFilterAny(IEnumerable<Expression<Func<T, bool>>> predicates)
+        => AddFilter(AnyOf.Combine(predicates, nameof(predicates)));
+
+    /// <summary>Adds conditions joined with <c>or</c>; see the overload that takes a list.</summary>
+    /// <param name="predicates">The conditions, at least one.</param>
+    public FetchBuilder<T> AddFilterAny(params Expression<Func<T, bool>>[] predicates)
+        => AddFilterAny((IEnumerable<Expression<Func<T, bool>>>)predicates);
+
+    /// <summary>
     /// Adds a filter condition using a predicate expression. Repeated calls are combined with <c>and</c>; write
     /// <c>||</c> inside one predicate for <c>or</c>.
     /// </summary>

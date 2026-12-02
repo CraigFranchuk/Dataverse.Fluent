@@ -64,6 +64,30 @@ public sealed class ExpandBuilder<TRelated>
         return this;
     }
 
+    /// <summary>
+    /// Adds a <c>$filter</c> group to the expansion that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
+    /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
+    /// for a fixed one, write <c>||</c> inside one <c>Where</c>.
+    /// </summary>
+    /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
+    /// so it adds no filter; one that is always false drops out.</param>
+    /// <example>
+    /// <code>
+    /// var prefixes = new[] { "Con", "Fab" };
+    /// e.WhereAny(prefixes.Select(p =&gt; (Expression&lt;Func&lt;Contact, bool&gt;&gt;)(c =&gt; c.FullName.StartsWith(p))));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="predicates"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="predicates"/> or one of them is null.</exception>
+    /// <exception cref="NotSupportedException">Every condition is always false, so no record could match.</exception>
+    public ExpandBuilder<TRelated> WhereAny(IEnumerable<Expression<Func<TRelated, bool>>> predicates)
+        => Where(AnyOf.Combine(predicates, nameof(predicates)));
+
+    /// <summary>Adds conditions joined with <c>or</c>; see the overload that takes a list.</summary>
+    /// <param name="predicates">The conditions, at least one.</param>
+    public ExpandBuilder<TRelated> WhereAny(params Expression<Func<TRelated, bool>>[] predicates)
+        => WhereAny((IEnumerable<Expression<Func<TRelated, bool>>>)predicates);
+
     /// <summary>Expands a navigation property of the related record, by a raw clause such as <c>owninguser($select=fullname)</c>.</summary>
     /// <exception cref="ArgumentException">The navigation property is already expanded here.</exception>
     public ExpandBuilder<TRelated> Expand(string expand)
@@ -157,6 +181,30 @@ public sealed class CollectionExpandBuilder<TRelated>
         _clause.Where(predicate);
         return this;
     }
+
+    /// <summary>
+    /// Adds a <c>$filter</c> group to the expansion that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
+    /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
+    /// for a fixed one, write <c>||</c> inside one <c>Where</c>.
+    /// </summary>
+    /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
+    /// so it adds no filter; one that is always false drops out.</param>
+    /// <example>
+    /// <code>
+    /// var prefixes = new[] { "Con", "Fab" };
+    /// e.WhereAny(prefixes.Select(p =&gt; (Expression&lt;Func&lt;Contact, bool&gt;&gt;)(c =&gt; c.FullName.StartsWith(p))));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="predicates"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="predicates"/> or one of them is null.</exception>
+    /// <exception cref="NotSupportedException">Every condition is always false, so no record could match.</exception>
+    public CollectionExpandBuilder<TRelated> WhereAny(IEnumerable<Expression<Func<TRelated, bool>>> predicates)
+        => Where(AnyOf.Combine(predicates, nameof(predicates)));
+
+    /// <summary>Adds conditions joined with <c>or</c>; see the overload that takes a list.</summary>
+    /// <param name="predicates">The conditions, at least one.</param>
+    public CollectionExpandBuilder<TRelated> WhereAny(params Expression<Func<TRelated, bool>>[] predicates)
+        => WhereAny((IEnumerable<Expression<Func<TRelated, bool>>>)predicates);
 
     /// <summary>Adds sort keys to the expansion's <c>$orderby</c> (raw OData orderby string).</summary>
     /// <exception cref="ArgumentException">A column is already sorted in the other direction.</exception>
