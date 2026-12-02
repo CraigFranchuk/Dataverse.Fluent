@@ -54,6 +54,20 @@ public class FilterCorrectnessTests : IClassFixture<DataverseTestFixture>, IAsyn
     }
 
     [Fact]
+    public async Task StringFunctions_WithACharAsTheText_MatchItLiterally()
+    {
+        // Until 2.0 a char was not escaped, so Contains('%') and Contains('_') matched every record.
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal([Percent], await NamesAsync(a => a.Name.Contains('%'), ct));
+        Assert.Equal([Underscore], await NamesAsync(a => a.Name.Contains('_'), ct));
+        Assert.Equal([Bracket], await NamesAsync(a => a.Name.Contains('['), ct));
+        Assert.Equal([Percent], await FetchNamesAsync(a => a.Name.Contains('%'), ct));
+        Assert.Equal([Underscore], await FetchNamesAsync(a => a.Name.Contains('_'), ct));
+        Assert.Equal([Bracket], await FetchNamesAsync(a => a.Name.Contains('['), ct));
+    }
+
+    [Fact]
     public async Task ListContains_FindsEveryNamedRecord()
     {
         var names = new List<string> { Underscore, NotUnderscore, Apostrophe };

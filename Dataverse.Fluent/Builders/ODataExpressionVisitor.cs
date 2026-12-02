@@ -291,24 +291,15 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                 $"'{node}' cannot be filtered: Dataverse supports only Contains, StartsWith and EndsWith on strings in $filter."),
         };
 
-        StringPattern.ThrowIfColumn(node);
+        // Dataverse matches these like SQL LIKE, so %, _ and [ in the text would act as wildcards; they are escaped so
+        // the text matches literally, as string.Contains does.
+        var text = ODataLiteral.Quote(ODataLiteral.EscapeLikeWildcards(StringPattern.Text(node)));
 
         Visit(node.Object!);
         var target = _operandStack.Pop();
 
-        _operandStack.Push($"{function}({target}, {FormatPattern(node.Arguments[0])})");
+        _operandStack.Push($"{function}({target}, {text})");
         return node;
-    }
-
-    // The text of contains/startswith/endswith. Dataverse matches these like SQL LIKE, so %, _ and [ in the text
-    // would act as wildcards; they are escaped so the text matches literally, as string.Contains does.
-    private string FormatPattern(Expression argument)
-    {
-        if (argument is ConstantExpression { Value: string text })
-            return ODataLiteral.Quote(ODataLiteral.EscapeLikeWildcards(text));
-
-        Visit(argument);
-        return _operandStack.Pop();
     }
 
     private MethodCallExpression VisitStaticStringMethod(MethodCallExpression node)

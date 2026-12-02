@@ -658,6 +658,30 @@ public class ODataExpressionVisitorTests
         Assert.Equal("endswith(name, '[%]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith("%")));
     }
 
+    // A char was written as a plain value, so %, _ and [ stayed wildcards: Contains('%') matched every record (#51).
+    [Fact]
+    public void Filter_StringFunctions_EscapeLikeWildcardsInAChar()
+    {
+        Assert.Equal("contains(name, '[%]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('%')));
+        Assert.Equal("startswith(name, '[_]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.StartsWith('_')));
+        Assert.Equal("endswith(name, '[[]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith('[')));
+        Assert.Equal("contains(name, 'a')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('a')));
+        Assert.Equal("contains(name, '''')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('\'')));
+    }
+
+    // Null text was sent as contains(name, null); string.Contains(null) throws.
+    [Fact]
+    public void Filter_StringFunctionWithNullText_Throws()
+    {
+        string? text = null;
+
+        var ex = Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains(text!)));
+
+        Assert.Contains("the text given to Contains is null", ex.Message);
+        Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.StartsWith(text!)));
+        Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith(text!)));
+    }
+
     [Fact]
     public void Filter_ListContains_WithANullValue_Throws()
     {
