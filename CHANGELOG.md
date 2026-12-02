@@ -221,6 +221,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `Where(x => (int)x.Revenue == 5)` was sent as `revenue eq 5`, which does not match 5.7 as the C# does. A conversion
   that keeps the value (`int` to `long` or `decimal`, to a nullable, between an enum and its number) is still looked
   through, and a cast of a value rather than a column is still computed before the filter is sent.
+- Fixed: `>=` and `<` against a date and time with a fraction of a second were off by up to a second
+  ([#60](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/60)). Dataverse keeps these columns to the second
+  and drops the fraction of a value it is given (checked 2026-12-01), so for a record created at 12:00:01,
+  `Where(x => x.CreatedOn >= t)` with `t` at 12:00:01.5 returned it and `x.CreatedOn < t` did not, the reverse of the
+  C#. For those two operators the value is now rounded up to the next second, in OData and FetchXML filters. `==`,
+  `>` and `<=` already agreed with C# and still drop the fraction; a value with no fraction is unchanged.
 
 ### Dataverse.Fluent.Schema
 

@@ -11,7 +11,9 @@ namespace Dataverse.Fluent.Builders;
 /// <see cref="DateTime"/> and a <see cref="DateTimeOffset"/> are converted, and a
 /// <see cref="DateTimeKind.Unspecified"/> <see cref="DateTime"/> is taken to be UTC already. Fractional seconds are
 /// dropped: Dataverse stores date/time columns to the second and itself ignores a literal's fraction (checked
-/// 2026-11-18: <c>eq 12:00:01.500Z</c> matches a record created at 12:00:01), so the result is the same.
+/// 2026-11-18: <c>eq 12:00:01.500Z</c> matches a record created at 12:00:01), so the result is the same. In a filter,
+/// <c>&gt;=</c> and <c>&lt;</c> need the value rounded up instead; <see cref="Expressions.ColumnComparisons"/> does that
+/// before the value is formatted.
 /// </remarks>
 internal static class ODataLiteral
 {

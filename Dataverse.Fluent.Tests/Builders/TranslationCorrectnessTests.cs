@@ -517,6 +517,44 @@ public class TranslationCorrectnessTests
         Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
     }
 
+    // ───────── Fractions of a second ─────────
+
+    // Dataverse keeps whole seconds and drops a value's fraction (checked 2026-12-01). For >= and < that differs from
+    // C#: a record at 12:00:01 is before 12:00:01.5, but "ge 12:00:01" matched it and "lt 12:00:01" did not (#60).
+    [Fact]
+    public void Filter_DateWithAFraction_IsRoundedUpForGreaterOrEqualAndLessThan()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, 500, DateTimeKind.Utc);
+
+        Assert.Equal("createdon ge 2026-11-18T12:00:02Z", Filter(x => x.CreatedOn >= value));
+        Assert.Equal("createdon lt 2026-11-18T12:00:02Z", Filter(x => x.CreatedOn < value));
+        Assert.Equal("createdon ge 2026-11-18T12:00:02Z", Filter(x => value <= x.CreatedOn));
+        Assert.Equal("createdon lt 2026-11-18T12:00:02Z", Filter(x => value > x.CreatedOn));
+        Assert.Equal("<condition attribute=\"createdon\" operator=\"ge\" value=\"2026-11-18T12:00:02Z\" />", Fetch(x => x.CreatedOn >= value));
+        Assert.Equal("<condition attribute=\"createdon\" operator=\"lt\" value=\"2026-11-18T12:00:02Z\" />", Fetch(x => value > x.CreatedOn));
+    }
+
+    [Fact]
+    public void Filter_DateWithAFraction_IsTruncatedForTheOtherOperators()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, 500, DateTimeKind.Utc);
+
+        Assert.Equal("createdon gt 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn > value));
+        Assert.Equal("createdon le 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn <= value));
+        Assert.Equal("createdon gt 2026-11-18T12:00:01Z", Filter(x => value < x.CreatedOn));
+        Assert.Equal("createdon le 2026-11-18T12:00:01Z", Filter(x => value >= x.CreatedOn));
+        Assert.Equal("createdon eq 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn == value));
+    }
+
+    [Fact]
+    public void Filter_DateWithoutAFraction_IsUnchanged()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, DateTimeKind.Utc);
+
+        Assert.Equal("createdon ge 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn >= value));
+        Assert.Equal("createdon lt 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn < value));
+    }
+
     // ───────── Conversions around a column ─────────
 
     private enum ProbeState : long { Active = 0, Closed = 1 }

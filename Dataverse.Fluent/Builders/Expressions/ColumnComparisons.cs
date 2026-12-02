@@ -28,7 +28,35 @@ internal sealed class ColumnComparisons : ExpressionVisitor
         else if (IsCharColumn(right))
             left = AsCharacter(left);
 
+        // x.CreatedOn >= value and x.CreatedOn < value, with the value on either side.
+        if (node.NodeType is ExpressionType.GreaterThanOrEqual or ExpressionType.LessThan)
+            right = RoundUpToTheSecond(right);
+        else if (node.NodeType is ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan)
+            left = RoundUpToTheSecond(left);
+
         return node.Update(left, node.Conversion, right);
+    }
+
+    // Dataverse keeps date and time columns to the second and drops the fraction of a value it is given (checked
+    // 2026-12-01: for a record created at 12:00:01, ge 12:00:01.500Z matches and lt 12:00:01.500Z does not). For ==,
+    // > and <= that gives what C# gives for a column holding whole seconds. For >= and < it does not: 12:00:01 is
+    // before 12:00:01.5. Both are right again with the value rounded up to the next second.
+    private static Expression RoundUpToTheSecond(Expression value)
+    {
+        if (value is not ConstantExpression constant)
+            return value;
+
+        switch (constant.Value)
+        {
+            case DateTime date when date.Ticks % TimeSpan.TicksPerSecond != 0 && date <= DateTime.MaxValue.AddSeconds(-1):
+                return Expression.Constant(date.AddTicks(TimeSpan.TicksPerSecond - (date.Ticks % TimeSpan.TicksPerSecond)), constant.Type);
+
+            case DateTimeOffset date when date.Ticks % TimeSpan.TicksPerSecond != 0 && date <= DateTimeOffset.MaxValue.AddSeconds(-1):
+                return Expression.Constant(date.AddTicks(TimeSpan.TicksPerSecond - (date.Ticks % TimeSpan.TicksPerSecond)), constant.Type);
+
+            default:
+                return value;
+        }
     }
 
     // The translators look through a conversion around a column, which is right when it keeps the value (int to long,

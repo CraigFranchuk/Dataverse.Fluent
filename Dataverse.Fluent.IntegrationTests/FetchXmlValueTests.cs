@@ -103,6 +103,23 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     }
 
     [Fact]
+    public async Task DateTime_WithAFraction_ComparesAsInCSharp()
+    {
+        // Dataverse drops a value's fraction, so until 2.0 ">= created + 0.5s" matched the record and "<" did not.
+        var later = _aCreatedOn.AddMilliseconds(500);
+        var earlier = _aCreatedOn.AddMilliseconds(-500);
+
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn >= later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn < later);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn > later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn <= later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn >= earlier);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn < earlier);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn > earlier);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn <= earlier);
+    }
+
+    [Fact]
     public async Task DateTime_AnHourOff_DoesNotMatch()
     {
         // Proves the Z is honoured: if Dataverse read the value in the user's time zone, one of these would match.
