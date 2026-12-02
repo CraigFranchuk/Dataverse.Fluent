@@ -1263,4 +1263,36 @@ public class BatchBuilderTests
 
         Assert.Contains("?$select=name%2Crevenue HTTP/1.1", body);
     }
+
+    // ────────── Impersonation inside a batch (#86) ──────────
+
+    [Theory]
+    [InlineData("CallerObjectId")]
+    [InlineData("MSCRMCallerID")]
+    [InlineData("mscrmcallerid")]
+    public void Add_AnOperationThatImpersonates_IsRejected(string header)
+    {
+        // Checked live on 2026-12-02: Dataverse ignores impersonation in an operation inside $batch, even a user that
+        // does not exist, and applies the batch request's to every operation.
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+        var request = new DataverseRequest(HttpMethod.Post, "testaccounts") { Payload = new() { ["name"] = "x" } };
+        request.Headers[header] = Guid.NewGuid().ToString();
+
+        var ex = Assert.Throws<ArgumentException>(() => batch.Add(request));
+
+        Assert.Contains(header, ex.Message);
+        Assert.Contains("WithOptions", ex.Message);
+    }
+
+    [Fact]
+    public async Task Add_AnOperationWithAnotherOptionHeader_KeepsItInItsPart()
+    {
+        // MSCRM.SolutionUniqueName applies in a part, and is ignored on the batch request.
+        var request = new DataverseRequest(HttpMethod.Post, "testaccounts") { Payload = new() { ["name"] = "x" } };
+        request.Headers["MSCRM.SolutionUniqueName"] = "Other";
+
+        var body = await CaptureBatchBodyAsync(b => b.Add(request));
+
+        Assert.Contains("MSCRM.SolutionUniqueName: Other", body);
+    }
 }

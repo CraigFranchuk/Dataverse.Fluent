@@ -238,7 +238,10 @@ public sealed partial class BatchBuilder
     /// </summary>
     /// <param name="request">The request. A GET is added at the top level of the batch (closing the current
     /// changeset); any other method is added to the current changeset.</param>
-    /// <exception cref="ArgumentException">The request has an absolute URL or a raw <see cref="DataverseRequest.Content"/> body.</exception>
+    /// <exception cref="ArgumentException">
+    /// The request has an absolute URL, a raw <see cref="DataverseRequest.Content"/> body, or an impersonation header
+    /// (<c>CallerObjectId</c> or <c>MSCRMCallerID</c>), which Dataverse ignores in an operation inside a batch.
+    /// </exception>
     public BatchBuilder Add(DataverseRequest request)
     {
         AddCore(request);
@@ -266,6 +269,14 @@ public sealed partial class BatchBuilder
         if (Uri.TryCreate(request.Url, UriKind.Absolute, out var absolute)
             && (absolute.Scheme == Uri.UriSchemeHttps || absolute.Scheme == Uri.UriSchemeHttp))
             throw new ArgumentException("A batch operation needs a URL relative to the base URL (e.g., \"accounts(...)\").", nameof(request));
+
+        // Checked 2026-12-02 (#86): Dataverse ignores an impersonation header in an operation inside $batch, even one
+        // naming no user, and applies the one on the $batch request to every operation. One set here would be dropped.
+        if (request.Headers.Keys.FirstOrDefault(DataverseRequestOptions.IsImpersonation) is { } impersonation)
+            throw new ArgumentException(
+                $"A batch operation cannot set {impersonation}: Dataverse ignores impersonation inside a batch and applies the " +
+                "batch's own to every operation. Build the batch from a client that impersonates the user, " +
+                "client.WithOptions(o => o.CallerObjectId = ...).Batch(), or send this operation on its own.", nameof(request));
 
         var headers = request.Headers.Count > 0
             ? new Dictionary<string, string>(request.Headers, StringComparer.OrdinalIgnoreCase)
