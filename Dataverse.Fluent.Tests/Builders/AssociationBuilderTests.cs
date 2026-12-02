@@ -522,6 +522,86 @@ public class AssociationBuilderTests
         Assert.Equal($"{BaseUrl}/{expectedTarget}", request.Json.GetProperty("@odata.id").GetString());
     }
 
+    // Dataverse does not URL-decode @odata.id, so a target's key is written as is; percent-encoded, it is not found
+    // (checked 2026-12-02, #136).
+    [Theory]
+    [InlineData("a b")]
+    [InlineData("50%")]
+    [InlineData("a%20b")]
+    [InlineData("a&b+c")]
+    [InlineData("é日本")]
+    public async Task AssociateAsync_TargetByAlternateKey_WritesTheValueAsIs(string value)
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await client.Associate().From<TestAccount>(Guid.NewGuid()).Via("contact_customer_accounts")
+            .To<TestContact>("emailaddress1", value).AssociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"{BaseUrl}/testcontacts(emailaddress1='{value}')", request.Json.GetProperty("@odata.id").GetString());
+    }
+
+    [Fact]
+    public async Task AssociateAsync_TargetByCompositeAlternateKey_WritesTheValuesAsIs()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+        var keys = new Dictionary<string, object> { ["emailaddress1"] = "a b", ["lastname"] = "O'Neil & Co" };
+
+        var builder = client.Associate().From<TestAccount>(Guid.NewGuid()).Via("contact_customer_accounts").To<TestContact>(keys);
+        keys["lastname"] = "changed after To()";
+        await builder.AssociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"{BaseUrl}/testcontacts(emailaddress1='a b',lastname='O''Neil & Co')",
+            request.Json.GetProperty("@odata.id").GetString());
+    }
+
+    [Theory]
+    [InlineData("a#b")]
+    [InlineData("a?b")]
+    public async Task AssociateAsync_TargetKeyThatDataverseCannotReadInTheBody_Throws_AndSendsNothing(string value)
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => client.Associate().From<TestAccount>(Guid.NewGuid())
+            .Via("contact_customer_accounts").To<TestContact>("emailaddress1", value)
+            .AssociateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("cannot be used to bind or link", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task DisassociateAsync_TargetByAlternateKey_PercentEncodesTheValueInThePath()
+    {
+        // The disassociate puts the target's key in the URL, where # is addressable once encoded.
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+        var accountId = Guid.NewGuid();
+
+        await client.Associate().From<TestAccount>(accountId).Via("contact_customer_accounts")
+            .To<TestContact>("emailaddress1", "a b#c").DisassociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.EndsWith($"testaccounts({accountId})/contact_customer_accounts(emailaddress1='a%20b%23c')/$ref", request.Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void To_WithAKeyThatCannotBeUsedAnywhere_ThrowsAtOnce()
+    {
+        var builder = CreateTestClient(new TestHttpMessageHandler()).Associate().From<TestAccount>(Guid.NewGuid()).Via("nav");
+
+        Assert.Throws<ArgumentException>(() => builder.To<TestContact>("emailaddress1", "a/b"));
+        Assert.Throws<ArgumentException>(() => builder.To("contacts", new Dictionary<string, object> { ["k"] = "a\\b" }));
+    }
+
     [Fact]
     public void To_WithInvalidAlternateKeyArguments_Throws()
     {

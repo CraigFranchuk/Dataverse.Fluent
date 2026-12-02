@@ -205,6 +205,26 @@ public class AssociationTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
+    public async Task Associate_SingleValued_SetsTheLookup()
+    {
+        // The builder POSTs to a single-valued $ref; Dataverse accepts POST as well as PUT there (checked 2026-12-02, #136).
+        // Records are deleted by the fixture.
+        var ct = TestContext.Current.CancellationToken;
+        var account = await _fixture.Client.Entity<Account>().Set(a => a.Name, $"SingleVal Assoc {Guid.NewGuid():N}").CreateAsync(ct);
+        var contact = await _fixture.Client.Entity<Contact>().Set(c => c.LastName, $"SingleVal Assoc {Guid.NewGuid():N}").CreateAsync(ct);
+
+        await _fixture.Client.Associate()
+            .From<Contact>(contact.Id!.Value)
+            .ViaSingleValued("parentcustomerid_account")
+            .To<Account>(account.Id!.Value)
+            .AssociateAsync(ct);
+
+        var linked = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"contacts({contact.Id})?$select=_parentcustomerid_value", ct: ct);
+        Assert.Equal(account.Id, Guid.Parse((string)linked["_parentcustomerid_value"]!));
+    }
+
+    [Fact]
     public async Task Disassociate_SingleValued_ClearsLookup()
     {
         Guid accountId = Guid.Empty;

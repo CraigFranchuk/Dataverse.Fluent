@@ -244,6 +244,8 @@ public class RequestSenderTests
     [InlineData("o'b", "o''b")]
     [InlineData("a#b", "a%23b")]
     [InlineData("50%", "50%25")]
+    [InlineData("a%zz", "a%25zz")]
+    [InlineData("a%2", "a%252")]
     // Checked live on 2026-12-02 (#84): the rest of ASCII punctuation works directly.
     [InlineData("a:b*c", "a:b*c")]
     [InlineData("a<b>\"c|", "a<b>\"c|")]
@@ -271,6 +273,50 @@ public class RequestSenderTests
         var ex = Assert.Throws<ArgumentException>(() => builder.UsingAlternateKey(x => x.AccountNumber, key));
 
         Assert.Contains("cannot be addressed", ex.Message);
+    }
+
+    // IIS rejects a direct request whose key decodes to a further escape, such as 'a%20b' sent as 'a%2520b' (checked
+    // live on 2026-12-02, #136); inside $batch it works.
+    [Theory]
+    [InlineData("a%20b", "a%2520b")]
+    [InlineData("a%41b", "a%2541b")]
+    [InlineData("a%%2fb", "a%25%252fb")]
+    public async Task Retrieve_ByAKeyHoldingAPercentEscape_IsSentInsideBatch(string key, string encoded)
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("200 OK", body: "{\"name\":\"x\"}") };
+
+        await new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, key)
+            .RetrieveAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("$batch", Assert.Single(transport.Requests).Url);
+        Assert.Contains($"GET {BaseUrl}/testaccounts(accountnumber='{encoded}') HTTP/1.1", transport.Bodies[0]);
+    }
+
+    [Fact]
+    public async Task Disassociate_ByATargetKeyHoldingAPercentEscape_IsSentInsideBatch()
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("204 No Content") };
+        var parent = Guid.NewGuid();
+
+        await new DataverseClient(transport).Associate().From<TestAccount>(parent).Via("account_parent_account")
+            .To<TestAccount>("accountnumber", "a%20b").DisassociateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("$batch", Assert.Single(transport.Requests).Url);
+        Assert.Contains($"DELETE {BaseUrl}/testaccounts({parent})/account_parent_account(accountnumber='a%2520b')/$ref HTTP/1.1", transport.Bodies[0]);
+    }
+
+    [Theory]
+    [InlineData("testaccounts(k='a%2520b')", true)]
+    [InlineData("testaccounts(k='a%25aF')", true)]
+    [InlineData("testaccounts(k='50%25')", false)]
+    [InlineData("testaccounts(k='a%25')/$ref", false)]
+    [InlineData("testaccounts(k='a%25g0')", false)]
+    [InlineData("testaccounts(k='a%250')", false)]
+    [InlineData("testaccounts?$filter=name eq 'a%2520b'", false)]
+    public void NeedsBatch_ForAnEncodedPercent_BatchesOnlyADoubleEscape(string url, bool expected)
+    {
+        Assert.Equal(expected, RequestSender.NeedsBatch(new FakeTransport(), new DataverseRequest(HttpMethod.Get, url)));
     }
 
     [Fact]
@@ -553,7 +599,7 @@ public class RequestSenderTests
 
         var ex = Assert.Throws<ArgumentException>(() => builder.SetLookupByAlternateKey("parentcustomerid_account", "accounts", "accountnumber", key));
 
-        Assert.Contains("cannot be used to bind", ex.Message);
+        Assert.Contains("cannot be used to bind or link", ex.Message);
     }
 
     // A $batch response with one top-level part. A single write goes in a changeset; the parser reads both shapes.
