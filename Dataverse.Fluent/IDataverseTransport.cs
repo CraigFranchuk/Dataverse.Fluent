@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace Dataverse.Fluent;
 
 /// <summary>
@@ -36,4 +39,18 @@ public interface IDataverseTransport
     /// <exception cref="Models.DataverseException">The request failed. Implementations must throw for an
     /// unsuccessful response rather than return it.</exception>
     Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// The logger the fluent builders write their own diagnostics to, such as the warning that
+    /// <c>GetListAsync</c> returned one page and Dataverse has more rows. <see cref="DataverseHttpTransport"/> returns
+    /// the logger it was created with.
+    /// </summary>
+    /// <remarks>
+    /// The default is a logger that writes nothing. A transport that wraps another, such as a decorator that records
+    /// or audits requests, forwards it so those diagnostics are not lost:
+    /// <code>
+    /// public ILogger Logger =&gt; inner.Logger;
+    /// </code>
+    /// </remarks>
+    ILogger Logger => NullLogger.Instance;
 }

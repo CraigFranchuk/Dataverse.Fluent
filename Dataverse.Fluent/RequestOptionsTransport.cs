@@ -11,7 +11,7 @@ namespace Dataverse.Fluent;
 /// <see cref="Headers"/> into each part of a batch (see <see cref="BatchContent"/>). It does so for any batch that
 /// reaches it, so the headers apply when another transport wraps this one, and when this one wraps another.
 /// </remarks>
-internal sealed class RequestOptionsTransport : IDataverseTransport, ITransportLogging
+internal sealed class RequestOptionsTransport : IDataverseTransport
 {
     private readonly IDataverseTransport _inner;
 
@@ -31,7 +31,8 @@ internal sealed class RequestOptionsTransport : IDataverseTransport, ITransportL
     /// <inheritdoc />
     public string BaseUrl => _inner.BaseUrl;
 
-    Microsoft.Extensions.Logging.ILogger ITransportLogging.Logger => TransportLogger.For(_inner);
+    /// <inheritdoc />
+    public Microsoft.Extensions.Logging.ILogger Logger => _inner.Logger;
 
     /// <summary>
     /// A copy of the options a client over <paramref name="transport"/> sends, to change in a later <c>WithOptions</c>

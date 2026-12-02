@@ -328,6 +328,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   - Setting `CallerObjectId` clears `CallerSystemUserId`, and the reverse, since a request acts for one user. Setting
     both in one call no longer throws `ArgumentException`; the later one is used.
   - Options set beneath a transport of your own cannot be seen, so they cannot be turned off from above it.
+- Added: `IDataverseTransport.Logger`, the logger the builders write their own warnings to
+  ([#82](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/82)). A transport of your own that wraps another,
+  such as an auditing decorator, can now forward it (`public ILogger Logger => inner.Logger;`). The builders found the
+  logger through an internal interface, so a client over a decorator logged nothing, and the warning that
+  `GetListAsync` returned one page while Dataverse has more rows was lost. The property has a default implementation
+  that writes nothing, so an existing transport compiles unchanged. `DataverseHttpTransport.Logger` returns the logger
+  it was created with.
 
 ### Dataverse.Fluent.Schema
 

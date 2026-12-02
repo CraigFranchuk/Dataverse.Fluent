@@ -82,6 +82,7 @@ namespace Dataverse.Fluent
     {
         public DataverseHttpTransport(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseHttpTransport>? logger = null) { }
         public string BaseUrl { get; }
+        public Microsoft.Extensions.Logging.ILogger Logger { get; }
         public void Dispose() { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default) { }
     }
@@ -270,6 +271,7 @@ namespace Dataverse.Fluent
     public interface IDataverseTransport
     {
         string BaseUrl { get; }
+        Microsoft.Extensions.Logging.ILogger Logger { get; }
         System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default);
     }
     public static class ServiceCollectionExtensions
