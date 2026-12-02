@@ -12,6 +12,7 @@ namespace Dataverse.Fluent.Builders;
 /// <see cref="DataverseException"/>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A request is batched when, as confirmed against Dataverse on 2026-11-18:
 /// <list type="bullet">
 /// <item>Its full URL is longer than <see cref="MaxDirectUrlLength"/>. A direct GET failed above 29,725 characters
@@ -22,35 +23,82 @@ namespace Dataverse.Fluent.Builders;
 /// 2026-12-02, #84): <c>" &lt; &gt; ^ ` { | }</c>, which .NET percent-encodes, and <c>: * [ ] ~ ! $ ; = , @</c>, which
 /// it does not. <c>/</c> and <c>\</c> fail by any route and are rejected by <see cref="AlternateKeyFormatter"/>.</item>
 /// </list>
+/// </para>
+/// <para>
 /// A URL longer than <see cref="MaxBatchedUrlLength"/> cannot be sent at all: Dataverse fails to parse it even inside a
-/// batch ("Invalid URI: The Uri string is too long", the .NET <see cref="Uri"/> limit of 65,519 characters).
+/// batch ("Invalid URI: The Uri string is too long"). On 2026-12-02 (#85) a URL of 65,219 characters worked inside
+/// <c>$batch</c> and one of 65,220 failed. A percent-encoded URL can be somewhat longer (65,398 worked; 70,000 failed),
+/// so the limit is set by the worst case, a URL with nothing encoded.
+/// </para>
+/// <para>
+/// The link to a query's next page is longer than the query's own URL: an OData next link repeats the query and adds
+/// a <c>$skiptoken</c>, and a FetchXML page after the first adds a <c>paging-cookie</c>. Both hold the first and last
+/// values of the page's ordering columns, encoded several times over. Measured on 2026-12-02 (#85): ordered by the
+/// primary key, 320 characters longer for OData and 279 for FetchXML; ordered by a 155-character name, about 3,500. So
+/// a request the library builds is held <see cref="NextPageAllowance"/> below the limit, and only a next page may use
+/// it: a query that is too long then fails before its first row is returned, not after.
+/// </para>
 /// </remarks>
 internal static class RequestSender
 {
     /// <summary>The longest full URL sent directly. Leaves a margin below the 29,725 measured, for longer host names.</summary>
     internal const int MaxDirectUrlLength = 28_000;
 
-    /// <summary>The longest full URL sent at all, inside <c>$batch</c>.</summary>
-    internal const int MaxBatchedUrlLength = 64_000;
+    /// <summary>The longest full URL sent at all, inside <c>$batch</c>. Leaves a margin below the 65,219 measured.</summary>
+    internal const int MaxBatchedUrlLength = 65_000;
+
+    /// <summary>
+    /// How far below <see cref="MaxBatchedUrlLength"/> a request's own URL is held, so that the link to its next page,
+    /// which is longer, can still be sent.
+    /// </summary>
+    internal const int NextPageAllowance = 1_000;
 
     /// <summary>Sends <paramref name="request"/>, through <c>$batch</c> when a direct request would be rejected.</summary>
     /// <exception cref="InvalidOperationException">The URL is too long to send even inside <c>$batch</c>.</exception>
     public static Task<DataverseResponse> SendAsync(IDataverseTransport transport, DataverseRequest request, CancellationToken ct)
-        => NeedsBatch(transport, request) ? SendInBatchAsync(transport, request, ct) : transport.SendAsync(request, ct);
+        => SendAsync(transport, request, nextPage: false, ct);
+
+    /// <summary>Sends <paramref name="request"/>, through <c>$batch</c> when a direct request would be rejected.</summary>
+    /// <param name="transport">The transport to send it with.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="nextPage">
+    /// Whether the request fetches a page after a query's first (its URL is a next link, or holds a paging cookie), so
+    /// its URL may use the <see cref="NextPageAllowance"/>.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="InvalidOperationException">The URL is too long to send even inside <c>$batch</c>.</exception>
+    public static Task<DataverseResponse> SendAsync(IDataverseTransport transport, DataverseRequest request, bool nextPage, CancellationToken ct)
+        => NeedsBatch(transport, request, nextPage) ? SendInBatchAsync(transport, request, ct) : transport.SendAsync(request, ct);
 
     /// <summary>Sends a request and returns its body as a <see cref="JsonObject"/> (empty when there is no body).</summary>
-    public static async Task<JsonObject> ExecuteJsonAsync(IDataverseTransport transport, HttpMethod method, string url,
+    public static Task<JsonObject> ExecuteJsonAsync(IDataverseTransport transport, HttpMethod method, string url,
         JsonObject? payload, IDictionary<string, string>? headers, CancellationToken ct)
+        => ExecuteJsonAsync(transport, method, url, payload, headers, nextPage: false, ct);
+
+    /// <summary>
+    /// Sends a request and returns its body as a <see cref="JsonObject"/> (empty when there is no body). With
+    /// <c>nextPage</c>, it fetches a page after a query's first (see <see cref="SendAsync(IDataverseTransport, DataverseRequest, bool, CancellationToken)"/>).
+    /// </summary>
+    public static async Task<JsonObject> ExecuteJsonAsync(IDataverseTransport transport, HttpMethod method, string url,
+        JsonObject? payload, IDictionary<string, string>? headers, bool nextPage, CancellationToken ct)
     {
-        using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), ct).ConfigureAwait(false);
+        using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), nextPage, ct).ConfigureAwait(false);
         return await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Sends a request and deserializes its body to <typeparamref name="TResult"/>.</summary>
-    public static async Task<TResult?> ExecuteAsync<TResult>(IDataverseTransport transport, HttpMethod method, string url,
+    public static Task<TResult?> ExecuteAsync<TResult>(IDataverseTransport transport, HttpMethod method, string url,
         IDictionary<string, string>? headers, CancellationToken ct)
+        => ExecuteAsync<TResult>(transport, method, url, headers, nextPage: false, ct);
+
+    /// <summary>
+    /// Sends a request and deserializes its body to <typeparamref name="TResult"/>. With <c>nextPage</c>, it fetches a
+    /// page after a query's first (see <see cref="SendAsync(IDataverseTransport, DataverseRequest, bool, CancellationToken)"/>).
+    /// </summary>
+    public static async Task<TResult?> ExecuteAsync<TResult>(IDataverseTransport transport, HttpMethod method, string url,
+        IDictionary<string, string>? headers, bool nextPage, CancellationToken ct)
     {
-        using var response = await SendAsync(transport, CreateRequest(method, url, null, headers), ct).ConfigureAwait(false);
+        using var response = await SendAsync(transport, CreateRequest(method, url, null, headers), nextPage, ct).ConfigureAwait(false);
         return await response.ReadAsync<TResult>(ct).ConfigureAwait(false);
     }
 
@@ -58,8 +106,11 @@ internal static class RequestSender
     /// Whether the request must be sent inside <c>$batch</c>: its full URL is too long for a direct request, or its path
     /// holds an encoded <c>&amp;</c>, <c>?</c> or <c>+</c>, which only a percent-encoded alternate-key value puts there.
     /// </summary>
+    /// <param name="transport">The transport it is sent with, whose base URL is part of its length.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="nextPage">Whether the request fetches a page after a query's first, so it may be longer.</param>
     /// <exception cref="InvalidOperationException">The URL is too long to send even inside <c>$batch</c>.</exception>
-    internal static bool NeedsBatch(IDataverseTransport transport, DataverseRequest request)
+    internal static bool NeedsBatch(IDataverseTransport transport, DataverseRequest request, bool nextPage = false)
     {
         // A raw body (a $batch itself, a file) cannot be nested in a batch.
         if (request.Content != null)
@@ -69,12 +120,23 @@ internal static class RequestSender
         // {BaseUrl}/{relative}.
         var relative = RequestUrl.ToRelative(transport.BaseUrl, request.Url);
         var fullLength = transport.BaseUrl.TrimEnd('/').Length + 1 + relative.Length;
-        if (fullLength > MaxBatchedUrlLength)
+        if (nextPage && fullLength > MaxBatchedUrlLength)
         {
             throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
-                "The request URL is {0:N0} characters, more than Dataverse accepts even inside $batch (about {1:N0}). " +
-                "Split a long In() list or FetchXML condition into several queries and combine the results.",
+                "The request for the next page is {0:N0} characters, more than Dataverse accepts even inside $batch (about " +
+                "{1:N0}). Dataverse makes it longer than the query by adding the first and last values of the columns the " +
+                "query is ordered by, so ordering by a long text column can push it over. Order by shorter columns, or split " +
+                "a long In() list or FetchXML condition into several queries and combine the results.",
                 fullLength, MaxBatchedUrlLength));
+        }
+
+        if (!nextPage && fullLength > MaxBatchedUrlLength - NextPageAllowance)
+        {
+            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
+                "The request URL is {0:N0} characters, more than can be sent even inside $batch (about {1:N0}, which " +
+                "leaves room for the longer request for a next page). Split a long In() list or FetchXML condition into " +
+                "several queries and combine the results.",
+                fullLength, MaxBatchedUrlLength - NextPageAllowance));
         }
 
         if (fullLength > MaxDirectUrlLength)

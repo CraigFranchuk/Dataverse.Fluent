@@ -365,11 +365,144 @@ public class RequestSenderTests
 
         Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxDirectUrlLength))));
         Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxDirectUrlLength + 1))));
-        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxBatchedUrlLength))));
+        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(FirstPageLimit))));
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxBatchedUrlLength + 1))));
+            RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(FirstPageLimit + 1))));
         Assert.Contains("Split", ex.Message);
+        Assert.Contains("64,000", ex.Message);
+    }
+
+    // ────────── The link to a next page (#85) ──────────
+
+    // The longest URL of a request the library builds: below the batched limit by the room a next page needs.
+    private const int FirstPageLimit = RequestSender.MaxBatchedUrlLength - RequestSender.NextPageAllowance;
+
+    [Fact]
+    public void NeedsBatch_ForANextPage_AllowsTheWholeBatchedLimit()
+    {
+        // A next link is longer than its query by the paging cookie: 320 characters when ordered by the primary key,
+        // measured live on 2026-12-02.
+        var transport = new FakeTransport();
+        string Url(int fullLength) => "testaccounts?$skiptoken=" + new string('s', fullLength - BaseUrl.Length - 1 - "testaccounts?$skiptoken=".Length);
+
+        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(FirstPageLimit + 1)), nextPage: true));
+        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxBatchedUrlLength)), nextPage: true));
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, Url(RequestSender.MaxBatchedUrlLength + 1)), nextPage: true));
+        Assert.Contains("next page", ex.Message);
+        Assert.Contains("ordered by", ex.Message);
+        Assert.Contains("65,000", ex.Message);
+    }
+
+    [Fact]
+    public async Task AQueryAtTheLimit_FollowsANextLinkLongerThanItself()
+    {
+        // The query's own URL is as long as allowed; Dataverse's next link adds a paging cookie on top.
+        var filterLength = FirstPageLimit - QueryUrlLength(client => client.Query<TestAccount>().Where("name ne ''"));
+        var filter = $"name ne '{new string('a', filterLength)}'";
+        var nextLink = $"{BaseUrl}/testaccounts?$filter=x&$skiptoken=" + new string('s', FirstPageLimit + 500 - BaseUrl.Length - "/testaccounts?$filter=x&$skiptoken=".Length);
+        var page = 0;
+        var transport = new FakeTransport
+        {
+            Respond = _ => BatchResponse("200 OK", "", ++page == 1
+                ? $$"""{"value":[{"name":"A"}],"@odata.nextLink":"{{nextLink}}"}"""
+                : """{"value":[{"name":"B"}]}""")
+        };
+
+        var rows = await new DataverseClient(transport).Query<TestAccount>().Where(filter).GetAllAsync(pageSize: 1, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["A", "B"], rows.Select(r => r.Name));
+        Assert.Equal(FirstPageLimit, BatchedUrl(transport.Bodies[0]).Length);
+        Assert.Equal(FirstPageLimit + 500, BatchedUrl(transport.Bodies[1]).Length);
+    }
+
+    [Fact]
+    public async Task AQueryOverTheLimit_FailsBeforeItsFirstPage()
+    {
+        // It used to be held to the same limit as its next links, so it could return a page and then fail.
+        var filterLength = FirstPageLimit + 1 - QueryUrlLength(client => client.Query<TestAccount>().Where("name ne ''"));
+        var transport = new FakeTransport();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new DataverseClient(transport).Query<TestAccount>()
+            .Where($"name ne '{new string('a', filterLength)}'")
+            .GetAllAsync(pageSize: 1, TestContext.Current.CancellationToken));
+
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task ANextLinkOverTheLimit_FailsWithAMessageAboutTheNextPage()
+    {
+        var nextLink = $"{BaseUrl}/testaccounts?$skiptoken=" + new string('s', RequestSender.MaxBatchedUrlLength);
+        var transport = new FakeTransport { Respond = _ => DataverseResponse.FromJson(JsonNode.Parse($$"""{"value":[{"name":"A"}],"@odata.nextLink":"{{nextLink}}"}""")!.AsObject()) };
+        var rows = new List<string?>();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var row in new DataverseClient(transport).Query<TestAccount>().StreamAsync(pageSize: 1, TestContext.Current.CancellationToken))
+                rows.Add(row.Name);
+        });
+
+        Assert.Equal(["A"], rows);
+        Assert.Contains("next page", ex.Message);
+    }
+
+    [Fact]
+    public async Task AFetchXmlQueryAtTheLimit_FetchesItsNextPage_WhoseCookieMakesItLonger()
+    {
+        // The second page adds the paging cookie: 279 characters when ordered by the primary key, measured live.
+        const string rawCookie = "<cookie page=\"1\"><accountid last=\"{F1C14365-1FEE-F111-84E9-001DD80BCF93}\" first=\"{FA26DD63-1FEE-F111-84E7-001DD8015B3A}\" /></cookie>";
+        var annotation = $"<cookie pagenumber=\"2\" pagingcookie=\"{Uri.EscapeDataString(Uri.EscapeDataString(rawCookie))}\" istracking=\"False\" />";
+        static string Fetch(int padding) => $"<fetch><entity name='account'><attribute name='name' /><filter><condition attribute='name' operator='ne' value='{new string('a', padding)}' /></filter></entity></fetch>";
+        var padding = FirstPageLimit - QueryUrlLength(client => client.Fetch<TestAccount>(Fetch(0), new FetchXmlOptions { MaxPageSize = 1 }));
+        var page = 0;
+        var transport = new FakeTransport
+        {
+            Respond = _ => BatchResponse("200 OK", "", ++page == 1
+                ? new JsonObject
+                {
+                    ["value"] = new JsonArray(new JsonObject { ["name"] = "A" }),
+                    ["@Microsoft.Dynamics.CRM.morerecords"] = true,
+                    ["@Microsoft.Dynamics.CRM.fetchxmlpagingcookie"] = annotation,
+                }.ToJsonString()
+                : """{"value":[{"name":"B"}]}""")
+        };
+
+        var rows = await new DataverseClient(transport).Fetch<TestAccount>(Fetch(padding), new FetchXmlOptions { MaxPageSize = 1 })
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["A", "B"], rows.Select(r => r.Name));
+        Assert.Equal(FirstPageLimit, BatchedUrl(transport.Bodies[0]).Length);
+        Assert.InRange(BatchedUrl(transport.Bodies[1]).Length, FirstPageLimit + 1, RequestSender.MaxBatchedUrlLength);
+    }
+
+    // The full length of the URL a query sends: sent directly, as a short query is.
+    private static int QueryUrlLength(Func<DataverseClient, object> query)
+    {
+        var transport = new FakeTransport { Respond = _ => DataverseResponse.FromJson(new JsonObject { ["value"] = new JsonArray() }) };
+        var built = query(new DataverseClient(transport));
+        switch (built)
+        {
+            case QueryBuilder<TestAccount> odata:
+                odata.GetListAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+                break;
+            case FetchQueryExecutor<TestAccount> fetch:
+                fetch.ExecuteAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+                break;
+            default:
+                throw new ArgumentException($"Unexpected query {built.GetType()}.", nameof(query));
+        }
+
+        return BaseUrl.Length + 1 + Assert.Single(transport.Requests).Url.Length;
+    }
+
+    // The URL of the one operation in a $batch body.
+    private static string BatchedUrl(string? body)
+    {
+        var start = body!.IndexOf("GET ", StringComparison.Ordinal) + "GET ".Length;
+        return body[start..body.IndexOf(" HTTP/1.1", start, StringComparison.Ordinal)];
     }
 
     [Fact]
