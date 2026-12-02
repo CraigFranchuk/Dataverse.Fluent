@@ -251,6 +251,32 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([id], x => x.Name.EndsWith(suffix));
     }
 
+    // ───────── Empty columns under negation ─────────
+
+    [Fact]
+    public async Task Negation_OnAnEmptyColumn()
+    {
+        // _c holds no value in any of the columns filtered on.
+        var tag = _tag;
+        var c = (await _fixture.Client.Entity<ValueAccount>().Set(x => x.Name, $"{tag} C").ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
+        var fortyTwo = new List<int> { 42 };
+
+        // As in C#, a record with an empty column is not equal to a value, does not contain it and is not in a list.
+        await AssertBothAsync([_b, c], x => x.Employees != 42);
+        await AssertBothAsync([_b, c], x => !(x.Employees == 42));
+        await AssertBothAsync([_b, c], x => x.Phone != tag + " A");
+        await AssertBothAsync([_b, c], x => !x.Phone!.Contains(tag));
+        await AssertBothAsync([_b, c], x => x.CreditOnHold != true);
+
+        // Until 2.0 the OData filter was not(In(...)), which Dataverse rejects; it is NotIn now.
+        await AssertBothAsync([_b, c], x => !fortyTwo.Contains(x.Employees!.Value));
+        await AssertBothAsync([_b, c], x => !(x.Employees > 5 && fortyTwo.Contains(x.Employees!.Value)));
+
+        // Unlike C#, where !(null > 5) is true: an empty column matches neither an ordering comparison nor its negation.
+        await AssertBothAsync([_b], x => !(x.Employees > 5));
+        await AssertBothAsync([_a], x => !(x.Employees <= 5));
+    }
+
     // ───────── Lists ─────────
 
     [Fact]

@@ -207,6 +207,12 @@ Dataverse treats `%`, `_` and `[` as wildcards in string functions; the library 
 must be a value: Dataverse cannot match one column against another's text, so `a.Name.Contains(a.Other)` throws
 `NotSupportedException`.
 
+A record whose column is empty matches `a.Column != value`, `!(a.Column == value)`, `!a.Name.Contains("x")` and
+`!list.Contains(a.Column)`, as it does in C#. It does not match an ordering comparison or its negation: `a.Revenue > 5`
+and `!(a.Revenue > 5)` both leave it out, where C# would include it in the second. Add `|| a.Revenue == null` when
+those records are wanted. `!list.Contains(a.Column)` is sent as `NotIn`, because Dataverse rejects `not` around a query
+function; a negated `DataverseFunctions` call is sent as its opposite where one exists.
+
 When two columns are compared with `==`, `!=`, `>`, `>=`, `<` or `<=`, a record where either column is empty matches
 none of them, `!=` included.
 

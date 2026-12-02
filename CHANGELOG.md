@@ -200,6 +200,18 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   surfaced as `TargetException` ("Non-static method requires a target"), an exception in a property getter as
   `TargetInvocationException`, and a cast of an empty nullable as `ArgumentException`, while a method's own exception
   was thrown as it was. `nullable.HasValue` on an empty captured nullable is now `false` instead of an error.
+- Fixed: `Where(x => !list.Contains(x.Column))` always failed
+  ([#59](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/59)). It was sent as `not (Microsoft.Dynamics.CRM.In(...))`,
+  and Dataverse rejects `not` around a query function ("Not operator along with the Custom Named Condition operators
+  is not allowed", checked 2026-12-01). A negated query function is now sent as its opposite: `!list.Contains(x.Column)`
+  and `!DataverseFunctions.In(...)` as `NotIn`, and likewise `EqualUserId`/`NotEqualUserId`,
+  `EqualBusinessId`/`NotEqualBusinessId`, `Under`/`NotUnder` and `ContainValues`/`DoesNotContainValues`. A negation
+  that covers more than the function is moved in to it (`!(a && list.Contains(x.Column))` is sent as
+  `not (a) or NotIn(...)`), and a negated function with no opposite, such as `!DataverseFunctions.LastXDays(...)`,
+  throws `NotSupportedException`. The same check recorded how an empty column behaves under negation, which OData and
+  FetchXML filters agree on: `!=`, `!(x == value)`, `!x.Name.Contains(...)` and `!list.Contains(...)` match a record
+  whose column is empty, as in C#; `!(x.Column > value)` and the other negated ordering comparisons do not, where C#
+  would.
 
 ### Dataverse.Fluent.Schema
 

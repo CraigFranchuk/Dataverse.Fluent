@@ -25,7 +25,8 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         if (ConstantConditionFolder.IsAlwaysTrue(folded))
             return string.Empty;
 
-        Visit(BooleanPredicateNormalizer.Normalize(folded));
+        // Dataverse rejects not() around a query function, so such a negation is moved in to the function.
+        Visit(QueryFunctions.PushNegationInwards(BooleanPredicateNormalizer.Normalize(folded)));
         return _filter.ToString();
     }
 
@@ -329,8 +330,10 @@ internal class ODataExpressionVisitor : ExpressionVisitor
     /// OData function syntax. The first argument is always the target column; remaining arguments
     /// supply the function's value(s).
     /// </summary>
-    private MethodCallExpression VisitDataverseFunction(MethodCallExpression node)
+    private MethodCallExpression VisitDataverseFunction(MethodCallExpression node, string? function = null)
     {
+        function ??= node.Method.Name;
+
         // First argument is the column the function operates on. Query functions take the column's logical
         // name: a lookup is "ownerid" here, not its "_ownerid_value" read name, which Dataverse rejects.
         var column = node.Arguments[0];
@@ -348,7 +351,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             propertyName = _operandStack.Pop();
         }
 
-        var builder = new StringBuilder($"Microsoft.Dynamics.CRM.{node.Method.Name}(PropertyName='{propertyName}'");
+        var builder = new StringBuilder($"Microsoft.Dynamics.CRM.{function}(PropertyName='{propertyName}'");
 
         if (node.Arguments.Count == 2 && node.Method.GetParameters()[1].ParameterType.IsArray)
         {
@@ -430,12 +433,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         }
     }
 
-    private Expression VisitEnumerableContains(Expression source, Expression item)
+    // list.Contains(x.Column), or with negated its opposite: !list.Contains(x.Column).
+    private Expression VisitEnumerableContains(Expression source, Expression item, bool negated = false)
     {
         // x.Colours.Contains(value) on a multi-select column: the ContainValues query function.
         if (MultiSelectColumn.TryGet(source, out var multiSelect))
         {
-            PushMultiSelect("ContainValues", multiSelect, item);
+            PushMultiSelect(negated ? "DoesNotContainValues" : "ContainValues", multiSelect, item);
             return source;
         }
 
@@ -471,7 +475,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             throw new NotSupportedException("The collection used in Contains() cannot contain null; test the column for null separately.");
 
         var propertyName = EntityTypeMetadata.GetLogicalName(RecordMember.Of(column));
-        _operandStack.Push($"Microsoft.Dynamics.CRM.In(PropertyName='{propertyName}',PropertyValues={FormatFunctionValues(values)})");
+        // NotIn matches a record whose column is empty, as !list.Contains(x.Column) does in C# (checked 2026-12-01).
+        var function = negated ? "NotIn" : "In";
+        _operandStack.Push($"Microsoft.Dynamics.CRM.{function}(PropertyName='{propertyName}',PropertyValues={FormatFunctionValues(values)})");
         return source;
     }
 
@@ -486,10 +492,17 @@ internal class ODataExpressionVisitor : ExpressionVisitor
     protected override Expression VisitUnary(UnaryExpression node)
     {
         // Dataverse rejects not() around a query function ("Not operator along with the Custom Named Condition operators
-        // is not allowed", 0x80060888; checked 2026-12-01), so !x.Colours.Contains(value) is DoesNotContainValues.
-        if (node.NodeType == ExpressionType.Not && MultiSelectColumn.TryGetContains(node.Operand, out var column, out var item))
+        // is not allowed", 0x80060888; checked 2026-12-01), so a negated function is sent as its opposite:
+        // !list.Contains(x.Column) is NotIn, and !x.Colours.Contains(value) is DoesNotContainValues. QueryFunctions has
+        // already moved a negation that covered more than the function in to it.
+        if (node.NodeType == ExpressionType.Not && QueryFunctions.IsCall(node.Operand, out var function))
         {
-            PushMultiSelect("DoesNotContainValues", column, item);
+            if (function.Method.DeclaringType == typeof(DataverseFunctions))
+                VisitDataverseFunction(function, QueryFunctions.Opposite(function));
+            else if (function.Object is null)
+                VisitEnumerableContains(function.Arguments[0], function.Arguments[1], negated: true);
+            else
+                VisitEnumerableContains(function.Object, function.Arguments[0], negated: true);
             return node;
         }
 

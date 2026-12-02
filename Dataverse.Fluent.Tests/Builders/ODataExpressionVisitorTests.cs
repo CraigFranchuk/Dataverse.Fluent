@@ -647,6 +647,71 @@ public class ODataExpressionVisitorTests
         }
     }
 
+    // ────────── Negated query functions ──────────
+    // Dataverse rejects not() around a query function (0x80060888, checked 2026-12-01), so !list.Contains(x.Column) was
+    // sent as a filter that always failed (#59). A negated function is sent as its opposite.
+
+    [Fact]
+    public void Filter_NotListContains_IsNotIn()
+    {
+        var statuses = new[] { 0, 1 };
+
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !statuses.Contains(x.Age)));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !!statuses.Contains(x.Age)));
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => statuses.Contains(x.Age) == false));
+    }
+
+    [Fact]
+    public void Filter_NotDataverseFunction_IsItsOpposite()
+    {
+        var id = Guid.Parse("12345678-1234-1234-1234-123456789012");
+
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.In(x.Age, 1)));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='age',PropertyValues=[\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.NotIn(x.Age, 1)));
+        Assert.Equal("Microsoft.Dynamics.CRM.NotEqualUserId(PropertyName='ownerid')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.EqualUserId(x.OwnerId)));
+        Assert.Equal($"Microsoft.Dynamics.CRM.NotUnder(PropertyName='id',PropertyValue='{id}')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.Under(x.Id, id)));
+    }
+
+    [Fact]
+    public void Filter_NotDataverseFunctionWithoutAnOpposite_Throws()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.LastXDays(x.CreatedDate, 3)));
+
+        Assert.Contains("LastXDays has no opposite function", ex.Message);
+    }
+
+    [Fact]
+    public void Filter_NotOverAnExpressionWithAFunction_IsMovedInToTheFunction()
+    {
+        var statuses = new[] { 0, 1 };
+
+        // !(a && In) is !a || NotIn; the condition without a function keeps its not.
+        Assert.Equal("not (age gt 5) or Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !(x.Age > 5 && statuses.Contains((int)x.Status))));
+        // !(a || In) is !a && NotIn; inside an outer and, the or that !(a && In) becomes is grouped.
+        Assert.Equal("name eq 'a' and not (age gt 5) and Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == "a" && !(x.Age > 5 || statuses.Contains((int)x.Status))));
+        Assert.Equal("name eq 'a' and (not (age gt 5) or Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"]))",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == "a" && !(x.Age > 5 && statuses.Contains((int)x.Status))));
+    }
+
+    [Fact]
+    public void Filter_NotWithoutAFunction_KeepsNot()
+    {
+        Assert.Equal("not (age gt 5 and name eq 'a')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !(x.Age > 5 && x.Name == "a")));
+        Assert.Equal("not (contains(name, 'a'))",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !x.Name.Contains("a")));
+    }
+
     // ────────── Constructs Dataverse rejects (HTTP 501) fail before the request is sent ──────────
 
     // Each construct, and the reason its error gives.
