@@ -422,6 +422,32 @@ public class TranslationCorrectnessTests
         Assert.Contains("not two conditions", ex.Message);
     }
 
+    // ───────── FetchXML values with tabs and line breaks ─────────
+
+    // A literal tab or line break in an attribute value becomes a space when the query is parsed, which the executor
+    // does before sending it, so x.Name == "a\nb" was sent as "a b" (#54).
+    [Fact]
+    public void Fetch_TabsAndLineBreaksInAValue_AreCharacterReferences()
+    {
+        Assert.Equal("<condition attribute=\"name\" operator=\"eq\" value=\"a&#9;b&#10;c&#13;d\" />", Fetch(x => x.Name == "a\tb\nc\rd"));
+        Assert.Equal("<condition attribute=\"name\" operator=\"like\" value=\"%a&#10;b%\" />", Fetch(x => x.Name.Contains("a\nb")));
+    }
+
+    [Fact]
+    public async Task Fetch_TabsAndLineBreaksInAValue_ReachTheRequestUnchanged()
+    {
+        var (client, handler) = CreateClient();
+        var names = new[] { "in\r\nlist" };
+
+        await client.FetchBuilder<Probe>("probe")
+            .AddFilter(x => x.Name == "a\tb\nc\rd" || names.Contains(x.Name))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var sent = System.Xml.Linq.XElement.Parse(handler.Requests[0].QueryOption("fetchXml")!);
+        Assert.Equal("a\tb\nc\rd", (string?)sent.Descendants("condition").First().Attribute("value"));
+        Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
+    }
+
     // ───────── Telemetry ─────────
 
     [Theory]

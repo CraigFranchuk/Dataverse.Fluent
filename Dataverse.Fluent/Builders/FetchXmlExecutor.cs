@@ -135,9 +135,28 @@ internal class FetchXmlExecutor<T>
         };
     }
 
+    // Writes the query on one line with every tab and line break in a value as a character reference. XElement.ToString
+    // writes a carriage return in an element's text as it is, and the parser that reads the query then drops it or
+    // turns it into a line feed, so a <value> of "a\r\nb" would arrive as "a\nb".
+    internal static string Serialize(XElement fetch)
+    {
+        var text = new System.Text.StringBuilder();
+        var settings = new System.Xml.XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            NewLineHandling = System.Xml.NewLineHandling.Entitize,
+        };
+        using (var writer = System.Xml.XmlWriter.Create(text, settings))
+        {
+            fetch.WriteTo(writer);
+        }
+
+        return text.ToString();
+    }
+
     private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, CancellationToken ct)
     {
-        var encodedFetchXml = Uri.EscapeDataString(fetch.ToString(SaveOptions.DisableFormatting));
+        var encodedFetchXml = Uri.EscapeDataString(Serialize(fetch));
         var url = $"{ODataPropertyNameCache.GetEntitySetName<T>()}?fetchXml={encodedFetchXml}";
 
         return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false)

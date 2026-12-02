@@ -175,6 +175,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#52](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/52)). `AddFilter(x => names.Contains(x.Name))` with
   a `null` in `names` sent `<value>null</value>`, which matches a record whose name is the text "null". It now throws
   `NotSupportedException`, as the same filter in `Where` already did; test the column for `null` separately.
+- Fixed: a line break or a tab in a FetchXML filter value was sent as a space
+  ([#54](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/54)). `AddFilter(x => x.Name == "line\nbreak")`
+  wrote the character as it is inside `value="..."`, and an XML parser, including the one the query passes through
+  before it is sent, turns that into a space, so the filter looked for "line break" and found nothing. A carriage
+  return inside a list (`names.Contains(x.Name)`) was lost the same way. Tabs, line feeds and carriage returns are now
+  written as character references, by the filter translator and when the query is serialized, which also covers a raw
+  FetchXML query that holds them as references. Checked 2026-12-01: `"line\nbreak"` and `"cr\r\nlf"` now match through
+  FetchXML as they do through OData.
 
 ### Dataverse.Fluent.Schema
 
