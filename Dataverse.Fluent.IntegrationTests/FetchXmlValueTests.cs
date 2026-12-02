@@ -201,6 +201,20 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     }
 
     [Fact]
+    public async Task ConstantConditions_AreFoldedAway()
+    {
+        // Dataverse ignores a constant in a filter. Until 2.0 it was sent ("true or ...", or the text 1 in FetchXML), so
+        // "on || X" returned only X's records instead of every record.
+        bool on = true, off = false;
+        string? none = null;
+
+        await AssertBothAsync([_a, _b], x => on || x.Employees == 42);
+        await AssertBothAsync([_a], x => off || x.Employees == 42);
+        await AssertBothAsync([_a], x => on && x.Employees == 42);
+        await AssertBothAsync([_a, _b], x => none == null || x.Name == none);
+    }
+
+    [Fact]
     public async Task Negation_OfAnAndOrOr()
     {
         await AssertBothAsync([_b], x => !(x.Employees == 42 && x.CreditOnHold == true));

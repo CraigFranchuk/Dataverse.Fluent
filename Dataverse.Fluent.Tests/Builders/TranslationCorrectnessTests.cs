@@ -318,6 +318,68 @@ public class TranslationCorrectnessTests
         Assert.Throws<NotSupportedException>(() => Fetch(x => x.Primary!.FullName == "a"));
     }
 
+    // ───────── Constant conditions ─────────
+
+    // Dataverse ignores a constant in a filter (checked 2026-12-01): "true or X" and "false and X" both filtered by X,
+    // and "false" alone returned every row. Constants are folded away before translation (#48).
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "statecode eq 1")]
+    public void Filter_CapturedFlagOrCondition_IsFolded(bool flag, string expected)
+    {
+        Assert.Equal(expected, Filter(x => flag || x.StateCode == 1));
+        Assert.Equal(expected, Filter(x => x.StateCode == 1 || flag));
+    }
+
+    [Fact]
+    public void Filter_TrueAndCondition_IsTheCondition()
+    {
+        var on = true;
+
+        Assert.Equal("statecode eq 1", Filter(x => on && x.StateCode == 1));
+        Assert.Equal("statecode eq 1", Filter(x => x.StateCode == 1 && on));
+        Assert.Equal("statecode eq 1 and revenue gt 5", Filter(x => x.StateCode == 1 && (!on || x.Revenue > 5)));
+    }
+
+    [Fact]
+    public void Filter_OptionalFilterIdiom_DropsTheFilterWhenTheValueIsNull()
+    {
+        string? name = null;
+        Assert.Equal(string.Empty, Filter(x => name == null || x.Name == name));
+
+        name = "a";
+        Assert.Equal("name eq 'a'", Filter(x => name == null || x.Name == name));
+    }
+
+    [Fact]
+    public void Filter_AlwaysTrue_IsNoFilter()
+    {
+        Assert.Equal(string.Empty, Filter(x => true));
+        Assert.Equal(string.Empty, Fetch(x => true));
+    }
+
+    [Fact]
+    public void Filter_AlwaysFalse_Throws()
+    {
+        var off = false;
+
+        Assert.Contains("always false", Assert.Throws<NotSupportedException>(() => Filter(x => off && x.StateCode == 1)).Message);
+        Assert.Throws<NotSupportedException>(() => Filter(x => false));
+        Assert.Throws<NotSupportedException>(() => Filter(x => !(!off || x.StateCode == 1)));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => off && x.StateCode == 1));
+    }
+
+    [Fact]
+    public void Fetch_CapturedFlags_AreFolded()
+    {
+        bool on = true, off = false;
+        const string condition = "<condition attribute=\"statecode\" operator=\"eq\" value=\"1\" />";
+
+        Assert.Equal(condition, Fetch(x => off || x.StateCode == 1));
+        Assert.Equal(condition, Fetch(x => on && x.StateCode == 1));
+        Assert.Equal(string.Empty, Fetch(x => on || x.StateCode == 1));
+    }
+
     // ───────── Telemetry ─────────
 
     [Theory]
