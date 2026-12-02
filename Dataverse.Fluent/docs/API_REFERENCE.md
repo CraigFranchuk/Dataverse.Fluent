@@ -170,7 +170,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 
 | Builder | Methods |
 |---------|---------|
-| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddOrder`, `Top`, `Page(page, pageSize)`, `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
+| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddOrder`, `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
 | `FetchQueryExecutor<T>` | `WithOptions(...)`, `ExecuteAsync()`, `StreamAsync()` |
 
 `FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top` or `page` are paged

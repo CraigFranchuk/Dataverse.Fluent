@@ -9,6 +9,8 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - QueryBuilder.CollectUpToTopAsync: a $top above 5,000 comes back as 5,000 rows and a next link.
 // - GetPagedAsync/GetNextPageAsync: the next link keeps $top (2026-12-02, #110).
 // - FetchXmlExecutor: a FetchXML top above 5,000 is refused, so it is one request (2026-12-02, #110).
+// - FetchBuilder: top with page is refused; an entity with no attribute returns every populated column (2026-12-02, #111).
+// - QueryBuilder.CountAsync: $top=0 is refused, so a filtered count reads one row (2026-12-02, #111).
 // Needs a table with more than 5,000 rows (Account in the reference environment).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
@@ -98,5 +100,46 @@ public class PagingContractTests : IClassFixture<DataverseTestFixture>
         var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync($"accounts?fetchXml={fetch}"));
 
         Assert.Contains("between 0 and 5000", ex.Message);
+    }
+
+    // Established 2026-12-02 (#111): FetchBuilder.Top and Page throw together, because Dataverse refuses the pair.
+    [Fact]
+    public async Task AFetchXmlTopWithAPage_IsRejected()
+    {
+        ContractTest.RequireOptIn();
+        var fetch = Uri.EscapeDataString("<fetch top='5' page='2' count='10'><entity name='account'><attribute name='name'/></entity></fetch>");
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync($"accounts?fetchXml={fetch}"));
+
+        Assert.Contains("top attribute can't be specified with paging attribute page", ex.Message);
+    }
+
+    // Established 2026-12-02 (#111): a FetchXML entity with no attribute returns every populated column, as
+    // <all-attributes/> does, so FetchBuilder sends it as it is.
+    [Fact]
+    public async Task AFetchXmlEntityWithNoAttribute_ReturnsEveryPopulatedColumn()
+    {
+        ContractTest.RequireOptIn();
+        var none = await GetAsync($"accounts?fetchXml={Uri.EscapeDataString("<fetch top='1'><entity name='account'/></fetch>")}");
+        var id = (string)none["value"]!.AsArray()[0]!["accountid"]!;
+
+        var all = await GetAsync($"accounts?fetchXml={Uri.EscapeDataString($"<fetch top='1'><entity name='account'><all-attributes/><filter><condition attribute='accountid' operator='eq' value='{id}'/></filter></entity></fetch>")}");
+
+        var noneRow = none["value"]!.AsArray()[0]!.AsObject();
+        var allRow = all["value"]!.AsArray()[0]!.AsObject();
+        Assert.True(noneRow.Count > 3, $"Expected every populated column, got {noneRow.Count} properties.");
+        Assert.Equal(allRow.Select(p => p.Key).Order(), noneRow.Select(p => p.Key).Order());
+    }
+
+    // Established 2026-12-02 (#111): $top=0 is refused, so QueryBuilder.CountAsync with a filter reads one row with the
+    // count, and reads only the count from it.
+    [Fact]
+    public async Task ATopOfZero_IsRefused()
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync("accounts?$select=accountid&$count=true&$top=0"));
+
+        Assert.Contains("Invalid value for $top", ex.Message);
     }
 }

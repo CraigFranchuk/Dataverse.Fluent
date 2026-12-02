@@ -261,8 +261,8 @@ public sealed class QueryBuilder<T>
     /// </remarks>
     public async Task<List<T>> GetListAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         ThrowIfTopAndPageSizeCombined();
+        _guard.Use();
         var url = BuildUrl(includeTop: true, includeCount: _includeCount);
         var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
 
@@ -313,8 +313,8 @@ public sealed class QueryBuilder<T>
     /// </example>
     public async Task<PagedResult<T>> GetPagedAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         ThrowIfTopAndPageSizeCombined();
+        _guard.Use();
         var url = BuildUrl(includeTop: true, includeCount: _includeCount);
         var page = await ExecuteWithPreferences(url, _pageSize, _includeFormattedValues, nextPage: false, ct).ConfigureAwait(false);
 
@@ -365,8 +365,8 @@ public sealed class QueryBuilder<T>
     /// <param name="ct">Cancellation token.</param>
     public async Task<List<T>> GetAllAsync(int pageSize = 5000, CancellationToken ct = default)
     {
-        _guard.Use();
         ThrowIfPageSizeOutOfRange(pageSize);
+        _guard.Use();
         var results = new List<T>();
 
         await foreach (var entity in StartStream(pageSize, ct).ConfigureAwait(false))
@@ -393,21 +393,22 @@ public sealed class QueryBuilder<T>
     /// <exception cref="InvalidOperationException">The builder has already been executed.</exception>
     public IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, CancellationToken ct = default)
     {
-        _guard.Use();
         ThrowIfPageSizeOutOfRange(pageSize);
+        _guard.Use();
 
         return StartStream(pageSize, ct);
     }
 
     /// <summary>
-    /// Returns the number of records that match the configured <c>$filter</c>, up to 5,000. Other options
-    /// ($select, $top, $orderby) are ignored.
+    /// Returns the number of records that match the configured <c>$filter</c>, up to 5,000. <c>$top</c> and
+    /// <c>$orderby</c> are ignored.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Without a filter this sends <c>GET {set}/$count</c>. With one it sends
-    /// <c>GET {set}?$filter=...&amp;$count=true</c> for a single row and reads <c>@odata.count</c>: Dataverse
-    /// applies a <c>$filter</c> on the <c>/$count</c> segment to the count itself, not to the records.
+    /// <c>GET {set}?$filter=...&amp;$count=true</c> for a single row and reads only <c>@odata.count</c>: Dataverse
+    /// applies a <c>$filter</c> on the <c>/$count</c> segment to the count itself, not to the records. The row is not
+    /// read into <typeparamref name="T"/>; a <c>Select</c> on the query limits its columns.
     /// </para>
     /// <para>
     /// Dataverse caps the count at 5,000: a result of 5,000 means "5,000 or more". To count a larger
@@ -420,9 +421,14 @@ public sealed class QueryBuilder<T>
 
         if (ODataQueryOptions.CombineFilters(_options.Filter) is { } filter)
         {
+            // Dataverse returns at least one row with the count ($top=0 is refused, checked 2026-12-02). Only the count is
+            // read, so a row that does not fit T cannot fail the count, and the columns already selected keep the row small.
             var url = $"{_entitySet}?$filter={Uri.EscapeDataString(filter)}&$count=true";
+            if (_options.Select.Count > 0)
+                url += "&$select=" + Uri.EscapeDataString(string.Join(",", _options.Select));
+
             var headers = new Dictionary<string, string> { ["Prefer"] = ODataPaging.MaxPageSizePreference(1) };
-            var page = await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false);
+            var page = await RequestSender.ExecuteAsync<CountOnly>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false);
             return page?.Count
                 ?? throw new InvalidOperationException("Dataverse did not return @odata.count for the count request.");
         }
@@ -433,6 +439,13 @@ public sealed class QueryBuilder<T>
         using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         var text = await response.ReadStringAsync(ct).ConfigureAwait(false);
         return long.Parse(text.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // The count of a collection response, without its rows.
+    private sealed class CountOnly
+    {
+        [JsonPropertyName("@odata.count")]
+        public long? Count { get; set; }
     }
 
     /// <summary>
@@ -449,8 +462,8 @@ public sealed class QueryBuilder<T>
     /// <exception cref="InvalidOperationException">Dataverse did not return <c>@odata.count</c>.</exception>
     public async Task<(List<T> Items, long TotalCount)> GetListWithCountAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         ThrowIfTopAndPageSizeCombined();
+        _guard.Use();
         var url = BuildUrl(includeTop: true, includeCount: true);
         var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
         var count = page.Count

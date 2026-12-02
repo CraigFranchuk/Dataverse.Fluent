@@ -186,10 +186,11 @@ public sealed class AggregateBuilder<T>
     /// type and, for a <c>null</c> read into a non-nullable property, says to make it nullable.</exception>
     public async Task<List<TResult>> GetListAsync<TResult>(CancellationToken ct = default)
     {
+        // Built first: an aggregation that is not valid throws without consuming the builder.
+        string? url = _entitySet + "?$apply=" + Uri.EscapeDataString(BuildApply());
         _guard.Use();
 
         var rows = new List<TResult>();
-        string? url = _entitySet + "?$apply=" + Uri.EscapeDataString(BuildApply());
         var followed = new HashSet<string>(StringComparer.Ordinal);
 
         while (url is not null)

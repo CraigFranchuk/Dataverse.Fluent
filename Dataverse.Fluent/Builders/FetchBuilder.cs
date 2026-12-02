@@ -39,7 +39,8 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds an attribute (column) to select using a property expression.
+    /// Adds an attribute (column) to select using a property expression. Without any attribute, Dataverse returns every
+    /// column that has a value, as <see cref="AddAllAttributes"/> does.
     /// </summary>
     /// <param name="selector">Expression selecting the property to include.</param>
     public FetchBuilder<T> AddAttribute<TProperty>(Expression<Func<T, TProperty>> selector)
@@ -76,7 +77,8 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds all attributes (*) to the select list.
+    /// Selects every column (<c>&lt;all-attributes/&gt;</c>). It includes any attribute added before or after, so the
+    /// order of the calls does not matter.
     /// </summary>
     public FetchBuilder<T> AddAllAttributes()
     {
@@ -133,11 +135,20 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Sets the maximum number of records to retrieve (top N).
+    /// Sets the maximum number of records to retrieve (top N), from 1 to 5,000.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is outside 1 to 5,000: Dataverse refuses a
+    /// larger <c>top</c>. To read more rows, leave out <c>Top</c>, and the query is paged.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="Page"/> was called: Dataverse refuses <c>top</c> together
+    /// with <c>page</c>.</exception>
     public FetchBuilder<T> Top(int count)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        if (count <= 0 || count > ODataPaging.MaxPageSize)
+            throw new ArgumentOutOfRangeException(nameof(count), count, $"Top must be between 1 and {ODataPaging.MaxPageSize}: Dataverse refuses a larger top. Leave it out to page through every row.");
+
+        if (_pageNumber.HasValue)
+            throw TopWithPage();
+
         _top = count;
         return this;
     }
@@ -147,15 +158,26 @@ public sealed class FetchBuilder<T>
     /// </summary>
     /// <param name="page">The page number (1-based).</param>
     /// <param name="pageSize">The number of records per page.</param>
+    /// <exception cref="InvalidOperationException"><see cref="Top"/> was called: Dataverse refuses <c>top</c> together
+    /// with <c>page</c>.</exception>
     public FetchBuilder<T> Page(int page, int pageSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(page);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
-        
+
+        if (_top.HasValue)
+            throw TopWithPage();
+
         _pageNumber = page;
         _pageSize = pageSize;
         return this;
     }
+
+    // Dataverse refuses the combination: "The top attribute can't be specified with paging attribute page" (0x80040203,
+    // checked 2026-12-02).
+    private static InvalidOperationException TopWithPage() => new(
+        "Top and Page cannot be combined: Dataverse refuses a top attribute with a page attribute. Use Top to limit the " +
+        "rows, or Page to read one page of them.");
 
     /// <summary>
     /// Sets whether to use no-lock hint for the query.
@@ -263,8 +285,8 @@ public sealed class FetchBuilder<T>
     /// </summary>
     public async Task<List<T>> ExecuteAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         var fetchXml = BuildFetchXml();
+        _guard.Use();
         var executor = new FetchXmlExecutor<T>(_client);
         return await executor.ExecuteAsync(fetchXml, _options, ct).ConfigureAwait(false);
     }
@@ -274,8 +296,8 @@ public sealed class FetchBuilder<T>
     /// </summary>
     public IAsyncEnumerable<T> StreamAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         var fetchXml = BuildFetchXml();
+        _guard.Use();
         var executor = new FetchXmlExecutor<T>(_client);
         return executor.StreamAsync(fetchXml, _options, ct);
     }

@@ -192,10 +192,10 @@ public sealed class DeltaBuilder<T>
     /// <exception cref="InvalidOperationException">The builder has already been executed.</exception>
     public IAsyncEnumerable<DeltaResults<T>> StreamAsync(int pageSize = 2000, CancellationToken ct = default)
     {
-        _guard.Use();
-
         if (pageSize <= 0 || pageSize > ODataPaging.MaxPageSize)
             throw new ArgumentOutOfRangeException(nameof(pageSize), pageSize, $"Page size must be between 1 and {ODataPaging.MaxPageSize}.");
+
+        _guard.Use();
 
         // Page size is requested with Prefer: odata.maxpagesize, sent on every page, as Dataverse requires.
         return PagesAsync(BuildUrl(), BuildHeaders(pageSize), ct);
