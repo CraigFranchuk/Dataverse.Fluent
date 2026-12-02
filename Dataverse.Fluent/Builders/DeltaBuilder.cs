@@ -165,7 +165,7 @@ public sealed class DeltaBuilder<T>
         _guard.Use();
 
         var results = new DeltaResults<T>();
-        await foreach (var page in PagesAsync(BuildHeaders(), ct).ConfigureAwait(false))
+        await foreach (var page in PagesAsync(BuildUrl(), BuildHeaders(), ct).ConfigureAwait(false))
         {
             results.Value.AddRange(page.Value);
             results.Deleted.AddRange(page.Deleted);
@@ -179,14 +179,18 @@ public sealed class DeltaBuilder<T>
     /// Streams the change set a page at a time, following <c>@odata.nextLink</c>.
     /// </summary>
     /// <param name="pageSize">Number of records per page (1 to 5,000), sent as <c>Prefer: odata.maxpagesize</c> on every page.</param>
-    /// <param name="ct">Optional cancellation token.</param>
+    /// <param name="ct">Optional cancellation token. A token passed with <c>WithCancellation</c> is honoured too.</param>
     /// <returns>
     /// The pages of the change set. Only the last page has a <see cref="DeltaResults{T}.DeltaLink"/>; keep that one for
     /// the next query.
     /// </returns>
-    public async IAsyncEnumerable<DeltaResults<T>> StreamAsync(
-        int pageSize = 2000,
-        [EnumeratorCancellation] CancellationToken ct = default)
+    /// <remarks>
+    /// The builder is consumed, the page size checked and the request built when this is called, not when the stream is
+    /// first read: a later change to the builder does not change what is sent, and a second terminal call throws at once.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageSize"/> is outside 1 to 5,000.</exception>
+    /// <exception cref="InvalidOperationException">The builder has already been executed.</exception>
+    public IAsyncEnumerable<DeltaResults<T>> StreamAsync(int pageSize = 2000, CancellationToken ct = default)
     {
         _guard.Use();
 
@@ -194,18 +198,17 @@ public sealed class DeltaBuilder<T>
             throw new ArgumentOutOfRangeException(nameof(pageSize), pageSize, $"Page size must be between 1 and {ODataPaging.MaxPageSize}.");
 
         // Page size is requested with Prefer: odata.maxpagesize, sent on every page, as Dataverse requires.
-        await foreach (var page in PagesAsync(BuildHeaders(pageSize), ct).ConfigureAwait(false))
-        {
-            yield return page;
-        }
+        return PagesAsync(BuildUrl(), BuildHeaders(pageSize), ct);
     }
 
-    // Reads the pages of the change set, following @odata.nextLink until the page that carries the delta link.
+    // Reads the pages of the change set, following @odata.nextLink until the page that carries the delta link. The URL and
+    // headers are built by the caller, before the first page is read.
     private async IAsyncEnumerable<DeltaResults<T>> PagesAsync(
+        string url,
         Dictionary<string, string>? headers,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        string? nextLink = BuildUrl();
+        string? nextLink = url;
         var followed = new HashSet<string>(StringComparer.Ordinal);
 
         while (!string.IsNullOrEmpty(nextLink))

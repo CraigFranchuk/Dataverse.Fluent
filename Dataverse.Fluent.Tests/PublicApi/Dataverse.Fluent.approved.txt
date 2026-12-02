@@ -477,7 +477,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Select(params string[] properties) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaLink) { }
-        public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> WithHeaders(System.Collections.Generic.IDictionary<string, string> headers) { }
     }
     public sealed class EntityBuilder<T>
@@ -629,7 +629,7 @@ namespace Dataverse.Fluent.Builders
         [System.Obsolete("Dataverse does not support $skip. Page with PageSize() and GetPagedAsync()/GetNex" +
             "tPageAsync(), or use StreamAsync().", true)]
         public Dataverse.Fluent.Builders.QueryBuilder<T> Skip(int skip) { }
-        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Top(int top) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(string filter) { }
