@@ -51,9 +51,10 @@ internal static class AlternateKeyFormatter
     /// <exception cref="ArgumentException">A string value contains a character Dataverse cannot accept in a key there.</exception>
     public static string FormatValue(object? value, KeyPlacement placement = KeyPlacement.UrlPath)
     {
+        ThrowIfUnusable(value, placement);
+
         if (value is string s)
         {
-            ThrowIfUnusable(s, placement);
             var literal = s.Replace("'", "''");
             return placement == KeyPlacement.UrlPath ? $"'{PercentEncodeReserved(literal)}'" : $"'{literal}'";
         }
@@ -71,7 +72,20 @@ internal static class AlternateKeyFormatter
     public static void ThrowIfUnusable(object? value, KeyPlacement placement = KeyPlacement.UrlPath)
     {
         if (value is not string s)
-            return;
+        {
+            // The types a key column can hold: text, numbers, dates, choices and lookups. Anything else was written with
+            // ToString(), such as 'System.Byte[]', and addressed no record.
+            if (value is null or char or bool or Guid or Enum or DateTime or DateTimeOffset or DateOnly
+                or sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float)
+            {
+                ODataLiteral.ThrowIfNotFinite(value);
+                return;
+            }
+
+            throw new ArgumentException(
+                $"A value of type {CSharpTypeName.Of(value.GetType())} cannot be an alternate key value. A key holds text, a " +
+                "number, a date, a choice (an enum or its number) or a lookup's ID.", nameof(value));
+        }
 
         if (placement == KeyPlacement.UrlPath && s.IndexOfAny(UnaddressableInPath) >= 0)
         {

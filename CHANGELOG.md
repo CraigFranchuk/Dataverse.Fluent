@@ -190,6 +190,63 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   UTC. Dates in a list are now written as in a comparison (`"2026-11-18T20:00:00Z"`, and `"2026-11-18"` for a
   `DateOnly`), and booleans as `"true"` and `"false"`. Checked 2026-12-01: Dataverse accepted the old text for a UTC
   date, a `DateOnly` and a boolean, so only local dates returned the wrong records.
+- Fixed: a filter evaluated the guarded side of `&&` and `||`
+  ([#57](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/57)). The parts of a filter that do not depend on the
+  record are computed before it is translated, and the right side was computed even when the left side had decided the
+  result, so `Where(x => criteria == null || x.Name == criteria.Name)` threw when `criteria` was null. The right side
+  is now computed only when it is needed, as in C#, and `condition ? a : b` with a condition that does not depend on
+  the record is translated as the branch it selects. **Changed:** when a value cannot be computed, the filter throws
+  `InvalidOperationException` naming the expression, with the cause as its inner exception. Before, a null reference
+  surfaced as `TargetException` ("Non-static method requires a target"), an exception in a property getter as
+  `TargetInvocationException`, and a cast of an empty nullable as `ArgumentException`, while a method's own exception
+  was thrown as it was. `nullable.HasValue` on an empty captured nullable is now `false` instead of an error.
+- Fixed: `Where(x => !list.Contains(x.Column))` always failed
+  ([#59](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/59)). It was sent as `not (Microsoft.Dynamics.CRM.In(...))`,
+  and Dataverse rejects `not` around a query function ("Not operator along with the Custom Named Condition operators
+  is not allowed", checked 2026-12-01). A negated query function is now sent as its opposite: `!list.Contains(x.Column)`
+  and `!DataverseFunctions.In(...)` as `NotIn`, and likewise `EqualUserId`/`NotEqualUserId`,
+  `EqualBusinessId`/`NotEqualBusinessId`, `Under`/`NotUnder` and `ContainValues`/`DoesNotContainValues`. A negation
+  that covers more than the function is moved in to it (`!(a && list.Contains(x.Column))` is sent as
+  `not (a) or NotIn(...)`), and a negated function with no opposite, such as `!DataverseFunctions.LastXDays(...)`,
+  throws `NotSupportedException`. The same check recorded how an empty column behaves under negation, which OData and
+  FetchXML filters agree on: `!=`, `!(x == value)`, `!x.Name.Contains(...)` and `!list.Contains(...)` match a record
+  whose column is empty, as in C#; `!(x.Column > value)` and the other negated ordering comparisons do not, where C#
+  would.
+- Fixed: a filter on a `char` property compared the column with a number
+  ([#55](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/55)). C# compares characters as numbers, so
+  `Where(x => x.Grade == 'A')` was sent as `grade eq 65` (FetchXML `value="65"`). It is now sent as `grade eq 'A'`,
+  in OData and FetchXML filters, for `char` and `char?` properties.
+- Changed: a filter that casts a column to a narrower numeric type now throws `NotSupportedException`
+  ([#56](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/56)). The cast was dropped, so
+  `Where(x => (int)x.Revenue == 5)` was sent as `revenue eq 5`, which does not match 5.7 as the C# does. A conversion
+  that keeps the value (`int` to `long` or `decimal`, to a nullable, between an enum and its number) is still looked
+  through, and a cast of a value rather than a column is still computed before the filter is sent.
+- Fixed: `>=` and `<` against a date and time with a fraction of a second were off by up to a second
+  ([#60](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/60)). Dataverse keeps these columns to the second
+  and drops the fraction of a value it is given (checked 2026-12-01), so for a record created at 12:00:01,
+  `Where(x => x.CreatedOn >= t)` with `t` at 12:00:01.5 returned it and `x.CreatedOn < t` did not, the reverse of the
+  C#. For those two operators the value is now rounded up to the next second, in OData and FetchXML filters. `==`,
+  `>` and `<=` already agreed with C# and still drop the fraction; a value with no fraction is unchanged.
+- Changed: filter and key inputs that were sent on unchecked now fail before the request, with an error that says why
+  ([#58](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/58)):
+  - `x.Tags.Contains(value)` on a list property that is not a multi-select column, or any `Contains` whose list is
+    read from the record, throws `NotSupportedException` instead of `InvalidOperationException: unbound variable: x`.
+  - A `DataverseFunctions` call can name its column by logical name, for a column that is not on the model:
+    `DataverseFunctions.EqualUserId("ownerid")`. It was sent as `PropertyName=''ownerid''`. Any other value in place
+    of the column throws `NotSupportedException`.
+  - `DataverseFunctions.In`, `NotIn`, `ContainValues` and `DoesNotContainValues` throw `ArgumentException` when given
+    no values, and `NotSupportedException` for a `null` value, as `list.Contains` does. They sent `PropertyValues=[]`
+    and `""`.
+  - `Contains`, `StartsWith` and `EndsWith` with a comparison accept only the ones that ignore case
+    (`StringComparison.OrdinalIgnoreCase`, ...), because Dataverse matches text without regard to case. A
+    case-sensitive comparison, which was dropped, throws `NotSupportedException`.
+  - `x.Column > value`, `>=`, `<` or `<=` with a `null` value throws `NotSupportedException` in an OData filter, as
+    it already did in FetchXML. It was sent as `column gt null`.
+  - The error for an empty list in `list.Contains(x.Column)` says what to do: skip the query.
+  - `double.NaN` and the infinities throw `NotSupportedException` in filters and alternate keys. They were written as
+    `NaN` and `Infinity`.
+  - An alternate key value of a type a key cannot hold (`byte[]`, `TimeSpan`, `TimeOnly`, an arbitrary object) throws
+    `ArgumentException` when the key is set. It was written with `ToString()`, such as `'System.Byte[]'`.
 
 ### Dataverse.Fluent.Schema
 

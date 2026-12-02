@@ -105,6 +105,75 @@ public class TranslationCorrectnessTests
             Filter(x => DataverseFunctions.Under(x.ProbeId, parent)));
     }
 
+    // ───────── Short-circuits and failures while evaluating (#57) ─────────
+
+    private sealed class Criteria
+    {
+        public string? Name { get; set; }
+        public int? Minimum { get; set; }
+        public string Broken => throw new FormatException("boom");
+    }
+
+    // The right side of && and || was evaluated even when the left side had decided the result, so a null guard threw.
+    [Fact]
+    public void Filter_GuardedValue_IsNotEvaluatedWhenTheGuardFails()
+    {
+        Criteria? criteria = null;
+
+        Assert.Equal("statecode eq 1", Filter(x => x.StateCode == 1 && (criteria == null || x.Name == criteria.Name)));
+        Assert.Equal(string.Empty, Filter(x => criteria == null || x.Name == criteria.Name));
+        Assert.Throws<NotSupportedException>(() => Filter(x => criteria != null && x.Name == criteria.Name)); // always false
+    }
+
+    [Fact]
+    public void Filter_GuardedValue_IsUsedWhenTheGuardHolds()
+    {
+        var criteria = new Criteria { Name = "a" };
+
+        Assert.Equal("name eq 'a'", Filter(x => criteria == null || x.Name == criteria.Name));
+        Assert.Equal("name eq 'a'", Filter(x => criteria != null && x.Name == criteria.Name));
+    }
+
+    [Theory]
+    [InlineData(true, "statecode eq 1")]
+    [InlineData(false, "revenue gt 5")]
+    public void Filter_ConditionalOnCapturedValue_SelectsOneCondition(bool flag, string expected)
+    {
+        Criteria? criteria = flag ? null : new Criteria { Minimum = 5 };
+
+        Assert.Equal(expected, Filter(x => criteria == null ? x.StateCode == 1 : x.Revenue > criteria.Minimum!.Value));
+    }
+
+    [Fact]
+    public void Filter_NullableWithoutAValue_BehavesAsInCSharp()
+    {
+        int? none = null;
+
+        Assert.Equal("statecode eq 1", Filter(x => none.HasValue || x.StateCode == 1));
+        var value = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == none!.Value));
+        var cast = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == (int)none!));
+        Assert.Contains("Nullable object must have a value", value.Message);
+        Assert.Contains("Nullable object must have a value", cast.Message);
+    }
+
+    [Fact]
+    public void Filter_ValueThatCannotBeComputed_NamesTheExpressionAndKeepsTheCause()
+    {
+        Criteria? missing = null;
+        var criteria = new Criteria();
+
+        var nullReference = Assert.Throws<InvalidOperationException>(() => Filter(x => x.Name == missing!.Name));
+        Assert.Contains("missing.Name", nullReference.Message);
+        Assert.Contains("Criteria.Name was read from a null reference", nullReference.Message);
+
+        var getter = Assert.Throws<InvalidOperationException>(() => Filter(x => x.Name == criteria.Broken));
+        Assert.Contains("criteria.Broken", getter.Message);
+        Assert.IsType<FormatException>(getter.InnerException);
+
+        var method = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == int.Parse(criteria.Name!)));
+        Assert.IsType<ArgumentNullException>(method.InnerException);
+    }
+
     // ───────── Unsupported expressions fail instead of producing a wrong filter ─────────
 
     [Fact]
@@ -446,6 +515,251 @@ public class TranslationCorrectnessTests
         var sent = System.Xml.Linq.XElement.Parse(handler.Requests[0].QueryOption("fetchXml")!);
         Assert.Equal("a\tb\nc\rd", (string?)sent.Descendants("condition").First().Attribute("value"));
         Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
+    }
+
+    // ───────── Inputs that were sent on unchecked (#58) ─────────
+
+    private class Tagged
+    {
+        public string Name { get; set; } = string.Empty;
+        public List<string> Tags { get; set; } = [];
+        public double Score { get; set; }
+    }
+
+    private static bool Contains(string text, string part) => text.Contains(part, StringComparison.Ordinal);
+
+    // The list was evaluated, which failed with "unbound variable: x".
+    [Fact]
+    public void Filter_ContainsOnAListReadFromTheRecord_ThrowsNotSupported()
+    {
+        var odata = Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => x.Tags.Contains("a")));
+        Assert.Contains("it is read from the record", odata.Message);
+
+        Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((Tagged x) => x.Tags.Contains("a")));
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => Contains(x.Name, "a")));
+    }
+
+    // EqualUserId("ownerid") was sent as PropertyName=''ownerid''.
+    [Fact]
+    public void Filter_QueryFunctionOnAColumnNamedByText_UsesTheName()
+    {
+        var column = "new_approverid";
+
+        Assert.Equal("Microsoft.Dynamics.CRM.EqualUserId(PropertyName='ownerid')", Filter(x => DataverseFunctions.EqualUserId("ownerid")));
+        Assert.Equal("Microsoft.Dynamics.CRM.EqualUserId(PropertyName='new_approverid') and statecode eq 0",
+            Filter(x => DataverseFunctions.EqualUserId(column) && x.StateCode == 0));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='new_code',PropertyValues=[\"a\"])", Filter(x => DataverseFunctions.In("new_code", "a")));
+    }
+
+    [Fact]
+    public void Filter_QueryFunctionOnSomethingThatIsNotAColumn_Throws()
+    {
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId(42)));
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId("owner'id")));
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId(null)));
+    }
+
+    // In(x.Name) was sent as PropertyValues=[], and a null value as "".
+    [Fact]
+    public void Filter_QueryFunctionWithNoValuesOrANullValue_Throws()
+    {
+        var none = Array.Empty<string>();
+
+        Assert.Contains("was given no values", Assert.Throws<ArgumentException>(() => Filter(x => DataverseFunctions.In(x.Name))).Message);
+        Assert.Throws<ArgumentException>(() => Filter(x => DataverseFunctions.NotIn(x.Name, none)));
+        Assert.Contains("cannot contain null", Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.In(x.Name, "a", null!))).Message);
+    }
+
+    // The comparison argument was dropped, and Dataverse does not match case.
+    [Fact]
+    public void Filter_StringFunctionWithAComparison_AcceptsOnlyOnesThatIgnoreCase()
+    {
+        Assert.Equal("contains(name, 'a')", Filter(x => x.Name.Contains("a", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal("startswith(name, 'a')", Filter(x => x.Name.StartsWith("a", StringComparison.InvariantCultureIgnoreCase)));
+        Assert.Equal("<condition attribute=\"name\" operator=\"like\" value=\"%a\" />", Fetch(x => x.Name.EndsWith("a", StringComparison.CurrentCultureIgnoreCase)));
+
+        var ex = Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.Contains("a", StringComparison.Ordinal)));
+        Assert.Contains("without regard to case", ex.Message);
+        Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.StartsWith("a", StringComparison.CurrentCulture)));
+        Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.StartsWith("a", false, null)));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => x.Name.EndsWith("a", StringComparison.Ordinal)));
+    }
+
+    // OData sent "employees gt null"; FetchXML already threw.
+    [Fact]
+    public void Filter_OrderingComparisonWithANullValue_Throws()
+    {
+        int? none = null;
+
+        Assert.Contains("null has no order", Assert.Throws<NotSupportedException>(() => Filter(x => x.Employees > none)).Message);
+        Assert.Throws<NotSupportedException>(() => Filter(x => none <= x.Employees));
+        Assert.Contains("null has no order", Assert.Throws<NotSupportedException>(() => Fetch(x => x.Employees > none)).Message);
+        Assert.Equal("employees eq null", Filter(x => x.Employees == none));
+    }
+
+    [Fact]
+    public void Filter_EmptyList_SaysWhatToDo()
+    {
+        var empty = new List<int>();
+
+        Assert.Contains("skip the query when the list is empty", Assert.Throws<ArgumentException>(() => Filter(x => empty.Contains(x.StateCode))).Message);
+        Assert.Contains("skip the query when the list is empty", Assert.Throws<ArgumentException>(() => Fetch(x => empty.Contains(x.StateCode))).Message);
+    }
+
+    // NaN and the infinities were written as "NaN" and "Infinity".
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Filter_NumberThatIsNotFinite_Throws(double value)
+    {
+        var values = new[] { value };
+
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => x.Score < value));
+        Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((Tagged x) => x.Score < value));
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => values.Contains(x.Score)));
+        Assert.Throws<NotSupportedException>(() => AlternateKeyFormatter.FormatValue(value));
+        Assert.Throws<NotSupportedException>(() => AlternateKeyFormatter.FormatValue((float)value));
+    }
+
+    // A byte[] was written as 'System.Byte[]' and a TimeSpan as quoted text.
+    [Fact]
+    public void AlternateKey_ValueOfATypeAKeyCannotHold_Throws()
+    {
+        var (client, _) = CreateClient();
+
+        var ex = Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(new byte[] { 1 }));
+        Assert.Contains("byte[] cannot be an alternate key value", ex.Message);
+        Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(TimeSpan.FromHours(1)));
+        Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(new TimeOnly(1, 2), KeyPlacement.JsonBody));
+        Assert.Throws<ArgumentException>(() => client.Entity<Probe>().UsingAlternateKey("new_code", new object()));
+    }
+
+    // ───────── Fractions of a second ─────────
+
+    // Dataverse keeps whole seconds and drops a value's fraction (checked 2026-12-01). For >= and < that differs from
+    // C#: a record at 12:00:01 is before 12:00:01.5, but "ge 12:00:01" matched it and "lt 12:00:01" did not (#60).
+    [Fact]
+    public void Filter_DateWithAFraction_IsRoundedUpForGreaterOrEqualAndLessThan()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, 500, DateTimeKind.Utc);
+
+        Assert.Equal("createdon ge 2026-11-18T12:00:02Z", Filter(x => x.CreatedOn >= value));
+        Assert.Equal("createdon lt 2026-11-18T12:00:02Z", Filter(x => x.CreatedOn < value));
+        Assert.Equal("createdon ge 2026-11-18T12:00:02Z", Filter(x => value <= x.CreatedOn));
+        Assert.Equal("createdon lt 2026-11-18T12:00:02Z", Filter(x => value > x.CreatedOn));
+        Assert.Equal("<condition attribute=\"createdon\" operator=\"ge\" value=\"2026-11-18T12:00:02Z\" />", Fetch(x => x.CreatedOn >= value));
+        Assert.Equal("<condition attribute=\"createdon\" operator=\"lt\" value=\"2026-11-18T12:00:02Z\" />", Fetch(x => value > x.CreatedOn));
+    }
+
+    [Fact]
+    public void Filter_DateWithAFraction_IsTruncatedForTheOtherOperators()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, 500, DateTimeKind.Utc);
+
+        Assert.Equal("createdon gt 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn > value));
+        Assert.Equal("createdon le 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn <= value));
+        Assert.Equal("createdon gt 2026-11-18T12:00:01Z", Filter(x => value < x.CreatedOn));
+        Assert.Equal("createdon le 2026-11-18T12:00:01Z", Filter(x => value >= x.CreatedOn));
+        Assert.Equal("createdon eq 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn == value));
+    }
+
+    [Fact]
+    public void Filter_DateWithoutAFraction_IsUnchanged()
+    {
+        var value = new DateTime(2026, 11, 18, 12, 0, 1, DateTimeKind.Utc);
+
+        Assert.Equal("createdon ge 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn >= value));
+        Assert.Equal("createdon lt 2026-11-18T12:00:01Z", Filter(x => x.CreatedOn < value));
+    }
+
+    // ───────── Conversions around a column ─────────
+
+    private enum ProbeState : long { Active = 0, Closed = 1 }
+
+    // (int)x.Revenue == 5 is true for 5.7 in C#; it was sent as revenue eq 5, which is not (#56).
+    [Fact]
+    public void Filter_ConversionThatCanChangeTheColumnsValue_Throws()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() => Filter(x => (int)x.Revenue == 5));
+        Assert.Contains("converting decimal to int can change the value", ex.Message);
+
+        Assert.Throws<NotSupportedException>(() => Filter(x => (double)x.Revenue > 5.5));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (short)x.StateCode == 1));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (int)x.Rank == 1));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (short)x.Employees!.Value == 1 || x.StateCode == 2));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => (int)x.Revenue == 5));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => new[] { 1, 2 }.Contains((int)x.Revenue)));
+    }
+
+    [Fact]
+    public void Filter_ConversionThatKeepsTheColumnsValue_IsLookedThrough()
+    {
+        long big = 5;
+        var limit = 2.5m;
+
+        Assert.Equal("statecode eq 5", Filter(x => x.StateCode == big));           // int to long
+        Assert.Equal("statecode gt 2.5", Filter(x => x.StateCode > limit));         // int to decimal
+        Assert.Equal("employees eq 5", Filter(x => (long?)x.Employees == big));     // int? to long?
+        Assert.Equal("statecode eq 1", Filter(x => (ProbeState)x.StateCode == ProbeState.Closed)); // a number to an enum
+        Assert.Equal("rank eq 7", Filter(x => (long)x.Rank == 7));                  // uint to long
+        Assert.Equal("<condition attribute=\"statecode\" operator=\"eq\" value=\"5\" />", Fetch(x => x.StateCode == big));
+    }
+
+    [Fact]
+    public void Filter_ConversionOfAValue_IsComputedOnTheClient()
+    {
+        var precise = 5.7m;
+
+        Assert.Equal("statecode eq 5", Filter(x => x.StateCode == (int)precise));
+    }
+
+    // ───────── char columns ─────────
+
+    private class Coded
+    {
+        public char Grade { get; set; }
+        public char? Initial { get; set; }
+        public int Level { get; set; }
+    }
+
+    private static string CodedFilter(System.Linq.Expressions.Expression<Func<Coded, bool>> predicate)
+        => new ODataExpressionVisitor().ToODataFilter(predicate);
+
+    private static string CodedFetch(System.Linq.Expressions.Expression<Func<Coded, bool>> predicate)
+        => new FetchXmlFilterVisitor().ToFetchXmlFilter(predicate);
+
+    // C# compares characters as numbers, so x.Grade == 'A' was sent as grade eq 65 (#55).
+    [Fact]
+    public void Filter_CharColumn_IsComparedWithTheCharacter()
+    {
+        var grade = 'B';
+
+        Assert.Equal("grade eq 'A'", CodedFilter(x => x.Grade == 'A'));
+        Assert.Equal("grade ne 'A'", CodedFilter(x => x.Grade != 'A'));
+        Assert.Equal("grade eq 'B'", CodedFilter(x => x.Grade == grade));
+        Assert.Equal("grade eq 'A'", CodedFilter(x => 'A' == x.Grade));
+        Assert.Equal("initial eq 'A'", CodedFilter(x => x.Initial == 'A'));
+        Assert.Equal("initial eq null", CodedFilter(x => x.Initial == null));
+        Assert.Equal("grade eq ''''", CodedFilter(x => x.Grade == '\''));
+        Assert.Equal("level eq 65", CodedFilter(x => x.Level == 'A')); // an int column is still compared with the number
+    }
+
+    [Fact]
+    public void Fetch_CharColumn_IsComparedWithTheCharacter()
+    {
+        Assert.Equal("<condition attribute=\"grade\" operator=\"eq\" value=\"A\" />", CodedFetch(x => x.Grade == 'A'));
+        Assert.Equal("<condition attribute=\"initial\" operator=\"ne\" value=\"&amp;\" />", CodedFetch(x => x.Initial != '&'));
+        Assert.Equal("<condition attribute=\"initial\" operator=\"null\" />", CodedFetch(x => x.Initial == null));
+    }
+
+    [Fact]
+    public void Filter_CharColumnInAList_UsesTheCharacters()
+    {
+        var grades = new[] { 'A', 'B' };
+
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='grade',PropertyValues=[\"A\",\"B\"])", CodedFilter(x => grades.Contains(x.Grade)));
+        Assert.Equal("<condition attribute=\"grade\" operator=\"in\"><value>A</value><value>B</value></condition>", CodedFetch(x => grades.Contains(x.Grade)));
     }
 
     // ───────── Telemetry ─────────

@@ -28,7 +28,7 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         if (ConstantConditionFolder.IsAlwaysTrue(folded))
             return string.Empty;
 
-        Visit(BooleanPredicateNormalizer.Normalize(folded));
+        Visit(BooleanPredicateNormalizer.Normalize(ColumnComparisons.Rewrite(folded)));
 
         return _operandStack.Count > 0 ? _operandStack.Pop().Text : string.Empty;
     }
@@ -99,7 +99,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
                 ExpressionType.Equal => "null",
                 ExpressionType.NotEqual => "not-null",
                 _ => throw new NotSupportedException(
-                    $"Binary operator '{nodeType}' cannot compare with null in FetchXML filters.")
+                    $"'{node}' cannot be filtered: the value compared with the column is null, and null has no order. " +
+                    "Compare with == or != to test for an empty column.")
             };
 
             _operandStack.Push(new Operand($"<condition attribute=\"{left.Text}\" operator=\"{nullOperator}\" />"));
@@ -227,6 +228,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             return source;
         }
 
+        ODataExpressionVisitor.ThrowIfListIsReadFromTheRecord(source, item);
+
         // On .NET 10+ the source may be wrapped in ReadOnlySpan<T>.op_Implicit, which EvaluateValue unwraps.
         var collection = PartialEvaluator.EvaluateValue(source);
         if (collection is not IEnumerable enumerable)
@@ -246,7 +249,9 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
         if (values.Count == 0)
         {
-            throw new ArgumentException("The collection used in Contains() must have at least one element.");
+            throw new ArgumentException(
+                "The collection used in Contains() is empty. An empty list matches no record, which Dataverse cannot express: " +
+                "skip the query when the list is empty (or, for !list.Contains(...), leave the filter out).");
         }
 
         Visit(item);
@@ -357,6 +362,7 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         if (value is null)
             return new Operand("null", IsNull: true);
 
+        ODataLiteral.ThrowIfNotFinite(value);
         var text = value switch
         {
             // Choice (option set) values are matched by their integer value.
