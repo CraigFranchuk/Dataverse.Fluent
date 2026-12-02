@@ -82,7 +82,10 @@ public sealed class DataverseRequestOptions
 
     /// <summary>
     /// Other headers to send with every request, such as one Dataverse adds after this release. Names are
-    /// case-insensitive. A header that a property of these options also sets is rejected.
+    /// case-insensitive, and values must be printable ASCII. Rejected when <c>WithOptions</c> is called: a header that
+    /// a property of these options also sets, and one the client sets for each request itself (<c>Authorization</c>,
+    /// <c>Accept</c>, <c>If-Match</c>, <c>If-None-Match</c>, <c>Content-ID</c>, a content header such as
+    /// <c>Content-Type</c>, or a connection header such as <c>Host</c>).
     /// </summary>
     public IDictionary<string, string> Headers { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -128,6 +131,7 @@ public sealed class DataverseRequestOptions
         foreach (var (name, value) in Headers)
         {
             ValidateName(name);
+            ThrowIfSetPerRequest(name);
             if (headers.ContainsKey(name))
                 throw new ArgumentException($"The '{name}' header is set by a property of {nameof(DataverseRequestOptions)}; set it there, not in {nameof(Headers)}.");
             headers[name] = ValidateValue(name, value);
@@ -167,10 +171,63 @@ public sealed class DataverseRequestOptions
 
     private static bool IsTokenChar(char c) => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c, StringComparison.Ordinal);
 
+    // Headers the client sets for each request, or that describe the HTTP message rather than the operation. Sent with
+    // every request they would fail at send time, corrupt a batch part, or change what every request does.
+    private static readonly Dictionary<string, string> SetPerRequest = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Authorization"] = "the client sets it from its credential or token provider, and refreshes the token when it " +
+                            "expires. To act as another user, set CallerObjectId",
+        ["Accept"] = "each request sets it to the format its builder reads, and the client reads every response as JSON",
+        ["If-Match"] = "it makes a write depend on the version of one record. Set it on that request, with WithETag or " +
+                       "an UpsertConflictResolution",
+        ["If-None-Match"] = "it makes a write depend on whether one record exists. Set it on that request, with an " +
+                            "UpsertConflictResolution",
+        ["Content-ID"] = "it numbers the operations of a batch, and the batch builder sets it",
+        ["Host"] = ConnectionHeader,
+        ["Connection"] = ConnectionHeader,
+        ["Keep-Alive"] = ConnectionHeader,
+        ["Proxy-Connection"] = ConnectionHeader,
+        ["Transfer-Encoding"] = ConnectionHeader,
+        ["TE"] = ConnectionHeader,
+        ["Trailer"] = ConnectionHeader,
+        ["Upgrade"] = ConnectionHeader
+    };
+
+    private const string ConnectionHeader = "it controls the HTTP connection, which the HTTP stack manages";
+
+    private static void ThrowIfSetPerRequest(string name)
+    {
+        if (SetPerRequest.TryGetValue(name, out var reason))
+            throw new ArgumentException($"The '{name}' header cannot be set in {nameof(Headers)}: {reason}.");
+
+        // .NET keeps content headers (Content-Type, Content-Length, ...) apart from request headers and refuses them on a
+        // request, which is what the HTTP transport would do on every send. Asking it here keeps the two in agreement.
+        using var probe = new HttpRequestMessage();
+        if (!probe.Headers.TryAddWithoutValidation(name, "x"))
+        {
+            throw new ArgumentException(
+                $"The '{name}' header cannot be set in {nameof(Headers)}: it is a content header, which describes a " +
+                "request body, and the client sets it for each request that has one.");
+        }
+    }
+
+    // Values must be printable ASCII (a tab is allowed). A line break or other control character would inject headers
+    // into the raw text of a batch part, and the HTTP stack refuses a request header that is not ASCII when it sends it.
     private static string ValidateValue(string name, string? value)
     {
-        if (value == null || value.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0)
-            throw new ArgumentException($"The value of the '{name}' header must not be null or contain line breaks.");
+        if (value == null)
+            throw new ArgumentException($"The value of the '{name}' header must not be null.");
+
+        foreach (var c in value)
+        {
+            if (c is not ('\t' or >= ' ' and <= '~'))
+            {
+                throw new ArgumentException(c is '\r' or '\n'
+                    ? $"The value of the '{name}' header must not contain line breaks."
+                    : $"The value of the '{name}' header must be printable ASCII; it contains U+{(int)c:X4}.");
+            }
+        }
+
         return value;
     }
 }
