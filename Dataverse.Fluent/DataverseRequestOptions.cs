@@ -5,7 +5,7 @@ namespace Dataverse.Fluent;
 /// <summary>
 /// Optional Dataverse behaviours sent as request headers: bypassing custom business logic and Power Automate flows,
 /// impersonating another user, duplicate detection and solution association. Apply them to every request a client
-/// sends with <see cref="DataverseClientExtensions.WithOptions(IDataverseClient, Action{DataverseRequestOptions})"/>.
+/// sends with <see cref="IDataverseClient.WithOptions(Action{DataverseRequestOptions})"/>.
 /// </summary>
 /// <remarks>
 /// The <c>tag</c> and <c>partitionid</c> optional parameters are query string options, not headers, so they are not

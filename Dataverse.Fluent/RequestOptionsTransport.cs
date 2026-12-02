@@ -4,7 +4,7 @@ namespace Dataverse.Fluent;
 
 /// <summary>
 /// A transport decorator that adds the headers of a <see cref="DataverseRequestOptions"/> to every request. Created by
-/// <see cref="DataverseClientExtensions.WithOptions(IDataverseClient, DataverseRequestOptions)"/>.
+/// <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/>.
 /// </summary>
 /// <remarks>
 /// Headers on a <c>$batch</c> request do not apply to the operations inside it, so <see cref="SendAsync"/> also writes

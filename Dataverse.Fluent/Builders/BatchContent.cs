@@ -9,7 +9,7 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <remarks>
 /// Dataverse does not apply the headers of a <c>$batch</c> request to the operations inside it, so the headers of
-/// <see cref="DataverseClientExtensions.WithOptions(IDataverseClient, DataverseRequestOptions)"/> have to be written
+/// <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/> have to be written
 /// into every part. <see cref="RequestOptionsTransport"/> does that when the request reaches it, with
 /// <see cref="WithScopedHeaders"/>, wherever it sits among the transports the request passes through. A transport that
 /// wraps another therefore only has to pass a request's <see cref="DataverseRequest.Content"/> on unchanged.
