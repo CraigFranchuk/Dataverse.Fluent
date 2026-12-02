@@ -280,7 +280,7 @@ public sealed class EntityReadBuilder<T>
     ///     .WithId(accountId)
     ///     .WithETag(result.ETag!)
     ///     .Set(x => x.Revenue, 5000000)
-    ///     .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+    ///     .UpdateAsync();
     /// </code>
     /// </example>
     public async Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)

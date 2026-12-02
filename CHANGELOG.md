@@ -498,6 +498,20 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   selected twice was sent twice, so `.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => a.Revenue)` returned
   only the revenue. `ReturnRepresentation()`, `ReturnRepresentation(false)` and `ReturnMinimal()` still clear the
   selection: between them and a selector call, the last call wins.
+- Fixed (**breaking**): an ETag given to `WithETag` could be silently left out, so a write meant to be conditional
+  overwrote a concurrent change ([#135](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/135)).
+  - `WithETag` throws `ArgumentException` for a null, empty or whitespace ETag. `UpdateAsync` sent `If-Match: *` for
+    one, so `WithETag(read.ETag!)` with an ETag that was never read made the update unconditional.
+  - `UpsertAsync` and `ToUpsertRequest` throw `InvalidOperationException` when `WithETag` was called. `Upsert` and
+    `PreventUpdate` sent no `If-Match` and `PreventCreate` sent `If-Match: *`, dropping the ETag; an upsert creates the
+    record when the version does not match, so it cannot carry the condition.
+  - **Removed** `UpsertConflictResolution.PreventCreate` and `UpsertConflictResolution.IfUnmodifiedSince`. They sent
+    exactly what `UpdateAsync()` and `WithETag(etag).UpdateAsync()` send, with the same read-only filtering. Replace
+    `UpsertAsync(PreventCreate)` with `UpdateAsync()`, and `WithETag(etag).UpsertAsync(IfUnmodifiedSince)` with
+    `WithETag(etag).UpdateAsync()`; likewise `ToUpsertRequest` with `ToUpdateRequest`. `UpdateAsync` returns the
+    record (with `ReturnRepresentation()`) rather than a `DataverseUpsertResult<T>`. `PreventUpdate` keeps its value.
+  - The documentation of `UpsertConflictResolution` described the opposite headers: `Upsert` sends no conditional
+    header, not `If-Match: *`.
 - Read builder gaps ([#112](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/112)), each checked against
   Dataverse and pinned by a contract test:
   - `QueryBuilder<T>.SelectAll()` and `DeltaBuilder<T>.SelectAll()` select the columns the POCO maps, as

@@ -288,8 +288,6 @@ namespace Dataverse.Fluent
     {
         Upsert = 0,
         PreventUpdate = 1,
-        PreventCreate = 2,
-        IfUnmodifiedSince = 3,
     }
 }
 namespace Dataverse.Fluent.Builders

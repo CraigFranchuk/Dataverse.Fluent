@@ -169,14 +169,10 @@ public class EntityBuilderSetFromTests
         Assert.Equal(["name", "revenue"], sent);
     }
 
-    [Theory]
-    [InlineData(UpsertConflictResolution.Upsert)]
-    [InlineData(UpsertConflictResolution.PreventCreate)]
-    [InlineData(UpsertConflictResolution.IfUnmodifiedSince)]
-    public async Task SetFrom_OnUpsertThatCanUpdate_ExcludesPropertiesReadOnlyForEitherOperation(UpsertConflictResolution resolution)
+    [Fact]
+    public async Task SetFrom_OnUpsertThatCanUpdate_ExcludesPropertiesReadOnlyForEitherOperation()
     {
-        var sent = await SentPropertiesAsync(b => b.WithId(Guid.NewGuid()).WithETag("W/\"1\"").SetFrom(Sample())
-            .UpsertAsync(resolution));
+        var sent = await SentPropertiesAsync(b => b.WithId(Guid.NewGuid()).SetFrom(Sample()).UpsertAsync());
 
         Assert.Equal(["name", "revenue"], sent);
     }

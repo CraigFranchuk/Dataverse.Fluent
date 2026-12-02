@@ -1135,52 +1135,7 @@ public class EntityBuilderTests
     }
 
     [Fact]
-    public async Task UpsertAsync_WithPreventCreate_SendsIfMatchHeader()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-
-        var accountId = Guid.NewGuid();
-        var responseData = new
-        {
-            accountid = accountId,
-            name = "Updated Account",
-            revenue = 2000000.00m,
-            numberofemployees = 150,
-            createdon = DateTime.UtcNow,
-            statecode = 0
-        };
-
-        string? ifMatchHeader = null;
-        handler.AddJsonResponse(
-            req =>
-            {
-                if (req.Method.Method == "PATCH" && req.RequestUri!.ToString().Contains($"testaccounts({accountId})"))
-                {
-                    ifMatchHeader = req.Headers.Contains("If-Match")
-                        ? req.Headers.GetValues("If-Match")?.FirstOrDefault()
-                        : null;
-                    return true;
-                }
-                return false;
-            },
-            responseData
-        );
-
-        var entity = client.Entity<TestAccount>()
-            .WithId(accountId)
-            .Set(x => x.Name, "Updated Account")
-            .ReturnRepresentation();
-
-        var result = (await entity.UpsertAsync(UpsertConflictResolution.PreventCreate)).Entity;
-
-        Assert.NotNull(result);
-        Assert.NotNull(ifMatchHeader);
-        Assert.Equal("*", ifMatchHeader);
-    }
-
-    [Fact]
-    public async Task UpsertAsync_WithPreventCreate_WhenRecordDoesNotExist_ThrowsNotFound()
+    public async Task UpdateAsync_WhenRecordDoesNotExist_ThrowsNotFound()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -1192,90 +1147,20 @@ public class EntityBuilderTests
             }
         }";
 
-        var errorResponse = new HttpResponseMessage(HttpStatusCode.NotFound)
+        handler.AddResponse(req => req.Method.Method == "PATCH", new HttpResponseMessage(HttpStatusCode.NotFound)
         {
             Content = new StringContent(errorJson, System.Text.Encoding.UTF8, "application/json")
-        };
+        });
 
-        handler.AddResponse(req => req.Method.Method == "PATCH", errorResponse);
-
-        var entity = client.Entity<TestAccount>()
-            .WithId(Guid.NewGuid())
-            .Set(x => x.Name, "Updated Account")
-            .ReturnRepresentation();
-
-        var exception = await Assert.ThrowsAsync<DataverseException>(
-            () => entity.UpsertAsync(UpsertConflictResolution.PreventCreate));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() =>
+            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "Updated Account").UpdateAsync());
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Contains("does not exist", exception.Message);
     }
 
     [Fact]
-    public async Task UpsertAsync_WithIfUnmodifiedSince_SendsETagInIfMatchHeader()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-
-        var accountId = Guid.NewGuid();
-        var etag = "W/\"12345678\"";
-        var responseData = new
-        {
-            accountid = accountId,
-            name = "Concurrency Safe Update",
-            revenue = 3000000.00m,
-            numberofemployees = 200,
-            createdon = DateTime.UtcNow,
-            statecode = 0
-        };
-
-        string? ifMatchHeader = null;
-        handler.AddJsonResponse(
-            req =>
-            {
-                if (req.Method.Method == "PATCH" && req.RequestUri!.ToString().Contains($"testaccounts({accountId})"))
-                {
-                    ifMatchHeader = req.Headers.Contains("If-Match")
-                        ? req.Headers.GetValues("If-Match")?.FirstOrDefault()
-                        : null;
-                    return true;
-                }
-                return false;
-            },
-            responseData
-        );
-
-        var entity = client.Entity<TestAccount>()
-            .WithId(accountId)
-            .WithETag(etag)
-            .Set(x => x.Name, "Concurrency Safe Update")
-            .ReturnRepresentation();
-
-        var result = (await entity.UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince)).Entity;
-
-        Assert.NotNull(result);
-        Assert.NotNull(ifMatchHeader);
-        Assert.Equal(etag, ifMatchHeader);
-    }
-
-    [Fact]
-    public void UpsertAsync_WithIfUnmodifiedSince_WithoutETag_ThrowsInvalidOperationException()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-
-        var entity = client.Entity<TestAccount>()
-            .WithId(Guid.NewGuid())
-            .Set(x => x.Name, "Test");
-
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(
-            () => entity.UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince));
-
-        Assert.NotNull(exception);
-    }
-
-    [Fact]
-    public async Task UpsertAsync_WithIfUnmodifiedSince_WhenETagMismatch_ThrowsPreconditionFailed()
+    public async Task UpdateAsync_WithStaleETag_ThrowsPreconditionFailed()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -1287,24 +1172,60 @@ public class EntityBuilderTests
             }
         }";
 
-        var errorResponse = new HttpResponseMessage(HttpStatusCode.PreconditionFailed)
+        handler.AddResponse(req => req.Method.Method == "PATCH", new HttpResponseMessage(HttpStatusCode.PreconditionFailed)
         {
             Content = new StringContent(errorJson, System.Text.Encoding.UTF8, "application/json")
-        };
+        });
 
-        handler.AddResponse(req => req.Method.Method == "PATCH", errorResponse);
-
-        var entity = client.Entity<TestAccount>()
-            .WithId(Guid.NewGuid())
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>(Guid.NewGuid())
             .WithETag("W/\"12345678\"")
             .Set(x => x.Name, "Stale Update")
-            .ReturnRepresentation();
-
-        var exception = await Assert.ThrowsAsync<DataverseException>(
-            () => entity.UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince));
+            .UpdateAsync());
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Contains("modified by another user", exception.Message);
+    }
+
+    // A blank ETag would make the update unconditional and overwrite a concurrent change (#135).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void WithETag_WithABlankValue_Throws(string? etag)
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        Assert.ThrowsAny<ArgumentException>(() => client.Entity<TestAccount>(Guid.NewGuid()).WithETag(etag!));
+        Assert.ThrowsAny<ArgumentException>(() => client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "x").WithETag(etag!));
+    }
+
+    // An upsert creates the record when the version does not match, so it cannot carry the ETag's condition (#135).
+    [Theory]
+    [InlineData(UpsertConflictResolution.Upsert)]
+    [InlineData(UpsertConflictResolution.PreventUpdate)]
+    public async Task UpsertAsync_WithETag_Throws_AndSendsNoRequest(UpsertConflictResolution resolution)
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.Entity<TestAccount>(Guid.NewGuid()).WithETag("W/\"1\"").Set(x => x.Name, "x").UpsertAsync(resolution));
+
+        Assert.Contains("UpdateAsync", exception.Message);
+        Assert.Throws<InvalidOperationException>(() =>
+            client.Entity<TestAccount>(Guid.NewGuid()).WithETag("W/\"1\"").Set(x => x.Name, "x").ToUpsertRequest(resolution));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task UpsertAsync_WithAnUndefinedResolution_Throws_AndSendsNoRequest()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "x").UpsertAsync((UpsertConflictResolution)2));
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]

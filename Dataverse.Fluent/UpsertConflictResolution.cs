@@ -1,36 +1,24 @@
 namespace Dataverse.Fluent;
 
 /// <summary>
-/// Specifies how to handle conflicts during upsert operations in Dataverse.
-/// Controls the HTTP headers (If-Match, If-None-Match) sent with PATCH requests.
+/// What an upsert (<c>PATCH</c> to a record's ID or alternate key) does when the record already exists. It decides the
+/// conditional header the request is sent with.
 /// </summary>
+/// <remarks>
+/// An update that must not create a record is <see cref="Builders.EntityWriteBuilder{T}.UpdateAsync"/>, which sends
+/// <c>If-Match: *</c>, or <c>If-Match</c> with the ETag given to
+/// <see cref="Builders.EntityWriteBuilder{T}.WithETag(string)"/> for optimistic concurrency.
+/// </remarks>
 public enum UpsertConflictResolution
 {
     /// <summary>
-    /// Default upsert behavior: Create if the record doesn't exist, update if it does.
-    /// Uses If-Match:* header to enable standard upsert semantics.
+    /// Creates the record if it does not exist and updates it if it does. No conditional header is sent.
     /// </summary>
     Upsert,
 
     /// <summary>
-    /// Only create the record if it doesn't exist. Prevents updating existing records.
-    /// Uses If-None-Match:* header. Returns 412 Precondition Failed if the record already exists.
-    /// Useful for preventing accidental overwrites of existing data.
+    /// Creates the record only if it does not exist. Sends <c>If-None-Match: *</c>; Dataverse answers
+    /// 412 Precondition Failed, and changes nothing, when the record exists.
     /// </summary>
-    PreventUpdate,
-
-    /// <summary>
-    /// Only update the record if it exists. Prevents creating new records.
-    /// No If-Match header is sent. Returns 404 Not Found if the record doesn't exist.
-    /// Useful when you want to ensure you're only modifying existing records.
-    /// </summary>
-    PreventCreate,
-
-    /// <summary>
-    /// Update only if the record hasn't been modified since it was retrieved (optimistic concurrency).
-    /// Uses If-Match:{etag} header. Returns 412 Precondition Failed if the ETag doesn't match.
-    /// Requires calling WithETag() to provide the ETag value from a previous retrieve operation.
-    /// Prevents lost updates in concurrent scenarios.
-    /// </summary>
-    IfUnmodifiedSince
+    PreventUpdate
 }

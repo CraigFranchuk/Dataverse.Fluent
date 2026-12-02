@@ -53,7 +53,7 @@ var created = await client.Entity<Account>()
 | Operation | Leaves out properties marked |
 |-----------|------------------------------|
 | `CreateAsync`, `UpsertAsync(PreventUpdate)` | `Create` |
-| `UpdateAsync`, `UpsertAsync()`, `UpsertAsync(PreventCreate)`, `UpsertAsync(IfUnmodifiedSince)` | `Create` or `Update` |
+| `UpdateAsync`, `UpsertAsync()` | `Create` or `Update` |
 
 Any operation that can update a record also leaves out properties marked only for `Create`, so a default value such as
 `statecode = 0` is never written over an existing record. A value set explicitly with `Set()` is always sent, even for

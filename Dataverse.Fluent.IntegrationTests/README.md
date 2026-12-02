@@ -139,7 +139,7 @@ sequentially and share a single authenticated client.
 | `BatchTests` | Batches of creates, updates, mixed operations, deep insert, continue-on-error, custom batch id, cancellation |
 | `AssociationTests` | Associating and disassociating records |
 | `DeepOperationsTests` | Deep insert of parents with children |
-| `UpsertConflictResolutionTests` | Upsert, `PreventUpdate`, `PreventCreate`, `IfUnmodifiedSince` |
+| `UpsertConflictResolutionTests` | Upsert, `PreventUpdate`, update only, and ETag concurrency on updates |
 | `AnnotationTests` | Notes and file attachments |
 | `FetchXmlTests` | Fluent and raw FetchXML, paging, options |
 | `DeltaQueryTests` | Change tracking on Competitor: tokens, changes, deletions, paging, formatted values |
@@ -209,7 +209,7 @@ environment and Dataverse version. If `DeepOperationsTests` fail with a navigati
 relationship schema name in the Power Apps maker portal or `$metadata` and update the test.
 
 **ETags must come from Dataverse.** Dataverse rejects a fabricated ETag (for example one built from
-`ModifiedOn.Ticks`) with HTTP 500 instead of 412, so the `IfUnmodifiedSince` tests read a real one with
+`ModifiedOn.Ticks`) with HTTP 500 instead of 412, so the ETag tests read a real one with
 `RetrieveWithMetadataAsync()`. See [UPSERT_CONFLICT_RESOLUTION.md](../Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md).
 
 **Request options need privileges.** The `RequestOptionsTests` that bypass business logic need

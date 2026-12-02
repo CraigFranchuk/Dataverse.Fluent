@@ -47,9 +47,26 @@ public class RequestModelTests
 
         var request = client.Entity<TestAccount>()
             .UsingAlternateKey(a => a.AccountNumber, "A-1")
+            .Set(a => a.Name, "Contoso")
+            .ToUpsertRequest(UpsertConflictResolution.PreventUpdate);
+
+        Assert.Equal(HttpMethod.Patch, request.Method);
+        Assert.Equal("testaccounts(accountnumber='A-1')", request.Url);
+        Assert.Equal("*", request.Headers["If-None-Match"]);
+        Assert.False(request.Headers.ContainsKey("If-Match"));
+        Assert.Equal("{\"name\":\"Contoso\"}", request.Payload!.ToJsonString());
+    }
+
+    [Fact]
+    public void ToUpdateRequest_WithETag_CarriesItAsIfMatch()
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        var request = client.Entity<TestAccount>()
+            .UsingAlternateKey(a => a.AccountNumber, "A-1")
             .WithETag("W/\"7\"")
             .Set(a => a.Name, "Contoso")
-            .ToUpsertRequest(UpsertConflictResolution.IfUnmodifiedSince);
+            .ToUpdateRequest();
 
         Assert.Equal(HttpMethod.Patch, request.Method);
         Assert.Equal("testaccounts(accountnumber='A-1')", request.Url);
