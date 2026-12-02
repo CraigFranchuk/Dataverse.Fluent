@@ -28,7 +28,6 @@ public sealed class FetchBuilder<T>
     private int? _pageSize;
     private bool _noLock;
     private bool _distinct;
-    private string _filterOperator = "and";
     private FetchXmlOptions _options = FetchXmlOptions.Default;
     private SingleUseGuard _guard;
 
@@ -87,23 +86,22 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds a filter condition using a predicate expression.
+    /// Adds a filter condition using a predicate expression. Repeated calls are combined with <c>and</c>; write
+    /// <c>||</c> inside one predicate for <c>or</c>.
     /// </summary>
     /// <param name="predicate">Expression defining the filter condition.</param>
-    /// <param name="filterOperator">Filter operator (and/or). Default is "and".</param>
-    public FetchBuilder<T> AddFilter(Expression<Func<T, bool>> predicate, string filterOperator = "and")
+    public FetchBuilder<T> AddFilter(Expression<Func<T, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
         var visitor = new FetchXmlFilterVisitor();
         var filterXml = visitor.ToFetchXmlFilter(predicate);
-        
+
         if (!string.IsNullOrWhiteSpace(filterXml))
         {
             _filters.Add(filterXml);
-            _filterOperator = filterOperator;
         }
-        
+
         return this;
     }
 
@@ -219,7 +217,7 @@ public sealed class FetchBuilder<T>
         if (_filters.Count > 0)
         {
             writer.WriteStartElement("filter");
-            writer.WriteAttributeString("type", _filterOperator);
+            writer.WriteAttributeString("type", "and");
             
             foreach (var filter in _filters)
             {

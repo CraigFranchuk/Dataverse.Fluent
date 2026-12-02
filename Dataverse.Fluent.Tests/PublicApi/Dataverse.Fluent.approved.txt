@@ -580,7 +580,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddAllAttributes() { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttribute<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate, string filterOperator = "and") { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
         public string BuildFetchXml() { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }

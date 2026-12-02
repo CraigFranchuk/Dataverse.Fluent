@@ -85,6 +85,33 @@ namespace Dataverse.Fluent.Tests.Builders
         }
 
         [Fact]
+        public void BuildFetchXml_RepeatedFilters_AreCombinedWithAnd_AndOrStaysInsideItsPredicate()
+        {
+            // AddFilter took an operator that applied to every filter, the last call's winning (#102), so
+            // AddFilter(a, "or").AddFilter(b) sent "a and b". Separate calls are now always combined with and.
+            var fetchXml = _client.FetchBuilder<TestAccount>()
+                .AddFilter(a => a.Revenue > 1 || a.NumberOfEmployees > 2)
+                .AddFilter(a => a.StateCode == 0)
+                .BuildFetchXml();
+
+            Assert.Equal(
+                "<fetch><entity name=\"testaccount\"><filter type=\"and\">" +
+                "<filter type=\"or\"><condition attribute=\"revenue\" operator=\"gt\" value=\"1\" />" +
+                "<condition attribute=\"numberofemployees\" operator=\"gt\" value=\"2\" /></filter>" +
+                "<condition attribute=\"statecode\" operator=\"eq\" value=\"0\" />" +
+                "</filter></entity></fetch>",
+                fetchXml);
+        }
+
+        [Fact]
+        public void AddFilter_TakesNoOperator()
+        {
+            var addFilter = Assert.Single(typeof(FetchBuilder<TestAccount>).GetMethods(), m => m.Name == nameof(FetchBuilder<TestAccount>.AddFilter));
+
+            Assert.Single(addFilter.GetParameters());
+        }
+
+        [Fact]
         public void BuildFetchXml_WithComplexFilter_GeneratesCorrectXml()
         {
             var builder = _client.FetchBuilder<TestAccount>();
