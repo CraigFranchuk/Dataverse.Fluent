@@ -378,8 +378,8 @@ var upserted = await client.Entity<Account>()
 Guid? recordId = upserted.Id;
 ```
 
-`UpsertAsync(UpsertConflictResolution.PreventUpdate)` only creates, `PreventCreate` only updates, and
-`IfUnmodifiedSince` updates only when the ETag still matches. See
+`UpsertAsync(UpsertConflictResolution.PreventUpdate)` only creates. To only update, use `UpdateAsync`, which never
+creates a record; with `WithETag`, it updates only when the ETag still matches. See
 [Upsert Conflict Resolution](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md).
 
 ### Lookups

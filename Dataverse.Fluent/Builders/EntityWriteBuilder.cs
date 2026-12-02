@@ -77,15 +77,23 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
-    /// Specifies an ETag value for optimistic concurrency control.
-    /// <see cref="UpdateAsync"/> sends it as <c>If-Match</c>; use it with
-    /// UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince) to ensure the record
-    /// hasn't been modified since it was retrieved.
+    /// Makes <see cref="UpdateAsync"/> conditional on the record's version (optimistic concurrency): the ETag is sent
+    /// as <c>If-Match</c>, and Dataverse answers 412 Precondition Failed, changing nothing, when the record has changed
+    /// since the ETag was read.
     /// </summary>
-    /// <param name="etag">The ETag value from a previous retrieve operation (from @odata.etag or ETag header)</param>
+    /// <remarks>
+    /// Only an update takes an ETag. <see cref="UpsertAsync"/> and <see cref="ToUpsertRequest"/> throw when one was
+    /// given, rather than send the write without the condition.
+    /// </remarks>
+    /// <param name="etag">The ETag from a previous retrieve: <c>RetrieveWithMetadataAsync().ETag</c>, or a property
+    /// mapped to <c>@odata.etag</c>.</param>
     /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <exception cref="ArgumentException"><paramref name="etag"/> is null, empty or whitespace. An update without
+    /// the condition would overwrite a concurrent change.</exception>
     public EntityWriteBuilder<T> WithETag(string etag)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(etag);
+
         _etag = etag;
         return this;
     }
@@ -319,7 +327,7 @@ public sealed class EntityWriteBuilder<T>
     /// Properties marked with [DataverseReadOnly] are excluded according to the operation that is executed:
     /// <see cref="CreateAsync"/> and a create-only upsert (<see cref="UpsertConflictResolution.PreventUpdate"/>)
     /// leave out properties marked for Create. Every operation that can update a record
-    /// (<see cref="UpdateAsync"/> and the other upserts) leaves out properties marked for Create or Update, so
+    /// (<see cref="UpdateAsync"/> and the default upsert) leaves out properties marked for Create or Update, so
     /// a create-only marker such as the one on <c>statecode</c> never sends a default value over an existing record.
     /// Values set explicitly with <see cref="Set(string, object?)"/> are always sent.
     /// </summary>
@@ -575,46 +583,36 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
-    /// Upserts an entity with configurable conflict resolution strategy.
+    /// Creates the record if it does not exist, and updates it if it does (PATCH to its ID or alternate key).
     /// </summary>
-    /// <param name="conflictResolution">Strategy for handling create/update conflicts. Default is standard upsert behavior.</param>
+    /// <param name="conflictResolution">What to do when the record exists: update it
+    /// (<see cref="UpsertConflictResolution.Upsert"/>, no conditional header), or fail with 412 Precondition Failed
+    /// (<see cref="UpsertConflictResolution.PreventUpdate"/>, <c>If-None-Match: *</c>).</param>
     /// <param name="ct">Optional cancellation token</param>
     /// <returns>
     /// The record's ID (from the <c>OData-EntityId</c> header), the entity when
     /// <see cref="ReturnRepresentation(bool)"/> was requested, and whether the upsert created the record.
     /// </returns>
-    /// <exception cref="InvalidOperationException">Thrown when IfUnmodifiedSince is used without calling WithETag() first</exception>
-    /// <exception cref="Models.DataverseException">Thrown when the operation fails (e.g., 412 Precondition Failed for conflicts)</exception>
+    /// <exception cref="InvalidOperationException">No ID or alternate key was given, or <see cref="WithETag"/> was
+    /// called: an upsert cannot be conditional on a version. Use <see cref="UpdateAsync"/>.</exception>
+    /// <exception cref="Models.DataverseException">Dataverse rejected the write, e.g. 412 Precondition Failed for
+    /// <see cref="UpsertConflictResolution.PreventUpdate"/> on an existing record.</exception>
     /// <remarks>
-    /// <para><b>Conflict Resolution Strategies:</b></para>
-    /// <list type="bullet">
-    /// <item><b>Upsert (default):</b> Creates if doesn't exist, updates if exists</item>
-    /// <item><b>PreventUpdate:</b> Only creates; fails with 412 if record exists</item>
-    /// <item><b>PreventCreate:</b> Only updates; fails with 404 if record doesn't exist</item>
-    /// <item><b>IfUnmodifiedSince:</b> Updates only if ETag matches; requires WithETag()</item>
-    /// </list>
-    /// <para><b>Example Usage:</b></para>
+    /// To update a record only if it exists, use <see cref="UpdateAsync"/>; with <see cref="WithETag"/>, only if it has
+    /// not changed since it was read.
     /// <code>
-    /// // Standard upsert by alternate key; the result carries the record's ID.
+    /// // By alternate key; Dataverse identifies the record by its key, so ask for a representation to learn the ID.
     /// var result = await client.Entity&lt;Account&gt;()
     ///     .UsingAlternateKey(x => x.AccountNumber, "ACC-001")
     ///     .SetFrom(account)
+    ///     .ReturnRepresentation(x => x.AccountId)
     ///     .UpsertAsync();
-    /// Guid? id = result.Id;
     ///
-    /// // Prevent overwriting existing records
+    /// // Create only: 412 if the record exists
     /// await client.Entity&lt;Account&gt;()
     ///     .WithId(accountId)
     ///     .SetFrom(account)
     ///     .UpsertAsync(UpsertConflictResolution.PreventUpdate);
-    ///
-    /// // Optimistic concurrency
-    /// var existing = await client.Entity&lt;Account&gt;().WithId(id).RetrieveWithMetadataAsync();
-    /// await client.Entity&lt;Account&gt;()
-    ///     .WithId(accountId)
-    ///     .WithETag(existing.ETag!)
-    ///     .Set(x => x.Revenue, 5000000)
-    ///     .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
     /// </code>
     /// </remarks>
     public async Task<Models.DataverseUpsertResult<T>> UpsertAsync(
@@ -666,7 +664,9 @@ public sealed class EntityWriteBuilder<T>
     /// Builds the request <see cref="UpsertAsync"/> would send, without sending it, so it can be queued in a
     /// batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    /// <param name="conflictResolution">Strategy for handling create/update conflicts.</param>
+    /// <param name="conflictResolution">What to do when the record exists (see <see cref="UpsertAsync"/>).</param>
+    /// <exception cref="InvalidOperationException">No ID or alternate key was given, or <see cref="WithETag"/> was
+    /// called.</exception>
     public DataverseRequest ToUpsertRequest(UpsertConflictResolution conflictResolution = UpsertConflictResolution.Upsert)
     {
         _request.ThrowIfAlreadyExecuted();
@@ -687,57 +687,39 @@ public sealed class EntityWriteBuilder<T>
     private DataverseRequest BuildUpdateRequest()
     {
         var url = BuildUrl(requireKey: true);
-        var ifMatch = string.IsNullOrWhiteSpace(_etag) ? "*" : _etag;
+
+        // A PATCH without If-Match is an upsert, so an update always sends one: the ETag (WithETag rejects a blank
+        // one), or * to require only that the record exists.
         RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-        return CreateRequest(HttpMethod.Patch, url, ifMatch, ifNoneMatch: null);
+        return CreateRequest(HttpMethod.Patch, url, ifMatch: _etag ?? "*", ifNoneMatch: null);
     }
 
     private DataverseRequest BuildUpsertRequest(UpsertConflictResolution conflictResolution)
     {
-        var url = BuildUrl(requireKey: true);
+        if (conflictResolution is not (UpsertConflictResolution.Upsert or UpsertConflictResolution.PreventUpdate))
+            throw new ArgumentOutOfRangeException(nameof(conflictResolution), conflictResolution, "Not an UpsertConflictResolution value.");
 
-        // Apply conflict resolution strategy via HTTP headers
-        string? ifMatch = null;
-        string? ifNoneMatch = null;
-        switch (conflictResolution)
+        // Sending the upsert without the ETag would overwrite a concurrent change the caller meant to detect.
+        if (_etag != null)
         {
-            case UpsertConflictResolution.Upsert:
-                // Standard upsert: create or update, no If-Match header needed
-                RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-                break;
-
-            case UpsertConflictResolution.PreventUpdate:
-                // Create only: fail if exists (412 Precondition Failed)
-                ifNoneMatch = "*";
-                RemoveReadOnlyProperties(DataverseOperation.Create);
-                break;
-
-            case UpsertConflictResolution.PreventCreate:
-                // Update only: fail if doesn't exist (404 Not Found)
-                ifMatch = "*";
-                RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-                break;
-
-            case UpsertConflictResolution.IfUnmodifiedSince:
-                // Optimistic concurrency: update only if ETag matches
-                if (string.IsNullOrWhiteSpace(_etag))
-                {
-                    throw new InvalidOperationException(
-                        "ETag is required when using UpsertConflictResolution.IfUnmodifiedSince. " +
-                        "Call WithETag() with the ETag value from a previous retrieve operation.");
-                }
-                ifMatch = _etag;
-                RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
-                break;
-
-            default:
-                throw new ArgumentOutOfRangeException(
-                    nameof(conflictResolution),
-                    conflictResolution,
-                    "Invalid conflict resolution strategy");
+            throw new InvalidOperationException(
+                "An upsert cannot be conditional on an ETag: it creates the record when the version does not match. " +
+                "Use UpdateAsync (or ToUpdateRequest) to update the record only if it has not changed since it was read.");
         }
 
-        return CreateRequest(HttpMethod.Patch, url, ifMatch, ifNoneMatch);
+        var url = BuildUrl(requireKey: true);
+
+        if (conflictResolution == UpsertConflictResolution.PreventUpdate)
+        {
+            // Create only: 412 when the record exists. Nothing is written over an existing record, so only the
+            // properties read-only for Create are left out.
+            RemoveReadOnlyProperties(DataverseOperation.Create);
+            return CreateRequest(HttpMethod.Patch, url, ifMatch: null, ifNoneMatch: "*");
+        }
+
+        // Create or update: no conditional header.
+        RemoveReadOnlyProperties(DataverseOperation.Create, DataverseOperation.Update);
+        return CreateRequest(HttpMethod.Patch, url, ifMatch: null, ifNoneMatch: null);
     }
 
     private DataverseRequest CreateRequest(HttpMethod method, string url, string? ifMatch, string? ifNoneMatch)
