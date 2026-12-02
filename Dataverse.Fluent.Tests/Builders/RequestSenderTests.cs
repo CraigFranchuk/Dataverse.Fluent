@@ -244,6 +244,12 @@ public class RequestSenderTests
     [InlineData("o'b", "o''b")]
     [InlineData("a#b", "a%23b")]
     [InlineData("50%", "50%25")]
+    // Checked live on 2026-12-02 (#84): the rest of ASCII punctuation works directly.
+    [InlineData("a:b*c", "a:b*c")]
+    [InlineData("a<b>\"c|", "a<b>\"c|")]
+    [InlineData("a{b}[c]", "a{b}[c]")]
+    [InlineData("a^b`c~", "a^b`c~")]
+    [InlineData("a!b$c;=,@", "a!b$c;=,@")]
     public async Task Retrieve_ByAKeyIisAccepts_IsSentDirectly(string key, string encoded)
     {
         var transport = new FakeTransport { Respond = _ => DataverseResponse.FromJson(new JsonObject { ["name"] = "x" }) };
