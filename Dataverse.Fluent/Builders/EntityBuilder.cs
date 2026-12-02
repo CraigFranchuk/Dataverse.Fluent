@@ -96,8 +96,8 @@ public sealed class EntityBuilder<T>
     /// <inheritdoc cref="EntityReadBuilder{T}.Expand(string)"/>
     public EntityReadBuilder<T> Expand(string expand) => Read.Expand(expand);
 
-    /// <inheritdoc cref="EntityReadBuilder{T}.Expand{TRelated}(string, Action{ExpandBuilder{T, TRelated}}?)"/>
-    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    /// <inheritdoc cref="EntityReadBuilder{T}.Expand{TRelated}(string, Action{CollectionExpandBuilder{TRelated}}?)"/>
+    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigationProperty, configure);
 
     /// <inheritdoc cref="EntityReadBuilder{T}.IncludeFormattedValues(bool)"/>
@@ -105,16 +105,19 @@ public sealed class EntityBuilder<T>
 
     /// <summary>
     /// Adds an $expand clause for a single-valued navigation property of the model, such as
-    /// <c>x =&gt; x.PrimaryContact</c>. The name of the relationship is the one the property is mapped to.
+    /// <c>x =&gt; x.PrimaryContact</c>. The name of the relationship is the one the property is mapped to. Dataverse takes
+    /// only $select, $filter and a nested $expand on it.
     /// </summary>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigation, configure);
 
     /// <summary>
     /// Adds an $expand clause for a collection-valued navigation property of the model, such as
     /// <c>x =&gt; x.Contacts</c>. The name of the relationship is the one the property is mapped to.
     /// </summary>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    // When a configure lambda compiles for both overloads, this one is meant: see NavigationPropertyReader.ReadSingle.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigation, configure);
 
     /// <inheritdoc cref="EntityReadBuilder{T}.RetrieveAsync(CancellationToken)"/>

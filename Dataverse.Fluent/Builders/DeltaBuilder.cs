@@ -106,6 +106,20 @@ public sealed class DeltaBuilder<T>
         return this;
     }
 
+    /// <summary>
+    /// Selects every column <typeparamref name="T"/> maps, on an initial delta query: its columns and lookups, but not its
+    /// navigation properties (Dataverse refuses <c>$expand</c> with change tracking), ignored or computed properties, or
+    /// annotations. Like <c>Select</c>, it adds to the columns already selected.
+    /// </summary>
+    /// <returns>The current builder instance for chaining.</returns>
+    /// <exception cref="InvalidOperationException"><see cref="Since"/> was called.</exception>
+    public DeltaBuilder<T> SelectAll()
+    {
+        ThrowIfSince();
+        ODataQueryOptions.AddSelect(_options.Select, ODataPropertyNameCache.GetSelectAllProperties<T>());
+        return this;
+    }
+
     // The delta link carries the $select of the query that returned it, so a Select with Since could never take effect.
     private void ThrowIfSince()
     {

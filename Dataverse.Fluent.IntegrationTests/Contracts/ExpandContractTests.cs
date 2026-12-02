@@ -9,7 +9,12 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - In a query for several records, a record holds at most 5,000 related rows (ExpandedCollections.QueryLimit).
 // - In a retrieve of one record, the link appears only when related rows were left out, and odata.maxpagesize cuts the
 //   expanded rows at that size.
-// Needs an account with a contact, and a currency with more than 5,000 accounts (the reference environment's US Dollar).
+// As established on 2026-12-02 (#112), ExpandBuilder and CollectionExpandBuilder depend on these:
+// - $top and $orderby are refused on a single-valued expand and on any nested expand, in a query; $filter is accepted,
+//   and a single related record that does not match it comes back null.
+// - Nested expands work in a query, three levels deep.
+// Needs an account with a contact, an account with a primary contact, and a currency with more than 5,000 accounts (the
+// reference environment's US Dollar).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class ExpandContractTests : IClassFixture<DataverseTestFixture>
@@ -92,6 +97,53 @@ public class ExpandContractTests : IClassFixture<DataverseTestFixture>
         Assert.Null(few[Contacts + "@odata.nextLink"]);
         Assert.Equal(5000, many[CurrencyAccounts]!.AsArray().Count);
         Assert.NotNull(many[CurrencyAccounts + "@odata.nextLink"]);
+    }
+
+    private async Task<string> AnAccountWithAPrimaryContactAsync()
+    {
+        var account = await GetAsync("accounts?$select=accountid&$filter=_primarycontactid_value ne null&$top=1");
+        return (string)account["value"]!.AsArray()[0]!["accountid"]!;
+    }
+
+    [Theory]
+    [InlineData("primarycontactid($select=fullname;$top=1)")]
+    [InlineData("primarycontactid($select=fullname;$orderby=fullname)")]
+    [InlineData("primarycontactid($select=fullname;$expand=contact_customer_contacts($select=fullname;$top=1))")]
+    [InlineData("primarycontactid($select=fullname;$expand=contact_customer_contacts($select=fullname;$orderby=fullname))")]
+    public async Task TopAndOrderBy_AreRefused_OnASingleValuedOrNestedExpand(string expand)
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAPrimaryContactAsync();
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() =>
+            GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Uri.EscapeDataString(expand)}"));
+
+        Assert.Equal("0x80060888", ex.ErrorCode);
+        Assert.Contains("Only $select and $filter", ex.Message);
+    }
+
+    [Fact]
+    public async Task AFilterOnASingleValuedExpand_ReturnsNullWhenItDoesNotMatch()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAPrimaryContactAsync();
+
+        var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Uri.EscapeDataString("primarycontactid($select=fullname;$filter=fullname eq 'zz-no-such-name')")}");
+
+        var record = page["value"]!.AsArray()[0]!.AsObject();
+        Assert.True(record.ContainsKey("primarycontactid"));
+        Assert.Null(record["primarycontactid"]);
+    }
+
+    [Fact]
+    public async Task NestedExpands_WorkThreeLevelsDeep()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAPrimaryContactAsync();
+
+        var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Uri.EscapeDataString("primarycontactid($select=fullname;$expand=owninguser($select=fullname;$expand=businessunitid($select=name)))")}");
+
+        Assert.NotNull(page["value"]!.AsArray()[0]!["primarycontactid"]!["owninguser"]!["businessunitid"]!["name"]);
     }
 
     [Fact]

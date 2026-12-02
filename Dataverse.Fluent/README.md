@@ -256,6 +256,23 @@ var accounts = await client.Query<Account>()
     .GetListAsync();
 ```
 
+An expand can expand the related record's own navigation properties, to any depth. A collection expanded directly from
+the query takes `Select`, `Where`, `OrderBy` and `Top`; a single related record, and anything expanded inside an expand,
+takes only `Select`, `Where` and `Expand`, which is all Dataverse accepts there. A `Where` on a single related record
+returns it as `null` when it does not match.
+
+```csharp
+var accounts = await client.Query<Account>()
+    .SelectAll()
+    .Expand(a => a.Contacts, e => e
+        .Select(c => c.FullName)
+        .OrderBy(c => c.FullName)
+        .Top(5)
+        .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
+    .Expand(a => a.PrimaryContact, e => e.Select(c => c.FullName))
+    .GetListAsync();
+```
+
 `DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().Via<Account>(a => a.Contacts)` take a
 navigation property in the same way.
 

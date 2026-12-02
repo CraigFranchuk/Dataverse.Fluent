@@ -68,6 +68,17 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
+    /// Selects every column <typeparamref name="T"/> maps: its columns and lookups, but not its navigation properties,
+    /// ignored or computed properties, or annotations. Without a <c>Select</c>, Dataverse returns every column of the
+    /// table. Like <c>Select</c>, it adds to the columns already selected.
+    /// </summary>
+    public QueryBuilder<T> SelectAll()
+    {
+        ODataQueryOptions.AddSelect(_options.Select, ODataPropertyNameCache.GetSelectAllProperties<T>());
+        return this;
+    }
+
+    /// <summary>
     /// Adds a raw $expand clause.
     /// </summary>
     /// <param name="expand">Raw OData expand string (e.g., "contact_customer_accounts($select=firstname,lastname)").</param>
@@ -86,15 +97,17 @@ public sealed class QueryBuilder<T>
     /// </summary>
     /// <typeparam name="TRelated">The related entity type being expanded.</typeparam>
     /// <param name="navigationProperty">The navigation property name (e.g., "contact_customer_accounts").</param>
-    /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
+    /// <param name="configure">Optional action to configure $select, $filter, $orderby, $top and a nested $expand. A name
+    /// does not say whether the property is single-valued, so every option is offered: use only $select, $filter and
+    /// $expand for a single-valued one, which Dataverse refuses $orderby and $top on.</param>
     /// <exception cref="ArgumentException">The navigation property is already expanded: expand each one once, with all of
     /// its options in that call.</exception>
-    public QueryBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    public QueryBuilder<T> Expand<TRelated>(string navigationProperty, Action<CollectionExpandBuilder<TRelated>>? configure = null)
     {
         if (string.IsNullOrWhiteSpace(navigationProperty))
             throw new ArgumentException("Navigation property cannot be null or whitespace.", nameof(navigationProperty));
 
-        var builder = new ExpandBuilder<T, TRelated>(navigationProperty);
+        var builder = new CollectionExpandBuilder<TRelated>(navigationProperty);
         configure?.Invoke(builder);
         ODataQueryOptions.AddExpand(_options.Expand, builder.Build());
         return this;
@@ -106,10 +119,17 @@ public sealed class QueryBuilder<T>
     /// </summary>
     /// <typeparam name="TRelated">The related entity type being expanded.</typeparam>
     /// <param name="navigation">The navigation property to expand.</param>
-    /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
-    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>.</exception>
-    public QueryBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
-        => Expand(NavigationPropertyReader.Read<T>(navigation).Name, configure);
+    /// <param name="configure">Optional action to configure $select, $filter and a nested $expand: Dataverse refuses
+    /// $orderby and $top on a single-valued navigation property.</param>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>, or is
+    /// already expanded.</exception>
+    public QueryBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<TRelated>>? configure = null)
+    {
+        var builder = new ExpandBuilder<TRelated>(NavigationPropertyReader.ReadSingle<T>(navigation));
+        configure?.Invoke(builder);
+        ODataQueryOptions.AddExpand(_options.Expand, builder.Build());
+        return this;
+    }
 
     /// <summary>
     /// Adds an $expand clause for a collection-valued navigation property of the model, such as
@@ -124,7 +144,9 @@ public sealed class QueryBuilder<T>
     /// client.Query&lt;Account&gt;().Expand(a =&gt; a.Contacts, e =&gt; e.Select(c =&gt; c.FullName).Top(5));
     /// </code>
     /// </example>
-    public QueryBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    // When a configure lambda compiles for both overloads, this one is meant: see NavigationPropertyReader.ReadSingle.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public QueryBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Expand(NavigationPropertyReader.Read<T>(navigation).Name, configure);
 
     /// <summary>
