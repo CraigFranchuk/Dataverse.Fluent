@@ -26,7 +26,7 @@ internal static class ODataLiteral
     /// Whether a <see cref="Guid"/> is wrapped in single quotes. Dataverse accepts quoted GUIDs in
     /// <c>$filter</c>; key predicates take them bare.
     /// </param>
-    public static string Format(object? value, bool quoteGuids = true) => value switch
+    public static string Format(object? value, bool quoteGuids = true) => ThrowIfNotFinite(value) switch
     {
         null => "null",
         string s => Quote(s),
@@ -45,8 +45,24 @@ internal static class ODataLiteral
         sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float
             => Convert.ToString(value, CultureInfo.InvariantCulture)!,
         IFormattable f => Quote(f.ToString(null, CultureInfo.InvariantCulture)),
-        _ => Quote(value.ToString() ?? string.Empty)
+        var other => Quote(other.ToString() ?? string.Empty)
     };
+
+    /// <summary>
+    /// Returns <paramref name="value"/>, or throws when it is NaN or an infinity: Dataverse has no such number, and
+    /// .NET's text for them ("NaN", "Infinity") is not a literal it reads.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The value is NaN, positive infinity or negative infinity.</exception>
+    public static object? ThrowIfNotFinite(object? value)
+    {
+        if ((value is double d && !double.IsFinite(d)) || (value is float f && !float.IsFinite(f)))
+        {
+            throw new NotSupportedException(
+                $"{value} cannot be used as a value in a Dataverse filter or key: a column cannot hold NaN or infinity.");
+        }
+
+        return value;
+    }
 
     /// <summary>Formats a <see cref="DateTime"/> as <c>yyyy-MM-ddTHH:mm:ssZ</c> in UTC.</summary>
     public static string FormatDateTime(DateTime value)

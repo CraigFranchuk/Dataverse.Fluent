@@ -31,6 +31,29 @@ internal static class StringPattern
         }
     }
 
+    // Dataverse matches text without regard to case, so an overload that asks for anything else cannot be honoured:
+    // x.Name.Contains("a", StringComparison.Ordinal) would be sent as the case-insensitive contains(name, 'a'). The
+    // overload with no comparison is case-sensitive in C# too, but it is the plain way to write the filter and is
+    // translated as it always was.
+    private static void ThrowIfCaseSensitive(MethodCallExpression node)
+    {
+        if (node.Arguments.Count == 1)
+            return;
+
+        if (node.Arguments.Count == 2 && node.Arguments[1] is ConstantExpression
+            {
+                Value: StringComparison.OrdinalIgnoreCase or StringComparison.CurrentCultureIgnoreCase
+                    or StringComparison.InvariantCultureIgnoreCase
+            })
+        {
+            return;
+        }
+
+        throw new NotSupportedException(
+            $"'{node}' cannot be filtered: Dataverse compares text without regard to case, so only {node.Method.Name}(text) " +
+            $"and {node.Method.Name}(text, StringComparison.OrdinalIgnoreCase) can be translated.");
+    }
+
     /// <summary>
     /// Returns the text to match, from a <see cref="string"/> or a <see cref="char"/> argument
     /// (<c>x.Name.Contains("50%")</c>, <c>x.Name.Contains('%')</c>). The caller escapes it, whichever type it came from:
@@ -44,6 +67,7 @@ internal static class StringPattern
     public static string Text(MethodCallExpression node)
     {
         ThrowIfColumn(node);
+        ThrowIfCaseSensitive(node);
 
         return ((ConstantExpression)node.Arguments[0]).Value switch
         {

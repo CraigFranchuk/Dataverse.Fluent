@@ -162,6 +162,28 @@ internal static class PartialEvaluator
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="expression"/> reads the record, that is, refers to a lambda parameter. Such an
+    /// expression has no value until a record is given, so it cannot be evaluated.
+    /// </summary>
+    public static bool DependsOnRecord(Expression expression)
+    {
+        var finder = new ParameterFinder();
+        finder.Visit(expression);
+        return finder.Found;
+    }
+
+    private sealed class ParameterFinder : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            Found = true;
+            return node;
+        }
+    }
+
     private static bool CanBeEvaluated(Expression expression)
     {
         if (expression.NodeType is ExpressionType.Parameter or ExpressionType.Lambda or ExpressionType.Quote)

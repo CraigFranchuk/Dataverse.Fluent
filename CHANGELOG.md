@@ -227,6 +227,26 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `Where(x => x.CreatedOn >= t)` with `t` at 12:00:01.5 returned it and `x.CreatedOn < t` did not, the reverse of the
   C#. For those two operators the value is now rounded up to the next second, in OData and FetchXML filters. `==`,
   `>` and `<=` already agreed with C# and still drop the fraction; a value with no fraction is unchanged.
+- Changed: filter and key inputs that were sent on unchecked now fail before the request, with an error that says why
+  ([#58](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/58)):
+  - `x.Tags.Contains(value)` on a list property that is not a multi-select column, or any `Contains` whose list is
+    read from the record, throws `NotSupportedException` instead of `InvalidOperationException: unbound variable: x`.
+  - A `DataverseFunctions` call can name its column by logical name, for a column that is not on the model:
+    `DataverseFunctions.EqualUserId("ownerid")`. It was sent as `PropertyName=''ownerid''`. Any other value in place
+    of the column throws `NotSupportedException`.
+  - `DataverseFunctions.In`, `NotIn`, `ContainValues` and `DoesNotContainValues` throw `ArgumentException` when given
+    no values, and `NotSupportedException` for a `null` value, as `list.Contains` does. They sent `PropertyValues=[]`
+    and `""`.
+  - `Contains`, `StartsWith` and `EndsWith` with a comparison accept only the ones that ignore case
+    (`StringComparison.OrdinalIgnoreCase`, ...), because Dataverse matches text without regard to case. A
+    case-sensitive comparison, which was dropped, throws `NotSupportedException`.
+  - `x.Column > value`, `>=`, `<` or `<=` with a `null` value throws `NotSupportedException` in an OData filter, as
+    it already did in FetchXML. It was sent as `column gt null`.
+  - The error for an empty list in `list.Contains(x.Column)` says what to do: skip the query.
+  - `double.NaN` and the infinities throw `NotSupportedException` in filters and alternate keys. They were written as
+    `NaN` and `Infinity`.
+  - An alternate key value of a type a key cannot hold (`byte[]`, `TimeSpan`, `TimeOnly`, an arbitrary object) throws
+    `ArgumentException` when the key is set. It was written with `ToString()`, such as `'System.Byte[]'`.
 
 ### Dataverse.Fluent.Schema
 

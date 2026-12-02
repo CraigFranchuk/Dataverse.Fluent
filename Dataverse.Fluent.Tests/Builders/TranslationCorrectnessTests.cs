@@ -517,6 +517,124 @@ public class TranslationCorrectnessTests
         Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
     }
 
+    // ───────── Inputs that were sent on unchecked (#58) ─────────
+
+    private class Tagged
+    {
+        public string Name { get; set; } = string.Empty;
+        public List<string> Tags { get; set; } = [];
+        public double Score { get; set; }
+    }
+
+    private static bool Contains(string text, string part) => text.Contains(part, StringComparison.Ordinal);
+
+    // The list was evaluated, which failed with "unbound variable: x".
+    [Fact]
+    public void Filter_ContainsOnAListReadFromTheRecord_ThrowsNotSupported()
+    {
+        var odata = Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => x.Tags.Contains("a")));
+        Assert.Contains("it is read from the record", odata.Message);
+
+        Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((Tagged x) => x.Tags.Contains("a")));
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => Contains(x.Name, "a")));
+    }
+
+    // EqualUserId("ownerid") was sent as PropertyName=''ownerid''.
+    [Fact]
+    public void Filter_QueryFunctionOnAColumnNamedByText_UsesTheName()
+    {
+        var column = "new_approverid";
+
+        Assert.Equal("Microsoft.Dynamics.CRM.EqualUserId(PropertyName='ownerid')", Filter(x => DataverseFunctions.EqualUserId("ownerid")));
+        Assert.Equal("Microsoft.Dynamics.CRM.EqualUserId(PropertyName='new_approverid') and statecode eq 0",
+            Filter(x => DataverseFunctions.EqualUserId(column) && x.StateCode == 0));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='new_code',PropertyValues=[\"a\"])", Filter(x => DataverseFunctions.In("new_code", "a")));
+    }
+
+    [Fact]
+    public void Filter_QueryFunctionOnSomethingThatIsNotAColumn_Throws()
+    {
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId(42)));
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId("owner'id")));
+        Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.EqualUserId(null)));
+    }
+
+    // In(x.Name) was sent as PropertyValues=[], and a null value as "".
+    [Fact]
+    public void Filter_QueryFunctionWithNoValuesOrANullValue_Throws()
+    {
+        var none = Array.Empty<string>();
+
+        Assert.Contains("was given no values", Assert.Throws<ArgumentException>(() => Filter(x => DataverseFunctions.In(x.Name))).Message);
+        Assert.Throws<ArgumentException>(() => Filter(x => DataverseFunctions.NotIn(x.Name, none)));
+        Assert.Contains("cannot contain null", Assert.Throws<NotSupportedException>(() => Filter(x => DataverseFunctions.In(x.Name, "a", null!))).Message);
+    }
+
+    // The comparison argument was dropped, and Dataverse does not match case.
+    [Fact]
+    public void Filter_StringFunctionWithAComparison_AcceptsOnlyOnesThatIgnoreCase()
+    {
+        Assert.Equal("contains(name, 'a')", Filter(x => x.Name.Contains("a", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal("startswith(name, 'a')", Filter(x => x.Name.StartsWith("a", StringComparison.InvariantCultureIgnoreCase)));
+        Assert.Equal("<condition attribute=\"name\" operator=\"like\" value=\"%a\" />", Fetch(x => x.Name.EndsWith("a", StringComparison.CurrentCultureIgnoreCase)));
+
+        var ex = Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.Contains("a", StringComparison.Ordinal)));
+        Assert.Contains("without regard to case", ex.Message);
+        Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.StartsWith("a", StringComparison.CurrentCulture)));
+        Assert.Throws<NotSupportedException>(() => Filter(x => x.Name.StartsWith("a", false, null)));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => x.Name.EndsWith("a", StringComparison.Ordinal)));
+    }
+
+    // OData sent "employees gt null"; FetchXML already threw.
+    [Fact]
+    public void Filter_OrderingComparisonWithANullValue_Throws()
+    {
+        int? none = null;
+
+        Assert.Contains("null has no order", Assert.Throws<NotSupportedException>(() => Filter(x => x.Employees > none)).Message);
+        Assert.Throws<NotSupportedException>(() => Filter(x => none <= x.Employees));
+        Assert.Contains("null has no order", Assert.Throws<NotSupportedException>(() => Fetch(x => x.Employees > none)).Message);
+        Assert.Equal("employees eq null", Filter(x => x.Employees == none));
+    }
+
+    [Fact]
+    public void Filter_EmptyList_SaysWhatToDo()
+    {
+        var empty = new List<int>();
+
+        Assert.Contains("skip the query when the list is empty", Assert.Throws<ArgumentException>(() => Filter(x => empty.Contains(x.StateCode))).Message);
+        Assert.Contains("skip the query when the list is empty", Assert.Throws<ArgumentException>(() => Fetch(x => empty.Contains(x.StateCode))).Message);
+    }
+
+    // NaN and the infinities were written as "NaN" and "Infinity".
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Filter_NumberThatIsNotFinite_Throws(double value)
+    {
+        var values = new[] { value };
+
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => x.Score < value));
+        Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((Tagged x) => x.Score < value));
+        Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter((Tagged x) => values.Contains(x.Score)));
+        Assert.Throws<NotSupportedException>(() => AlternateKeyFormatter.FormatValue(value));
+        Assert.Throws<NotSupportedException>(() => AlternateKeyFormatter.FormatValue((float)value));
+    }
+
+    // A byte[] was written as 'System.Byte[]' and a TimeSpan as quoted text.
+    [Fact]
+    public void AlternateKey_ValueOfATypeAKeyCannotHold_Throws()
+    {
+        var (client, _) = CreateClient();
+
+        var ex = Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(new byte[] { 1 }));
+        Assert.Contains("byte[] cannot be an alternate key value", ex.Message);
+        Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(TimeSpan.FromHours(1)));
+        Assert.Throws<ArgumentException>(() => AlternateKeyFormatter.FormatValue(new TimeOnly(1, 2), KeyPlacement.JsonBody));
+        Assert.Throws<ArgumentException>(() => client.Entity<Probe>().UsingAlternateKey("new_code", new object()));
+    }
+
     // ───────── Fractions of a second ─────────
 
     // Dataverse keeps whole seconds and drops a value's fraction (checked 2026-12-01). For >= and < that differs from
