@@ -162,6 +162,27 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
+    /// Adds a <c>$filter</c> group that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
+    /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
+    /// for a fixed one, write <c>||</c> inside one <c>Where</c>. A short list can be written inline:
+    /// <c>WhereAny([a =&gt; a.StateCode == 0, a =&gt; a.Revenue &gt; 1000])</c>.
+    /// </summary>
+    /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
+    /// so it adds no filter; one that is always false drops out.</param>
+    /// <example>
+    /// <code>
+    /// var prefixes = new[] { "Con", "Fab" };
+    /// client.Query&lt;Account&gt;().WhereAny(prefixes.Select(p =&gt; (Expression&lt;Func&lt;Account, bool&gt;&gt;)(a =&gt; a.Name.StartsWith(p))));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="predicates"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="predicates"/> or one of them is null.</exception>
+    /// <exception cref="NotSupportedException">Every condition is always false, so no record could match.</exception>
+    public QueryBuilder<T> WhereAny(IEnumerable<Expression<Func<T, bool>>> predicates)
+        => Where(AnyOf.Combine(predicates, nameof(predicates)));
+
+
+    /// <summary>
     /// Adds $filter clause using a lambda expression that is converted to OData syntax.
     /// </summary>
     /// <param name="predicate">Lambda expression defining the filter condition (e.g., x => x.Age > 18).</param>

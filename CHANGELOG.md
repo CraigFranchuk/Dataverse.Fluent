@@ -472,6 +472,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     request that fails still uses it up.
   - Not defects, now documented: `AddAllAttributes()` includes any attribute added before or after it, so their order
     does not matter, and a FetchXML query with no attribute returns every populated column, as `<all-attributes/>` does.
+- Added: `WhereAny` on `QueryBuilder`, the expand builders and `AggregateBuilder`, and `AddFilterAny` on `FetchBuilder`
+  ([#116](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/116)). Each joins a run-time list of predicates with
+  `or`, as one group combined with `and` against the rest of the filter, such as a list of name prefixes the user
+  typed: a variable number of conditions cannot be written as one lambda. It takes a list, which can be written inline: `WhereAny([a => ..., a => ...])`. The
+  predicates are combined into one before translation, so a member that is always true makes the group add no filter, one
+  that is always false drops out, a group that is always false throws as `Where` does, and an empty list throws.
 - Read builder gaps ([#112](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/112)), each checked against
   Dataverse and pinned by a contract test:
   - `QueryBuilder<T>.SelectAll()` and `DeltaBuilder<T>.SelectAll()` select the columns the POCO maps, as

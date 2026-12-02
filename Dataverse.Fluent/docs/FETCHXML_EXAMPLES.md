@@ -159,6 +159,13 @@ var accounts = await client.FetchBuilder<Account>()
     .AddFilter(a => (a.StateCode == 0 && a.Revenue > 1000000) || 
                      (a.StateCode == 1 && a.Revenue > 5000000))
     .ExecuteAsync();
+
+// A list known only at run time: a <filter type="or"> inside the query's and filter
+var prefixes = new[] { "Con", "Fab" };
+var named = await client.FetchBuilder<Account>()
+    .AddFilter(a => a.StateCode == 0)
+    .AddFilterAny(prefixes.Select(p => (Expression<Func<Account, bool>>)(a => a.Name.StartsWith(p))))
+    .ExecuteAsync();
 ```
 
 ## Ordering

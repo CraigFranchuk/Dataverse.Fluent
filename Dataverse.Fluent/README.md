@@ -181,7 +181,19 @@ var accounts = await client.Query<Account>()
     .GetListAsync();
 
 var raw = await client.Query<Account>().Where("revenue gt 1000000").GetListAsync(); // raw OData
+
+// A list known only at run time, joined with "or": (statecode eq 0) and (startswith(name, 'Con') or startswith(...))
+var prefixes = new[] { "Con", "Fab", "Nor" };
+var named = await client.Query<Account>()
+    .Where(a => a.StateCode == 0)
+    .WhereAny(prefixes.Select(p => (Expression<Func<Account, bool>>)(a => a.Name!.StartsWith(p))))
+    .GetListAsync();
 ```
+
+`WhereAny` takes a list (a short one can be written inline, `WhereAny([a => ..., a => ...])`), and is on queries, expands
+and aggregates; FetchXML has `AddFilterAny`.
+A member that is always true makes the group add no filter, and one that is always false drops out; an empty list
+throws.
 
 | C# | OData |
 |----|-------|
