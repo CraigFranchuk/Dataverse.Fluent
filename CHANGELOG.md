@@ -478,6 +478,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   typed: a variable number of conditions cannot be written as one lambda. It takes a list, which can be written inline: `WhereAny([a => ..., a => ...])`. The
   predicates are combined into one before translation, so a member that is always true makes the group add no filter, one
   that is always false drops out, a group that is always false throws as `Where` does, and an empty list throws.
+- Changed: repeated `ReturnRepresentation(selector)` calls add to the columns a write returns, as `Select` does on a read
+  ([#120](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/120)). A second call replaced the first, and a column
+  selected twice was sent twice, so `.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => a.Revenue)` returned
+  only the revenue. `ReturnRepresentation()`, `ReturnRepresentation(false)` and `ReturnMinimal()` still clear the
+  selection: between them and a selector call, the last call wins.
 - Read builder gaps ([#112](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/112)), each checked against
   Dataverse and pinned by a contract test:
   - `QueryBuilder<T>.SelectAll()` and `DeltaBuilder<T>.SelectAll()` select the columns the POCO maps, as

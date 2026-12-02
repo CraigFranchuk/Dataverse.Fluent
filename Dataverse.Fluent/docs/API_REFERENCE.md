@@ -137,7 +137,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `SetFrom(entity)`, `SetFrom(entity, params string[] exclude)`, `SetFromExcept(entity, selectors)`, `SetFrom(entity, excludeReadOnly)` | Copy a POCO's non-null properties (see [SetFrom](SETFROM.md)) |
 | `SetLookup(navigation, entitySet, id)`, `SetLookupByAlternateKey(...)`, `SetLookupByAlternateKeys(...)` | Bind a lookup (see [Lookup References](LOOKUP_REFERENCES.md)) |
 | `WithETag(etag)` | Optimistic concurrency |
-| `ReturnRepresentation()`, `ReturnRepresentation(selector)`, `ReturnMinimal()` | What the response contains |
+| `ReturnRepresentation()`, `ReturnRepresentation(selector)`, `ReturnMinimal()` | What the response contains. Repeated `ReturnRepresentation(selector)` calls add columns, as `Select` does on a read; `ReturnRepresentation()` and `ReturnMinimal()` clear them |
 
 | Terminal | Sends | Returns |
 |----------|-------|---------|
