@@ -4,7 +4,9 @@ namespace Dataverse.Fluent.IntegrationTests;
 
 // Addressing records by an alternate key whose value contains characters that IIS or Dataverse treat specially in a
 // URL path. A 2026-11-18 probe found that &, ? and + failed every key-based request when sent directly (IIS rejects
-// them with an HTML error page) but work inside $batch, and that / and \ fail by any route.
+// them with an HTML error page) but work inside $batch, and that / and \ fail by any route. A 2026-12-02 probe (#84)
+// found that every other ASCII punctuation character works directly and inside $batch, including those .NET
+// percent-encodes in a path (" < > ^ ` { | }) and those it leaves as they are (: * [ ] ~ ! $ ; = , @).
 // Needs Dataverse:AccountAlternateKeyColumn. Records are deleted by the tests or by the fixture.
 [Collection("Dataverse Integration Tests")]
 [Trait("Requires", "AccountAlternateKey")]
@@ -19,7 +21,9 @@ public class AlternateKeyTests : IClassFixture<DataverseTestFixture>
 
     public static TheoryData<string> AddressableValues =>
     [
-        "plain", "a b", "o'b", "a&b", "a+b", "a?b", "a#b", "50%", "a:b", "a*b", "a<b>", "é日本", "a=b;c,d", "a(b)@c"
+        "plain", "a b", "o'b", "a&b", "a+b", "a?b", "a#b", "50%", "a:b", "a*b", "a<b>", "é日本", "a=b;c,d", "a(b)@c",
+        // #84: the rest of ASCII punctuation, sent directly.
+        "a\"b", "a|b", "a{b}", "a[b]", "a^b", "a`b", "a~b", "a!b", "a$b"
     ];
 
     [Theory]

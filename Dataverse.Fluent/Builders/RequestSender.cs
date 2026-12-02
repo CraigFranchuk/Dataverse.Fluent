@@ -18,7 +18,9 @@ namespace Dataverse.Fluent.Builders;
 /// (400, then 414), well below the documented 32,768; inside <c>$batch</c> a URL of up to 64,000 characters worked.
 /// For example, a filter with about 700 IDs in an <c>In</c> list, or a FetchXML query with about 500.</item>
 /// <item>Its path holds an alternate key containing <c>&amp;</c>, <c>?</c> or <c>+</c>, which IIS rejects in a path
-/// with an HTML error page.</item>
+/// with an HTML error page. Every other ASCII punctuation character in a key works in a direct request (checked
+/// 2026-12-02, #84): <c>" &lt; &gt; ^ ` { | }</c>, which .NET percent-encodes, and <c>: * [ ] ~ ! $ ; = , @</c>, which
+/// it does not. <c>/</c> and <c>\</c> fail by any route and are rejected by <see cref="AlternateKeyFormatter"/>.</item>
 /// </list>
 /// A URL longer than <see cref="MaxBatchedUrlLength"/> cannot be sent at all: Dataverse fails to parse it even inside a
 /// batch ("Invalid URI: The Uri string is too long", the .NET <see cref="Uri"/> limit of 65,519 characters).
