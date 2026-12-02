@@ -114,6 +114,47 @@ public class AggregateTests : IClassFixture<DataverseTestFixture>
         Assert.Contains(rows, r => r.StateCode == 0 && r.State == "Active");
     }
 
+    [EntitySet("accounts")]
+    private sealed class CurrencyAccount
+    {
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("statecode")] public int StateCode { get; set; }
+        [JsonPropertyName("transactioncurrencyid")] public Currency? Currency { get; set; }
+    }
+
+    [DataverseEntity("transactioncurrency", "transactioncurrencies")]
+    private sealed class Currency
+    {
+        [JsonPropertyName("currencyname")] public string? CurrencyName { get; set; }
+    }
+
+    private sealed class ByCurrency
+    {
+        [JsonPropertyName("statecode")] public int? StateCode { get; set; }
+        [JsonPropertyName("transactioncurrency_currencyname")] public string? CurrencyName { get; set; }
+        [JsonPropertyName("n")] public int? Count { get; set; }
+    }
+
+    [Fact]
+    public async Task GroupBy_AColumnOfARelatedRecord_CountsTheRecordsThatHaveOne()
+    {
+        // Read-only: groups existing accounts named A... by state and currency name, through the currency lookup.
+        var withCurrency = Assert.Single(await _fixture.Client.Aggregate<Account>()
+            .Where("startswith(name,'A') and _transactioncurrencyid_value ne null")
+            .Count("n")
+            .GetListAsync<ByCurrency>(Ct)).Count;
+
+        var rows = await _fixture.Client.Aggregate<CurrencyAccount>()
+            .Where(a => a.Name!.StartsWith("A"))
+            .GroupBy(a => new { a.StateCode, a.Currency!.CurrencyName })
+            .Count("n")
+            .GetListAsync<ByCurrency>(Ct);
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.False(string.IsNullOrEmpty(r.CurrencyName)));
+        Assert.Equal(withCurrency, rows.Sum(r => r.Count));
+    }
+
     [Fact]
     public async Task AnAggregateOverNoRows_IsReadIntoNullableProperties()
     {

@@ -99,20 +99,36 @@ public sealed class AggregateBuilder<T>
 
     /// <summary>
     /// Adds one or more grouping properties to a <c>groupby((...))</c> transform.
-    /// Can be a single property (e.g., x =&gt; x.Industry) or a projection of several
-    /// (e.g., x =&gt; new { x.Industry, x.StateCode }).
+    /// Can be a single property (e.g., x =&gt; x.Industry), a projection of several
+    /// (e.g., x =&gt; new { x.Industry, x.StateCode }), or a column of a related record reached through a single-valued
+    /// navigation property (e.g., x =&gt; x.Currency!.CurrencyName, sent as <c>transactioncurrencyid/currencyname</c>).
     /// </summary>
     /// <typeparam name="TKey">The property or projection type.</typeparam>
     /// <param name="keySelector">Lambda expression selecting the grouping property or properties.</param>
+    /// <remarks>
+    /// A column of a related record is how to group by a lookup, which <c>$apply</c> cannot group by directly. As checked
+    /// against Dataverse on 2026-12-02:
+    /// <list type="bullet">
+    /// <item>It comes back named <c>{related table}_{column}</c>, such as <c>transactioncurrency_currencyname</c>: map the
+    /// result property to that name.</item>
+    /// <item>Records whose lookup is empty are left out of every group, so counts and sums cover only records that have a
+    /// related record.</item>
+    /// <item>A path to a user (<c>owninguser</c>, <c>createdby</c>) fails inside Dataverse. Group those with a FetchXML
+    /// aggregate.</item>
+    /// </list>
+    /// </remarks>
     /// <exception cref="NotSupportedException">A selected property is a lookup: OData <c>$apply</c> cannot group by a
-    /// lookup's value. Use a FetchXML aggregate instead.</exception>
+    /// lookup's value. Group by a column of the related record instead.</exception>
+    /// <exception cref="ArgumentException">A selected member is not a column, or is a related record's lookup, a collection,
+    /// or more than one related record away, which Dataverse refuses.</exception>
     public AggregateBuilder<T> GroupBy<TKey>(Expression<Func<T, TKey>> keySelector)
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        foreach (var name in MemberPathExtractor.GetColumnNames(keySelector))
+        foreach (var name in GroupByColumns.Read<T>(keySelector))
         {
-            ThrowIfLookup(name);
+            if (!name.Contains('/', StringComparison.Ordinal))
+                ThrowIfLookup(name);
             if (!_groupByProperties.Contains(name))
             {
                 _groupByProperties.Add(name);
@@ -349,10 +365,9 @@ public sealed class AggregateBuilder<T>
         if (propertyName.Length > "__value".Length && propertyName.StartsWith('_') && propertyName.EndsWith("_value", StringComparison.Ordinal))
         {
             throw new NotSupportedException(
-                $"'{propertyName}' is a lookup, which OData $apply cannot group or aggregate by. Use a FetchXML aggregate, " +
-                "which supports lookups (client.Fetch<T>(fetchXml) with <fetch aggregate=\"true\">). AggregateBuilder cannot " +
-                "group by a column of the related record; a $apply such as groupby((primarycontactid/fullname)) has to be " +
-                "sent yourself, through client.Transport.");
+                $"'{propertyName}' is a lookup, which OData $apply cannot group or aggregate by. Group by a column of the " +
+                "related record through its navigation property, such as GroupBy(a => a.PrimaryContact!.FullName), or use a " +
+                "FetchXML aggregate, which supports lookups (client.Fetch<T>(fetchXml) with <fetch aggregate=\"true\">).");
         }
     }
 

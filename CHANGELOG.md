@@ -478,6 +478,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   typed: a variable number of conditions cannot be written as one lambda. It takes a list, which can be written inline: `WhereAny([a => ..., a => ...])`. The
   predicates are combined into one before translation, so a member that is always true makes the group add no filter, one
   that is always false drops out, a group that is always false throws as `Where` does, and an empty list throws.
+- Added: `AggregateBuilder<T>.GroupBy` takes a column of a related record, reached through a single-valued navigation
+  property: `GroupBy(a => a.Currency!.CurrencyName)` sends `groupby((transactioncurrencyid/currencyname))`
+  ([#124](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/124)). It is how to group by a lookup, which `$apply`
+  cannot group by directly; the lookup error now points at it. No member is added. As checked against Dataverse: the
+  value comes back named `{related table}_{column}` (`transactioncurrency_currencyname`); **records whose lookup is empty
+  are left out of every group**, so counts and sums cover only records with a related record; and a path to a user
+  (`createdby`, `owninguser`) fails inside Dataverse. A collection, a lookup of the related record, and a path more than
+  one level deep, which Dataverse refuses, throw `ArgumentException`.
 - Added: `AggregateBuilder<T>.IncludeFormattedValues()`
   ([#123](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/123)). It returns the label of a grouped choice column
   (`statecode` 0 as `Active`) and the display form of an aggregate, read with a result property named
