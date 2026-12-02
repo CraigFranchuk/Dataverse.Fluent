@@ -115,7 +115,7 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void Select_WithEmptyArray_ClearsSelectProperties()
+    public void Select_WithEmptyArray_SelectsNothing()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -210,26 +210,21 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void Select_CalledTwice_ReplacesFirstSelection()
+    public async Task Select_CalledTwice_AddsToTheFirstSelection()
     {
+        // A second Select used to replace the first here, while it added to it on a query (#105).
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
         var accountId = Guid.NewGuid();
+        handler.AddJsonResponse(_ => true, new { accountid = accountId, name = "A", revenue = 1000000 });
 
-        handler.AddJsonResponse(
-            req => req.DecodedUrl().Contains("$select=revenue") &&
-                   !req.RequestUri.ToString().Contains("name"),
-            new { accountid = accountId, revenue = 1000000 }
-        );
-
-        var result = client.Entity<TestAccount>()
+        await client.Entity<TestAccount>()
             .WithId(accountId)
-            .Select(a => a.Name)  // First selection
-            .Select(a => a.Revenue)  // Second selection should replace
-            .RetrieveAsync()
-            .Result;
+            .Select(a => a.Name)
+            .Select(a => new { a.Revenue, a.Name })
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
-        Assert.NotNull(result);
+        Assert.Equal("name,revenue", Assert.Single(handler.Requests).QueryOption("$select"));
     }
 
     [Fact]

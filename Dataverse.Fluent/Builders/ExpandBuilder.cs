@@ -14,7 +14,7 @@ public sealed class ExpandBuilder<TParent, TRelated>
     private readonly string _navigationProperty;
     private readonly List<string> _selectProperties = [];
     private readonly List<string> _filters = [];
-    private string? _orderBy;
+    private readonly List<string> _orderBy = [];
     private int? _top;
 
     internal ExpandBuilder(string navigationProperty)
@@ -23,25 +23,27 @@ public sealed class ExpandBuilder<TParent, TRelated>
     }
 
     /// <summary>
-    /// Adds $select to the expansion using raw property names.
+    /// Adds columns to the expansion's $select using raw property names. Repeated calls add to the columns already
+    /// selected; a column selected twice is sent once.
     /// </summary>
     public ExpandBuilder<TParent, TRelated> Select(params string[] properties)
     {
         if (properties?.Length > 0)
         {
-            _selectProperties.AddRange(properties);
+            ODataQueryOptions.AddSelect(_selectProperties, properties);
         }
         return this;
     }
 
     /// <summary>
-    /// Adds $select to the expansion using a lambda expression.
+    /// Adds columns to the expansion's $select using a lambda expression. Repeated calls add to the columns already
+    /// selected; a column selected twice is sent once.
     /// </summary>
     public ExpandBuilder<TParent, TRelated> Select<TProjection>(Expression<Func<TRelated, TProjection>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        _selectProperties.AddRange(MemberPathExtractor.GetColumnNames(selector));
+        ODataQueryOptions.AddSelect(_selectProperties, MemberPathExtractor.GetColumnNames(selector));
         return this;
     }
 
@@ -75,30 +77,30 @@ public sealed class ExpandBuilder<TParent, TRelated>
     }
 
     /// <summary>
-    /// Adds $orderby to the expansion using a raw OData orderby string.
+    /// Adds sort keys to the expansion's $orderby using a raw OData orderby string. Repeated calls add keys after the
+    /// earlier ones; a key given twice is sent once.
     /// </summary>
+    /// <exception cref="ArgumentException">A column is already sorted in the other direction.</exception>
     public ExpandBuilder<TParent, TRelated> OrderBy(string orderBy)
     {
         if (!string.IsNullOrWhiteSpace(orderBy))
         {
-            _orderBy = orderBy;
+            ODataQueryOptions.AddOrderBy(_orderBy, [orderBy]);
         }
         return this;
     }
 
     /// <summary>
-    /// Adds $orderby to the expansion using a lambda expression.
+    /// Adds sort keys to the expansion's $orderby using a lambda expression. Repeated calls add keys after the earlier
+    /// ones; a key given twice is sent once.
     /// </summary>
+    /// <exception cref="ArgumentException">A column is already sorted in the other direction.</exception>
     public ExpandBuilder<TParent, TRelated> OrderBy<TKey>(Expression<Func<TRelated, TKey>> keySelector, bool descending = false)
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        var propertyNames = MemberPathExtractor.GetColumnNames(keySelector);
-        if (propertyNames.Count > 0)
-        {
-            var direction = descending ? " desc" : " asc";
-            _orderBy = string.Join(",", propertyNames.Select(p => p + direction));
-        }
+        var direction = descending ? " desc" : " asc";
+        ODataQueryOptions.AddOrderBy(_orderBy, MemberPathExtractor.GetColumnNames(keySelector).Select(p => p + direction));
         return this;
     }
 
@@ -128,9 +130,9 @@ public sealed class ExpandBuilder<TParent, TRelated>
             nestedOptions.Add($"$filter={filter}");
         }
 
-        if (!string.IsNullOrWhiteSpace(_orderBy))
+        if (_orderBy.Count > 0)
         {
-            nestedOptions.Add($"$orderby={_orderBy}");
+            nestedOptions.Add($"$orderby={string.Join(",", _orderBy)}");
         }
 
         if (_top.HasValue)

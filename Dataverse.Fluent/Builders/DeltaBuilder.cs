@@ -50,7 +50,8 @@ public sealed class DeltaBuilder<T>
     }
 
     /// <summary>
-    /// Adds $select clause to specify which properties to retrieve.
+    /// Adds columns to <c>$select</c>. Repeated calls add to the columns already selected; a column selected twice is
+    /// sent once.
     /// </summary>
     /// <param name="properties">Array of property names to select.</param>
     /// <returns>The current builder instance for chaining.</returns>
@@ -58,7 +59,7 @@ public sealed class DeltaBuilder<T>
     {
         if (properties?.Length > 0)
         {
-            _options.Select.AddRange(properties);
+            ODataQueryOptions.AddSelect(_options.Select, properties);
         }
         return this;
     }

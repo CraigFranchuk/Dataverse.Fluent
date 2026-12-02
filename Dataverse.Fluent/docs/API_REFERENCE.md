@@ -78,9 +78,9 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | Method | Purpose |
 |--------|---------|
 | `Where(predicate)`, `Where(string)` | `$filter`; repeated calls are combined with `and` |
-| `Select(selector)`, `Select(params string[])` | `$select` |
-| `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby` |
-| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`, with nested select, filter, order and top through `ExpandBuilder` |
+| `Select(selector)`, `Select(params string[])` | `$select`; repeated calls add columns, and a column selected twice is sent once |
+| `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby`; repeated calls add sort keys after the earlier ones. Sorting a column already sorted the other way throws |
+| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`, with nested select, filter, order and top through `ExpandBuilder`, whose options repeat by the same rules. Expanding a navigation property twice throws |
 | `Top(n)` | `$top`: caps the total number of rows |
 | `PageSize(n)` | `Prefer: odata.maxpagesize` (1 to 5,000) |
 | `Count()` | Request `@odata.count` |
@@ -114,7 +114,9 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 
 ### `EntityReadBuilder<T>`
 
-`Select`, `SelectAll()` (the columns the POCO maps), `Expand`, `IncludeFormattedValues`, then:
+`Select`, `SelectAll()` (the columns the POCO maps), `Expand`, `IncludeFormattedValues`, then the terminals below. `Select`,
+`SelectAll()` and `Expand` repeat as they do on a query: each call adds to the earlier ones.
+
 
 | Terminal | Returns |
 |----------|---------|
