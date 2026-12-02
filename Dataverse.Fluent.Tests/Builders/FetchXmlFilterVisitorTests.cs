@@ -62,6 +62,27 @@ namespace Dataverse.Fluent.Tests.Builders
             Assert.Contains($"value=\"{expected}\"", filter);
         }
 
+        // A char was written as a plain value, so %, _ and [ stayed wildcards: Contains('%') was like "%%%" (#51).
+        [Fact]
+        public void ToFetchXmlFilter_WithACharAsTheText_EscapesLikeWildcardsAndXml()
+        {
+            Assert.Contains("value=\"%[%]%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains('%')));
+            Assert.Contains("value=\"[_]%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.StartsWith('_')));
+            Assert.Contains("value=\"%[[]\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.EndsWith('[')));
+            Assert.Contains("value=\"%&amp;%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains('&')));
+        }
+
+        // Null text was sent as the text "null" (like "%null%"); string.Contains(null) throws.
+        [Fact]
+        public void ToFetchXmlFilter_StringFunctionWithNullText_Throws()
+        {
+            string? text = null;
+
+            var ex = Assert.Throws<ArgumentNullException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains(text!)));
+
+            Assert.Contains("the text given to Contains is null", ex.Message);
+        }
+
         [Fact]
         public void ToFetchXmlFilter_WithStartsWith_EscapesWildcardsAndXml()
         {

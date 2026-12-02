@@ -165,6 +165,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   a constant, or with a captured flag, is now the condition or its negation in both OData and FetchXML filters:
   `x.Name.Contains("a") == false` is sent as `!x.Name.Contains("a")`. A FetchXML filter that compares two conditions
   with each other (`(x.A > 1) == (x.B > 2)`) has no translation and now throws `NotSupportedException`.
+- Fixed: `Contains`, `StartsWith` and `EndsWith` with a `char` did not escape wildcards
+  ([#51](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/51)). `Where(x => x.Name.Contains('%'))` matched
+  every record and `StartsWith('_')` every record with a name, in OData and FetchXML filters, because only a `string`
+  was escaped. A `char` is now escaped like a string and matches literally. Null text
+  (`x.Name.Contains(value)` with `value` null) was sent as `contains(name, null)`, and in FetchXML as the text "null",
+  which matched names containing "null"; it now throws `ArgumentNullException`, as `string.Contains` does.
 
 ### Dataverse.Fluent.Schema
 

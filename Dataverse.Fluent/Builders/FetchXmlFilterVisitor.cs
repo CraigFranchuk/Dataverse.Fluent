@@ -204,23 +204,12 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             _ => throw new NotSupportedException($"String method '{node.Method.Name}' is not supported in FetchXML filters.")
         };
 
-        StringPattern.ThrowIfColumn(node);
+        // The like operator treats %, _ and [ as wildcards; they are escaped so the text matches literally, as
+        // string.Contains does.
+        var text = EscapeXml(ODataLiteral.EscapeLikeWildcards(StringPattern.Text(node)));
 
         Visit(node.Object);
         var target = _operandStack.Pop();
-
-        // The like operator treats %, _ and [ as wildcards; they are escaped so the text matches literally, as
-        // string.Contains does.
-        string text;
-        if (node.Arguments[0] is ConstantExpression { Value: string literal })
-        {
-            text = EscapeXml(ODataLiteral.EscapeLikeWildcards(literal));
-        }
-        else
-        {
-            Visit(node.Arguments[0]);
-            text = _operandStack.Pop().Text;
-        }
 
         _operandStack.Push(new Operand(
             $"<condition attribute=\"{target.Text}\" operator=\"like\" value=\"{string.Format(CultureInfo.InvariantCulture, pattern, text)}\" />"));
