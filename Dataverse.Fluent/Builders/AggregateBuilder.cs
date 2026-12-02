@@ -80,7 +80,7 @@ public sealed class AggregateBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(keySelector);
 
-        foreach (var name in MemberPathExtractor.GetPropertyNames(keySelector))
+        foreach (var name in MemberPathExtractor.GetColumnNames(keySelector))
         {
             ThrowIfLookup(name);
             if (!_groupByProperties.Contains(name))
@@ -232,7 +232,7 @@ public sealed class AggregateBuilder<T>
 
     private static string ExtractSinglePropertyName<TProperty>(Expression<Func<T, TProperty>> selector)
     {
-        var names = MemberPathExtractor.GetPropertyNames(selector);
+        var names = MemberPathExtractor.GetColumnNames(selector);
         if (names.Count != 1)
         {
             throw new ArgumentException("Aggregate selector must reference exactly one property.", nameof(selector));

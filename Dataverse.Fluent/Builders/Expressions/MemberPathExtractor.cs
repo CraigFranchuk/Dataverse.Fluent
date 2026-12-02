@@ -45,6 +45,83 @@ internal static class MemberPathExtractor
     }
 
     /// <summary>
+    /// Returns the OData names of the columns a selector names, for <c>$select</c>, <c>$orderby</c> and <c>$apply</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">A member is not a column or a lookup (see <see cref="GetColumns"/>).</exception>
+    public static List<string> GetColumnNames(LambdaExpression selector)
+        => GetColumns(selector).ConvertAll(ODataPropertyNameCache.GetODataPropertyName);
+
+    /// <summary>
+    /// Returns the members a selector names, in the order written, when each is a column or a lookup: something a
+    /// query can select, sort, group or aggregate by.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// A member is a navigation property, which holds related records, or is not mapped to a column: a computed property,
+    /// one marked <c>[JsonIgnore]</c> or <c>[JsonExtensionData]</c>, or one that reads an annotation such as a formatted
+    /// value. <c>SelectAll()</c> leaves these out, and sent as a column they name nothing in the table.
+    /// </exception>
+    public static List<MemberInfo> GetColumns(LambdaExpression selector)
+    {
+        var members = GetMembers(selector);
+        foreach (var member in members)
+            ThrowIfNotAColumn(selector, member);
+        return members;
+    }
+
+    /// <summary>
+    /// Returns the property a single-property lambda names, when it is a column or a lookup (see <see cref="GetColumns"/>).
+    /// </summary>
+    public static PropertyInfo GetColumn(LambdaExpression selector)
+    {
+        var property = GetProperty(selector);
+        ThrowIfNotAColumn(selector, property);
+        return property;
+    }
+
+    private static void ThrowIfNotAColumn(LambdaExpression selector, MemberInfo member)
+    {
+        var recordType = selector.Parameters[0].Type;
+        var metadata = EntityTypeMetadata.For(recordType);
+        if (metadata.Find(member) is not { } mapped)
+            return;
+
+        var name = $"{recordType.Name}.{member.Name}";
+        var why = mapped.Kind switch
+        {
+            EntityMemberKind.Navigation =>
+                $"{name} is a navigation property: it holds related records, not a column. Read it with Expand(x => x.{member.Name}).",
+            EntityMemberKind.Ignored when EntityTypeMetadata.IsComputed(recordType, mapped.Property) =>
+                $"{name} has no set or init accessor, so it is computed rather than a column. Map it with [DataverseColumn] if it is one.",
+            EntityMemberKind.Ignored =>
+                $"{name} is not a column ([JsonIgnore] or [JsonExtensionData]).",
+            EntityMemberKind.Column when EntityMember.IsAnnotation(mapped.Name) =>
+                $"{name} reads the annotation '{mapped.Name}', not a column. {HowToReadAnnotation(metadata, mapped.Name)}",
+            _ => null
+        };
+
+        if (why is not null)
+            throw new ArgumentException($"{why} It cannot be selected, sorted, grouped or aggregated by in '{selector}'.", nameof(selector));
+    }
+
+    // An annotation is returned with the column it annotates ("createdon@OData.Community.Display.V1.FormattedValue"), or
+    // with the record ("@odata.etag"). Says which column to select, by its property when the model maps it.
+    private static string HowToReadAnnotation(EntityTypeMetadata metadata, string annotationName)
+    {
+        var at = annotationName.IndexOf('@', StringComparison.Ordinal);
+        var column = annotationName[..at];
+        if (column.Length == 0)
+            return "Dataverse returns it with the record.";
+
+        var target = metadata.Members.FirstOrDefault(m => m.Kind != EntityMemberKind.Navigation && string.Equals(m.Name, column, StringComparison.Ordinal)) is { } owner
+            ? $"{metadata.Type.Name}.{owner.Property.Name}"
+            : $"the column '{column}'";
+
+        return annotationName.AsSpan(at + 1).Equals(ODataPaging.FormattedValueAnnotation, StringComparison.Ordinal)
+            ? $"Select {target} and call IncludeFormattedValues() to fill it."
+            : $"Select {target}; Dataverse returns the annotation with it.";
+    }
+
+    /// <summary>
     /// Returns the members selected by a single-member or projection lambda, in the order written.
     /// </summary>
     public static List<MemberInfo> GetMembers(LambdaExpression selector)

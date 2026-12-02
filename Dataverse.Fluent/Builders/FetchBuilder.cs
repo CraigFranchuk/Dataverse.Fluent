@@ -46,7 +46,7 @@ public sealed class FetchBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetProperty(selector));
+        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetColumn(selector));
         if (!_attributes.Contains(propertyName))
         {
             _attributes.Add(propertyName);
@@ -63,7 +63,7 @@ public sealed class FetchBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = MemberPathExtractor.GetMembers(selector).ConvertAll(EntityTypeMetadata.GetLogicalName);
+        var propertyNames = MemberPathExtractor.GetColumns(selector).ConvertAll(EntityTypeMetadata.GetLogicalName);
         foreach (var propertyName in propertyNames)
         {
             if (!_attributes.Contains(propertyName))
@@ -114,7 +114,7 @@ public sealed class FetchBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetProperty(selector));
+        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetColumn(selector));
         _orders.Add((propertyName, descending));
         
         return this;

@@ -375,6 +375,17 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   left out. `PagedResult<T>` now has `IncludesFormattedValues`, and the next page is requested with the page size and
   formatted values of the page before it. To continue a query from a link kept elsewhere, as a web request might, build
   the page from its parts: `new PagedResult<T>([], nextLink, null, pageSize, includesFormattedValues)`.
+- **Breaking:** a lambda that selects, sorts, groups or aggregates by a property that is not a column throws
+  `ArgumentException` ([#104](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/104)). A navigation property, a
+  computed property (no `set` or `init` and no mapping), a `[JsonIgnore]` or `[JsonExtensionData]` property, and a
+  property that reads an annotation were sent as columns: `Select(a => new { a.Name, a.Contacts })` sent
+  `$select=name,contact_customer_accounts`, and `Select(a => a.CreatedOnFormatted)` sent
+  `$select=createdon@OData.Community.Display.V1.FormattedValue`, neither of which names a column. `SelectAll()` already
+  left them out (#24, #30); the lambdas now agree with it. This covers `Select` and `OrderBy` on queries and expands,
+  `Select` on a retrieve, `ReturnRepresentation(selector)`, `GroupBy` and the aggregates, and `FetchBuilder`'s
+  `AddAttribute`, `AddAttributes` and `AddOrder`. The message names the property and what to do instead: for a
+  navigation property, `Expand`; for a formatted value, select the column it formats and call
+  `IncludeFormattedValues()`. A get-only property mapped with `[DataverseColumn]` is still a column.
 
 ### Dataverse.Fluent.Schema
 

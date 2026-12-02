@@ -119,7 +119,7 @@ internal sealed class EntityRequest
     // Extracts the OData property names from a projection: e => e.Name, e => new { e.Name, e.Revenue }
     // or e => new Dto { Name = e.Name }.
     public static List<string> ExtractPropertyNames(LambdaExpression selector)
-        => MemberPathExtractor.GetPropertyNames(selector);
+        => MemberPathExtractor.GetColumnNames(selector);
 
     // Extracts the JSON property name from a simple property accessor on any type
     public static string GetJsonPropertyName(LambdaExpression propertyExpression)
