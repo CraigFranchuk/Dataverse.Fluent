@@ -178,6 +178,92 @@ public class WriteSafeResilienceTests
         Assert.Single(primary.Requests);
     }
 
+    // ────────── Batches that only read (#76) ──────────
+
+    private static StubHandler FailsOnceThenAnswersABatch(string body) => new((_, n) =>
+    {
+        if (n == 1)
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        var part = "Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n"
+                   + $"HTTP/1.1 200 OK\r\nContent-Type: application/json; odata.metadata=minimal\r\n\r\n{body}\r\n";
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($"--batchresponse_1\r\n{part}--batchresponse_1--\r\n", System.Text.Encoding.UTF8, "multipart/mixed")
+        };
+    });
+
+    [Fact]
+    public async Task ARetrieveSentInsideBatch_On503_IsRetried()
+    {
+        // A key with an ampersand is sent as a GET inside POST $batch (see RequestSender); it is still a read.
+        var primary = FailsOnceThenAnswersABatch("""{"name":"Special"}""");
+        var client = CreateDiClient(primary);
+
+        var account = await client.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Special", account!.Name);
+        Assert.Equal(2, primary.Requests.Count);
+        Assert.All(primary.Requests, r => Assert.Equal(HttpMethod.Post, r.Method));
+    }
+
+    [Fact]
+    public async Task ALongQuerySentInsideBatch_On503_IsRetried_WithOptions()
+    {
+        // WithOptions copies the batch to add its headers; the copy is still known to be read-only.
+        var ids = Enumerable.Range(0, 1000).Select(_ => Guid.NewGuid()).ToList();
+        var primary = FailsOnceThenAnswersABatch("""{"value":[{"name":"A"}]}""");
+        var client = CreateDiClient(primary).WithOptions(o => o.BypassPowerAutomateFlows = true);
+
+        var rows = await client.Query<TestAccount>().Where(a => ids.Contains(a.AccountId)).GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("A", Assert.Single(rows).Name);
+        Assert.Equal(2, primary.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ABatchOfRetrieves_On503_IsRetried()
+    {
+        var primary = FailsOnceThenAnswersABatch("""{"name":"A"}""");
+        var client = CreateDiClient(primary);
+
+        var result = await client.Batch().AddRetrieve<TestAccount>(Guid.NewGuid()).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(2, primary.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ABatchWithAWriteAmongRetrieves_On503_IsNotResent()
+    {
+        var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var client = CreateDiClient(primary);
+
+        await Assert.ThrowsAsync<DataverseException>(() => client.Batch()
+            .AddRetrieve<TestAccount>(Guid.NewGuid())
+            .AddCreate(new TestAccount { Name = "x" })
+            .AddRetrieve<TestAccount>(Guid.NewGuid())
+            .ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Single(primary.Requests);
+    }
+
+    [Fact]
+    public async Task AnUpdateSentInsideBatch_On503_IsNotResent()
+    {
+        var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var client = CreateDiClient(primary);
+
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .Set(x => x.Name, "x")
+            .UpdateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Single(primary.Requests);
+    }
+
     [Fact]
     public async Task EveryRetryAttempt_GetsAnAuthorizationHeader()
     {

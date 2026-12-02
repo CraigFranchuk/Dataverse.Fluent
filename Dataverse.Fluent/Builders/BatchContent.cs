@@ -53,6 +53,17 @@ internal sealed class BatchContent : MultipartContent
     }
 
     /// <summary>
+    /// Whether every operation is a GET, so the batch changes nothing and can be sent again after a failure that
+    /// leaves it unknown whether Dataverse processed it (see <see cref="DataverseResiliencePipeline.ShouldRetry"/>).
+    /// </summary>
+    internal bool IsReadOnly => _items.All(item => item switch
+    {
+        BatchBuilder.StandaloneItem standalone => standalone.Request.Method == HttpMethod.Get,
+        BatchBuilder.ChangeSet changeSet => changeSet.Requests.Count == 0,
+        _ => false
+    });
+
+    /// <summary>
     /// Returns the same batch with <paramref name="headers"/> written into every part. A header an operation sets
     /// itself takes precedence, and so does one already added by an earlier call: the request reaches the transport
     /// of the newest <c>WithOptions</c> call first.
