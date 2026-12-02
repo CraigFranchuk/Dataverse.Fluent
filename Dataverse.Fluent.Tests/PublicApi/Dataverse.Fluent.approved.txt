@@ -618,7 +618,6 @@ namespace Dataverse.Fluent.Builders
                 "TotalCount"})]
         public System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.List<T>, long?>> GetListWithCountAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(Dataverse.Fluent.Models.PagedResult<T> previousPage, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(string nextLink, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetPagedAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> IncludeFormattedValues(bool include = true) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> OrderBy(string orderBy) { }
@@ -791,8 +790,9 @@ namespace Dataverse.Fluent.Models
     }
     public class PagedResult<T>
     {
-        public PagedResult(System.Collections.Generic.List<T> items, string? nextLink, long? totalCount, int? pageSize = default) { }
+        public PagedResult(System.Collections.Generic.List<T> items, string? nextLink, long? totalCount, int? pageSize = default, bool includesFormattedValues = false) { }
         public bool HasMorePages { get; }
+        public bool IncludesFormattedValues { get; }
         public System.Collections.Generic.List<T> Items { get; }
         public string? NextLink { get; }
         public int? PageSize { get; }

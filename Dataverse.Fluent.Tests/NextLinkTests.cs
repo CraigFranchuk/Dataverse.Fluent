@@ -22,6 +22,9 @@ public class NextLinkTests
         };
     }
 
+    // A page whose next link is the given one, to fetch the page after it.
+    private static Dataverse.Fluent.Models.PagedResult<TestAccount> NextPage(string nextLink) => new([], nextLink, totalCount: null);
+
     [Fact]
     public async Task CrossHostNextLink_IsSentToTheConfiguredHost_AndLogged()
     {
@@ -30,7 +33,7 @@ public class NextLinkTests
         var client = new DataverseClient(BaseUrl, () => Task.FromResult("secret-token"), new HttpClient(handler), logger);
         handler.AddResponse(_ => true, Page(null, "A"));
 
-        await client.Query<TestAccount>().GetNextPageAsync("https://attacker.example.com/api/data/v9.2/testaccounts?$skiptoken=2");
+        await client.Query<TestAccount>().GetNextPageAsync(NextPage("https://attacker.example.com/api/data/v9.2/testaccounts?$skiptoken=2"));
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("test.crm.dynamics.com", request.Uri.Host);
@@ -65,7 +68,7 @@ public class NextLinkTests
         var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
         handler.AddResponse(_ => true, Page(null, "A"));
 
-        await client.Query<TestAccount>().GetNextPageAsync(nextLink);
+        await client.Query<TestAccount>().GetNextPageAsync(NextPage(nextLink));
 
         Assert.Equal($"{BaseUrl}/testaccounts?$skiptoken=2", Assert.Single(handler.Requests).Uri.ToString());
     }

@@ -270,7 +270,7 @@ var query = client.Query<Account>().OrderBy(a => a.Name).PageSize(50).Count();
 var page = await query.GetPagedAsync();
 Console.WriteLine($"{page.Items.Count} of {page.TotalCount}");
 while (page.HasMorePages)
-    page = await query.GetNextPageAsync(page);
+    page = await query.GetNextPageAsync(page);   // re-sends the page size and formatted values the page was requested with
 
 // Every row, one page at a time; Top() caps the total
 await foreach (var account in client.Query<Account>().StreamAsync(pageSize: 2000))
