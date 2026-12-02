@@ -332,7 +332,6 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(string filter) { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> WhereAny(params System.Linq.Expressions.Expression<System.Func<T, bool>>[] predicates) { }
     }
     public sealed class AnnotationBuilder
     {
@@ -445,7 +444,6 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
         public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(string filter) { }
         public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<TRelated, bool>>> predicates) { }
-        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> WhereAny(params System.Linq.Expressions.Expression<System.Func<TRelated, bool>>[] predicates) { }
     }
     public static class DataverseFunctions
     {
@@ -602,7 +600,6 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
         public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(string filter) { }
         public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<TRelated, bool>>> predicates) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> WhereAny(params System.Linq.Expressions.Expression<System.Func<TRelated, bool>>[] predicates) { }
     }
     public sealed class FetchBuilder<T>
     {
@@ -611,7 +608,6 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilterAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilterAny(params System.Linq.Expressions.Expression<System.Func<T, bool>>[] predicates) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
         public string BuildFetchXml() { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
@@ -666,7 +662,6 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(string filter) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> WhereAny(params System.Linq.Expressions.Expression<System.Func<T, bool>>[] predicates) { }
     }
 }
 namespace Dataverse.Fluent.Models

@@ -190,7 +190,8 @@ var named = await client.Query<Account>()
     .GetListAsync();
 ```
 
-`WhereAny` takes a list or several predicates, and is on queries, expands and aggregates; FetchXML has `AddFilterAny`.
+`WhereAny` takes a list (a short one can be written inline, `WhereAny([a => ..., a => ...])`), and is on queries, expands
+and aggregates; FetchXML has `AddFilterAny`.
 A member that is always true makes the group add no filter, and one that is always false drops out; an empty list
 throws.
 

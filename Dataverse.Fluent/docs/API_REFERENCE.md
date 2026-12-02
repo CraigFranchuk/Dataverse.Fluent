@@ -78,7 +78,7 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | Method | Purpose |
 |--------|---------|
 | `Where(predicate)`, `Where(string)` | `$filter`; repeated calls are combined with `and` |
-| `WhereAny(predicates)`, `WhereAny(params predicates)` | A `$filter` group joining a run-time list with `or`, combined with `and` against the rest. Also on expands and aggregates |
+| `WhereAny(predicates)` | A `$filter` group joining a run-time list with `or`, combined with `and` against the rest. Also on expands and aggregates |
 | `Select(selector)`, `Select(params string[])` | `$select`; repeated calls add columns, and a column selected twice is sent once |
 | `SelectAll()` | `$select` of every column the POCO maps (not its navigation, ignored or computed properties) |
 | `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby`; repeated calls add sort keys after the earlier ones. Sorting a column already sorted the other way throws |

@@ -73,18 +73,18 @@ public class WhereAnyTests
     }
 
     [Fact]
-    public async Task Query_TheParamsForm_MatchesTheListForm()
+    public async Task Query_AnInlineList_MatchesABuiltList()
     {
         Assert.Equal(
             await FilterOf(q => q.WhereAny(StartsWith("A", "B"))),
-            await FilterOf(q => q.WhereAny(a => a.Name!.StartsWith("A"), a => a.Name!.StartsWith("B"))));
+            await FilterOf(q => q.WhereAny([a => a.Name!.StartsWith("A"), a => a.Name!.StartsWith("B")])));
     }
 
     [Fact]
     public async Task Query_TwoGroups_AreEachParenthesisedAndCombinedWithAnd()
     {
         var filter = await FilterOf(q => q
-            .WhereAny(a => a.StateCode == 0, a => a.StateCode == 1)
+            .WhereAny([a => a.StateCode == 0, a => a.StateCode == 1])
             .WhereAny(StartsWith("A", "B")));
 
         Assert.Equal("(statecode eq 0 or statecode eq 1) and (startswith(name, 'A') or startswith(name, 'B'))", filter);
@@ -95,7 +95,7 @@ public class WhereAnyTests
     {
         var everything = true;
 
-        var filter = await FilterOf(q => q.Where(a => a.StateCode == 0).WhereAny(a => everything, a => a.Name == "A"));
+        var filter = await FilterOf(q => q.Where(a => a.StateCode == 0).WhereAny([a => everything, a => a.Name == "A"]));
 
         Assert.Equal("statecode eq 0", filter);
     }
@@ -105,7 +105,7 @@ public class WhereAnyTests
     {
         var never = false;
 
-        var filter = await FilterOf(q => q.WhereAny(a => never, a => a.Name == "A"));
+        var filter = await FilterOf(q => q.WhereAny([a => never, a => a.Name == "A"]));
 
         Assert.Equal("name eq 'A'", filter);
     }
@@ -116,7 +116,7 @@ public class WhereAnyTests
         var (client, _) = Create();
         var never = false;
 
-        Assert.Throws<NotSupportedException>(() => client.Query<AnyAccount>().WhereAny(a => never, a => never));
+        Assert.Throws<NotSupportedException>(() => client.Query<AnyAccount>().WhereAny([a => never, a => never]));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class WhereAnyTests
         var (client, _) = Create();
 
         Assert.Throws<ArgumentNullException>(() => client.Query<AnyAccount>().WhereAny((IEnumerable<Expression<Func<AnyAccount, bool>>>)null!));
-        Assert.Throws<ArgumentNullException>(() => client.Query<AnyAccount>().WhereAny(a => a.Name == "A", null!));
+        Assert.Throws<ArgumentNullException>(() => client.Query<AnyAccount>().WhereAny([a => a.Name == "A", null!]));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class WhereAnyTests
         // Dataverse refuses not() around a query function, inside a group as anywhere else.
         string[] names = ["A", "B"];
 
-        var filter = await FilterOf(q => q.WhereAny(a => !names.Contains(a.Name), a => a.StateCode == 1));
+        var filter = await FilterOf(q => q.WhereAny([a => !names.Contains(a.Name), a => a.StateCode == 1]));
 
         Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='name',PropertyValues=[\"A\",\"B\"]) or statecode eq 1", filter);
     }
@@ -157,8 +157,8 @@ public class WhereAnyTests
         var (client, handler) = Create();
 
         await client.Query<AnyAccount>()
-            .Expand(a => a.Contacts, e => e.WhereAny(c => c.FullName == "A", c => c.FullName == "B"))
-            .Expand(a => a.PrimaryContact, e => e.WhereAny(c => c.FullName == "C", c => c.FullName == "D"))
+            .Expand(a => a.Contacts, e => e.WhereAny([c => c.FullName == "A", c => c.FullName == "B"]))
+            .Expand(a => a.PrimaryContact, e => e.WhereAny([c => c.FullName == "C", c => c.FullName == "D"]))
             .GetListAsync(Ct);
 
         Assert.Equal(

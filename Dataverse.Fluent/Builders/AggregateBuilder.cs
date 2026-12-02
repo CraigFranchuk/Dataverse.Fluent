@@ -58,7 +58,8 @@ public sealed class AggregateBuilder<T>
     /// <summary>
     /// Adds a <c>filter(...)</c> group, applied before grouping and aggregation, that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
     /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
-    /// for a fixed one, write <c>||</c> inside one <c>Where</c>.
+    /// for a fixed one, write <c>||</c> inside one <c>Where</c>. A short list can be written inline:
+    /// <c>WhereAny([a =&gt; a.StateCode == 0, a =&gt; a.Revenue &gt; 1000])</c>.
     /// </summary>
     /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
     /// so it adds no filter; one that is always false drops out.</param>
@@ -74,10 +75,6 @@ public sealed class AggregateBuilder<T>
     public AggregateBuilder<T> WhereAny(IEnumerable<Expression<Func<T, bool>>> predicates)
         => Where(AnyOf.Combine(predicates, nameof(predicates)));
 
-    /// <summary>Adds conditions joined with <c>or</c>; see the overload that takes a list.</summary>
-    /// <param name="predicates">The conditions, at least one.</param>
-    public AggregateBuilder<T> WhereAny(params Expression<Func<T, bool>>[] predicates)
-        => WhereAny((IEnumerable<Expression<Func<T, bool>>>)predicates);
 
     /// <summary>
     /// Adds a leading <c>filter(...)</c> transform using a lambda expression converted to OData syntax.

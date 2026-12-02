@@ -106,10 +106,6 @@ public sealed class FetchBuilder<T>
     public FetchBuilder<T> AddFilterAny(IEnumerable<Expression<Func<T, bool>>> predicates)
         => AddFilter(AnyOf.Combine(predicates, nameof(predicates)));
 
-    /// <summary>Adds conditions joined with <c>or</c>; see the overload that takes a list.</summary>
-    /// <param name="predicates">The conditions, at least one.</param>
-    public FetchBuilder<T> AddFilterAny(params Expression<Func<T, bool>>[] predicates)
-        => AddFilterAny((IEnumerable<Expression<Func<T, bool>>>)predicates);
 
     /// <summary>
     /// Adds a filter condition using a predicate expression. Repeated calls are combined with <c>and</c>; write
