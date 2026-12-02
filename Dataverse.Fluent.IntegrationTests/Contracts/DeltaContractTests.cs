@@ -6,7 +6,8 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // Dataverse's change-tracking behaviour, as established on 2026-11-18. The library depends on each of these:
 // - DeltaBuilder has no Where/OrderBy/Top/Count: Dataverse rejects those options with change tracking (0x8006088a).
 // - DeltaBuilder.TryReadDeleted: a deletion is {"@odata.context": "...$deletedEntity", "id", "reason"}.
-// - DELTA_QUERIES.md: on a table with more rows than a page, the token comes only after the last page.
+// - DeltaBuilder.ExecuteAsync and DELTA_QUERIES.md: on a table with more rows than a page, the token comes only after
+//   the last page, so ExecuteAsync follows the next links.
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class DeltaContractTests : IClassFixture<DataverseTestFixture>
@@ -66,9 +67,9 @@ public class DeltaContractTests : IClassFixture<DataverseTestFixture>
         var ct = TestContext.Current.CancellationToken;
 
         // Account has more than 5,000 rows in the reference environment.
-        var first = await _fixture.Client.Delta<Account>().Select("accountid").ExecuteAsync(ct);
-        Assert.Null(first.DeltaToken);
-        Assert.NotNull(first.NextLink);
+        var first = await GetTrackedAsync("accounts?$select=accountid");
+        Assert.Null(first["@odata.deltaLink"]);
+        Assert.NotNull(first["@odata.nextLink"]);
 
         string? token = null;
         var pages = 0;
