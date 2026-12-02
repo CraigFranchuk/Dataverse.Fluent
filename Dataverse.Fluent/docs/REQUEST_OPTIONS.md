@@ -116,7 +116,7 @@ client. The options are validated when `WithOptions` is called. It throws `Argum
 - An ID is `Guid.Empty`.
 - A header name is not a valid HTTP token, or a value is not printable ASCII (a line break, another control
   character, or a character such as `é`). This applies to `SolutionUniqueName` too.
-- A header in `Headers` is one that a property already sets.
+- A header in `Headers` is one that a property sets, such as `CallerObjectId`, whether or not the property is set.
 - A header in `Headers` is one the client sets for each request itself: `Authorization`, `Accept`, `If-Match`,
   `If-None-Match`, `Content-ID`, a content header such as `Content-Type` or `Content-Length`, or a connection header
   such as `Host` or `Transfer-Encoding`. The message says what to use instead, such as `WithETag` for `If-Match`.

@@ -23,7 +23,8 @@ namespace Dataverse.Fluent;
 public sealed class DataverseClientOptions
 {
     /// <summary>
-    /// The Dataverse Web API URL, e.g. <c>https://yourorg.api.crm.dynamics.com/api/data/v9.2</c>. Must use HTTPS.
+    /// The Dataverse Web API URL, e.g. <c>https://yourorg.api.crm.dynamics.com/api/data/v9.2</c>. Must use HTTPS, include
+    /// the Web API path, and have no query string or fragment.
     /// </summary>
     public string BaseUrl { get; set; } = string.Empty;
 
@@ -78,6 +79,10 @@ public sealed class DataverseClientOptions
             errors.Add("BaseUrl is required.");
         else if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             errors.Add($"BaseUrl must be an absolute HTTPS URL (Dataverse requires HTTPS). Value: '{BaseUrl}'.");
+        else if (uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            errors.Add($"BaseUrl must not have a query string or fragment: each request's URL is appended to it. Value: '{BaseUrl}'.");
+        else if (uri.AbsolutePath.TrimEnd('/').Length == 0)
+            errors.Add($"BaseUrl must include the Web API path, e.g. https://{uri.Authority}/api/data/v9.2. Value: '{BaseUrl}'.");
 
         if (requireAuthentication)
         {

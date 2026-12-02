@@ -83,7 +83,7 @@ public sealed class DataverseRequestOptions
     /// <summary>
     /// Other headers to send with every request, such as one Dataverse adds after this release. Names are
     /// case-insensitive, and values must be printable ASCII. Rejected when <c>WithOptions</c> is called: a header that
-    /// a property of these options also sets, and one the client sets for each request itself (<c>Authorization</c>,
+    /// a property of these options sends, whether or not the property is set, and one the client sets for each request itself (<c>Authorization</c>,
     /// <c>Accept</c>, <c>If-Match</c>, <c>If-None-Match</c>, <c>Content-ID</c>, a content header such as
     /// <c>Content-Type</c>, or a connection header such as <c>Host</c>).
     /// </summary>
@@ -132,19 +132,39 @@ public sealed class DataverseRequestOptions
         {
             ValidateName(name);
             ThrowIfSetPerRequest(name);
-            if (headers.ContainsKey(name))
-                throw new ArgumentException($"The '{name}' header is set by a property of {nameof(DataverseRequestOptions)}; set it there, not in {nameof(Headers)}.");
+
+            // Rejected whether or not the property is set: the property validates the value, and the impersonation
+            // properties are alternatives, which a raw header would let a request carry both of.
+            if (PropertyOf.TryGetValue(name, out var property))
+                throw new ArgumentException($"The '{name}' header is set by the {property} property of {nameof(DataverseRequestOptions)}; set it there, not in {nameof(Headers)}.");
             headers[name] = ValidateValue(name, value);
         }
 
         return headers;
     }
 
+    // The header each property sends, and so may not be set in Headers.
+    private static readonly Dictionary<string, string> PropertyOf = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [BypassBusinessLogicHeader] = nameof(BypassBusinessLogic),
+        [BypassStepIdsHeader] = nameof(BypassPluginStepIds),
+        [BypassFlowsHeader] = nameof(BypassPowerAutomateFlows),
+        [SuppressDuplicateDetectionHeader] = nameof(DetectDuplicates),
+        [SolutionUniqueNameHeader] = nameof(SolutionUniqueName),
+        [CallerObjectIdHeader] = nameof(CallerObjectId),
+        [CallerSystemUserIdHeader] = nameof(CallerSystemUserId)
+    };
+
     private static string FormatBypass(BusinessLogicBypass bypass)
     {
         const BusinessLogicBypass known = BusinessLogicBypass.CustomSync | BusinessLogicBypass.CustomAsync;
         if ((bypass & ~known) != 0)
-            throw new ArgumentOutOfRangeException(nameof(bypass), bypass, $"{nameof(BypassBusinessLogic)} has an unknown value.");
+        {
+            // Like the other option checks, the message names the property; there is no parameter of the caller's to name.
+            throw new ArgumentException(
+                $"{nameof(BypassBusinessLogic)} has an unknown value: {(int)bypass}. Use {nameof(BusinessLogicBypass.CustomSync)}, " +
+                $"{nameof(BusinessLogicBypass.CustomAsync)}, or both.");
+        }
 
         return bypass switch
         {

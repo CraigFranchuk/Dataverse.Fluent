@@ -494,7 +494,43 @@ public class RequestOptionsTests
     {
         var client = new DataverseClient(new FakeTransport());
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => client.WithOptions(o => o.BypassBusinessLogic = (BusinessLogicBypass)4));
+        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.BypassBusinessLogic = (BusinessLogicBypass)4));
+
+        // Named after the property the caller set (#83), not a private parameter.
+        Assert.Contains("BypassBusinessLogic has an unknown value: 4", ex.Message);
+        Assert.Null(ex.ParamName);
+    }
+
+    // ────────── Headers a property sets (#83) ──────────
+
+    [Theory]
+    [InlineData("MSCRM.BypassBusinessLogicExecution", "BypassBusinessLogic")]
+    [InlineData("MSCRM.BypassBusinessLogicExecutionStepIds", "BypassPluginStepIds")]
+    [InlineData("MSCRM.SuppressCallbackRegistrationExpanderJob", "BypassPowerAutomateFlows")]
+    [InlineData("mscrm.suppressduplicatedetection", "DetectDuplicates")]
+    [InlineData("MSCRM.SolutionUniqueName", "SolutionUniqueName")]
+    [InlineData("CallerObjectId", "CallerObjectId")]
+    [InlineData("MSCRMCallerID", "CallerSystemUserId")]
+    public void AHeaderAPropertySets_IsRejected_EvenWhenThePropertyIsNot(string header, string property)
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.Headers[header] = "value"));
+
+        Assert.Contains($"set by the {property} property", ex.Message);
+    }
+
+    [Fact]
+    public void ARawImpersonationHeader_CannotBeAddedToTheOtherImpersonation()
+    {
+        // Both impersonation headers would have been sent, one of them unvalidated.
+        var client = new DataverseClient(new FakeTransport());
+
+        Assert.Throws<ArgumentException>(() => client.WithOptions(o =>
+        {
+            o.CallerSystemUserId = SystemUserId;
+            o.Headers["CallerObjectId"] = "not-a-guid";
+        }));
     }
 
     [Theory]

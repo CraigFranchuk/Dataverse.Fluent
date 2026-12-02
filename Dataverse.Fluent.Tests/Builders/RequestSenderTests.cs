@@ -63,6 +63,66 @@ public class RequestSenderTests
         Assert.Null(result.Id);
     }
 
+    // ────────── The response of a request sent inside $batch (#83) ──────────
+
+    [Fact]
+    public async Task ARequestSentInsideBatch_GetsTheOperationsHeaders()
+    {
+        var transport = new FakeTransport
+        {
+            Respond = _ => BatchResponse("200 OK",
+                "ETag: W/\"123\"\r\nPreference-Applied: odata.include-annotations=\"*\"\r\nREQ_ID: 5a9c\r\nOData-Version: 4.0\r\nContent-Length: 17\r\n",
+                """{"name":"Special"}""")
+        };
+
+        using var response = await RequestSender.SendAsync(transport,
+            new DataverseRequest(HttpMethod.Get, "testaccounts(accountnumber='a%26b')"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("W/\"123\"", response.GetHeader("ETag"));
+        Assert.Equal("odata.include-annotations=\"*\"", response.GetHeader("Preference-Applied"));
+        Assert.Equal("5a9c", response.GetHeader("REQ_ID"));
+        Assert.Equal("4.0", response.GetHeader("OData-Version"));
+        Assert.Equal("application/json; odata.metadata=minimal", response.GetHeader("Content-Type"));
+        // The length is the body's, not the part's own header (which no longer matches once the body is text).
+        Assert.Equal(18, response.Message.Content.Headers.ContentLength);
+        Assert.Equal("Special", (await response.ReadJsonObjectAsync(TestContext.Current.CancellationToken))["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ARequestSentInsideBatch_KeepsTheOperationsContentType()
+    {
+        // A $count answers text/plain; the batched response used to claim application/json.
+        var part = "Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n"
+                   + "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n42\r\n";
+        var transport = new FakeTransport
+        {
+            Respond = _ => new DataverseResponse(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"--batchresponse_1\r\n{part}--batchresponse_1--\r\n", Encoding.UTF8, "multipart/mixed")
+            })
+        };
+
+        using var response = await RequestSender.SendAsync(transport,
+            new DataverseRequest(HttpMethod.Get, "testaccounts/$count?x=" + new string('x', 30_000)), TestContext.Current.CancellationToken);
+
+        Assert.Equal("text/plain", response.GetHeader("Content-Type"));
+        Assert.Equal("42", await response.ReadStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ACreateSentInsideBatch_ReportsTheEntityIdFromTheLocationHeaderToo()
+    {
+        var id = Guid.NewGuid();
+        var transport = new FakeTransport { Respond = _ => BatchResponse("204 No Content", $"Location: {BaseUrl}/testaccounts({id})\r\n") };
+
+        var result = await new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .Set(x => x.Name, "x")
+            .UpsertAsync(ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(id, result.Id);
+    }
+
     [Fact]
     public async Task AFailureInsideBatch_ThrowsTheSameExceptionAsADirectRequest()
     {
