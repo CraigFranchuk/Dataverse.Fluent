@@ -173,8 +173,9 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 ## Delta queries
 
 `DeltaBuilder<T>`: `Since(token)`, `Select`, `IncludeFormattedValues`,
-`WithHeaders`, then `ExecuteAsync()` or `StreamAsync(pageSize)`. Results are `DeltaResults<T>`: `Value`, `Deleted`
-(`EntityReference` with `GetEntityId()` and `Removed.Reason`), `DeltaToken` (on the last page only), `NextLink`. There is no `Where`, `OrderBy`, `Top` or `Count`: Dataverse rejects them on delta queries.
+`WithHeaders`, then `ExecuteAsync()` (every page, as one result) or `StreamAsync(pageSize)` (a page at a time). Results
+are `DeltaResults<T>`: `Value`, `Deleted` (`EntityReference` with `GetEntityId()` and `Removed.Reason`), `DeltaToken`
+(from `ExecuteAsync()`, or on the last streamed page only), `NextLink`. There is no `Where`, `OrderBy`, `Top` or `Count`: Dataverse rejects them on delta queries.
 
 ## Actions and functions
 

@@ -58,8 +58,8 @@ Query Since(T2)          -> C4, C5 + token T3
 | `Select(...)` | Choose columns |
 | `IncludeFormattedValues()` | Return formatted values for option sets and lookups |
 | `WithHeaders(...)` | Add custom request headers |
-| `ExecuteAsync()` | Execute and return one `DeltaResults<T>` |
-| `StreamAsync(pageSize)` | Stream pages, following `@odata.nextLink` |
+| `ExecuteAsync()` | Read every page and return the whole change set as one `DeltaResults<T>` |
+| `StreamAsync(pageSize)` | Stream the change set a page at a time, following `@odata.nextLink` |
 
 A builder instance can be executed once; create a new builder for every query.
 
@@ -70,11 +70,11 @@ A builder instance can be executed once; create a new builder for every query.
 | `Value` | `List<T>` | Created or updated entities |
 | `Deleted` | `List<EntityReference>` | References to deleted entities |
 | `DeltaToken` | `string?` | Token for the next query |
-| `NextLink` | `string?` | Paging link (used internally by `StreamAsync`) |
+| `NextLink` | `string?` | The link to the next page, on a page from `StreamAsync()`; always `null` from `ExecuteAsync()` |
 
-`DeltaToken` is set only on the last page. `ExecuteAsync()` returns the first page only, so on a table with more rows
-than one page (5,000 by default) an initial `ExecuteAsync()` returns a `NextLink` and no token. Use `StreamAsync()` for
-the initial sync, and keep the token from the last page.
+Dataverse returns the delta token only with the last page of a change set. `ExecuteAsync()` therefore reads every page
+before it returns, and its result always has the token. On a large table an initial `ExecuteAsync()` holds every row
+in memory; to process the rows a page at a time, use `StreamAsync()` and keep the token from the last page.
 
 `EntityReference.GetEntityId()` extracts the `Guid`; `Removed.Reason` gives the deletion reason.
 
@@ -120,12 +120,15 @@ await foreach (var page in client.Delta<Account>()
     await externalSystem.UpsertAsync(page.Value);
     await externalSystem.DeleteAsync(page.Deleted.Select(d => d.GetEntityId()!.Value));
 
-    token = page.DeltaToken;
-    await tokenStore.SaveAsync("accounts", token);
+    // Only the last page has a token. Saving null from an earlier page would lose the stored one.
+    if (page.DeltaToken is { } next)
+        await tokenStore.SaveAsync("accounts", next);
 }
 ```
 
-`pageSize` is sent as `Prefer: odata.maxpagesize` on every page (Dataverse caps it at 5000).
+`pageSize` is sent as `Prefer: odata.maxpagesize` on every page (Dataverse caps it at 5000). If the stream stops before
+the last page, the stored token is still the previous one, so the next run reads the same changes again: make the
+processing of a change safe to repeat.
 
 ## Error handling
 
@@ -146,7 +149,7 @@ catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.Gone)
 |---------|--------------|
 | HTTP 410 Gone | Token expired. Restart with an initial query. |
 | HTTP 400 Bad Request | Change tracking not enabled, an unsupported query option, or an invalid token. |
-| `DeltaToken` is `null` | More pages follow (`NextLink` is set): use `StreamAsync()`. Otherwise, change tracking is not enabled on the table. |
+| `DeltaToken` is `null` | On a page from `StreamAsync()`, more pages follow. From `ExecuteAsync()`, or on the last page, change tracking is not enabled on the table. |
 | Deletions missing | Change tracking not enabled. |
 
 For general error handling see [ERROR_HANDLING.md](ERROR_HANDLING.md).

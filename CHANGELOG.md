@@ -352,6 +352,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   and are ignored on the `$batch` request. `WithOptions` sends its headers in both places, so batches from it were
   already right; the documentation, which said no header on the `$batch` request applies to its operations, is
   corrected.
+- Fixed: `Delta<T>().ExecuteAsync()` returned only the first page of a change set
+  ([#101](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/101)). Dataverse returns the delta token only with
+  the last page, so on a table with more rows than a page (5,000) the result had no token and a `NextLink` that nothing
+  followed. A polling loop that kept `results.DeltaToken`, as the documentation showed, kept `null`, ran a fresh initial
+  query on every poll, and never read past the first 5,000 rows or started tracking changes. `ExecuteAsync()` now reads
+  every page and returns the whole change set with its token; `NextLink` on its result is always `null`. **An initial
+  query on a large table now holds every row in memory**: use `StreamAsync()` to process it a page at a time. The
+  streaming example also saved the token of every page, overwriting a stored token with `null` until the last page; it
+  now keeps only the last page's token.
 
 ### Dataverse.Fluent.Schema
 

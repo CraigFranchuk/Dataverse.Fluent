@@ -120,4 +120,18 @@ public class NextLinkTests
         });
         Assert.Equal(2, handler.Requests.Count);
     }
+
+    [Fact]
+    public async Task DeltaExecuteAsync_RepeatedNextLink_Throws_InsteadOfLoopingForever()
+    {
+        const string loop = BaseUrl + "/testaccounts?$skiptoken=same";
+        var handler = new TestHttpMessageHandler();
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+        handler.AddResponse(_ => true, Page(loop, "A"));
+        handler.AddResponse(_ => true, Page(loop, "B"));
+        handler.AddResponse(_ => true, Page(loop, "C"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Delta<TestAccount>().ExecuteAsync());
+        Assert.Equal(2, handler.Requests.Count);
+    }
 }

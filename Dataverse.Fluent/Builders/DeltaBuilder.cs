@@ -92,27 +92,43 @@ public sealed class DeltaBuilder<T>
     }
 
     /// <summary>
-    /// Executes the delta query and returns results with changed entities, deleted references, and a new delta token.
+    /// Executes the delta query and returns the whole change set: every created or changed record and every deletion,
+    /// across all pages, with the delta token for the next query.
     /// </summary>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>Delta results containing changes, deletions, and the next delta token.</returns>
+    /// <returns>
+    /// The changes, the deletions and the delta token. <see cref="DeltaResults{T}.NextLink"/> is always
+    /// <see langword="null"/>, because every page has been read.
+    /// </returns>
+    /// <remarks>
+    /// Dataverse returns the delta token only with the last page of a change set (confirmed 2026-11-18), so the pages are
+    /// read in full before this returns, and an initial query on a large table holds every row in memory. To process a
+    /// large change set a page at a time, use <see cref="StreamAsync"/> and keep the token of its last page.
+    /// </remarks>
     public async Task<DeltaResults<T>> ExecuteAsync(CancellationToken ct = default)
     {
         _guard.Use();
-        var url = BuildUrl();
-        var headers = BuildHeaders();
-        
-        var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, url, null, headers, ct).ConfigureAwait(false);
 
-        return DeserializeDeltaResults(json);
+        var results = new DeltaResults<T>();
+        await foreach (var page in PagesAsync(BuildHeaders(), ct).ConfigureAwait(false))
+        {
+            results.Value.AddRange(page.Value);
+            results.Deleted.AddRange(page.Deleted);
+            results.DeltaToken = page.DeltaToken;
+        }
+
+        return results;
     }
 
     /// <summary>
-    /// Streams all delta results asynchronously with automatic pagination via @odata.nextLink.
+    /// Streams the change set a page at a time, following <c>@odata.nextLink</c>.
     /// </summary>
     /// <param name="pageSize">Number of records per page (max 5,000), sent as <c>Prefer: odata.maxpagesize</c> on every page.</param>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>Async enumerable of delta results pages.</returns>
+    /// <returns>
+    /// The pages of the change set. Only the last page has a <see cref="DeltaResults{T}.DeltaToken"/>; keep that one for
+    /// the next query.
+    /// </returns>
     public async IAsyncEnumerable<DeltaResults<T>> StreamAsync(
         int pageSize = 2000,
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -121,36 +137,39 @@ public sealed class DeltaBuilder<T>
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
 
-        // Page size is requested with Prefer: odata.maxpagesize (sent on every page, as Dataverse
-        // requires); pages are then followed via @odata.nextLink.
+        // Page size is requested with Prefer: odata.maxpagesize, sent on every page, as Dataverse requires.
+        await foreach (var page in PagesAsync(BuildHeaders(Math.Min(pageSize, ODataPaging.MaxPageSize)), ct).ConfigureAwait(false))
+        {
+            yield return page;
+        }
+    }
+
+    // Reads the pages of the change set, following @odata.nextLink until the page that carries the delta token.
+    private async IAsyncEnumerable<DeltaResults<T>> PagesAsync(
+        Dictionary<string, string>? headers,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         string? nextLink = BuildUrl();
-        var headers = BuildHeaders(Math.Min(pageSize, ODataPaging.MaxPageSize));
         var followed = new HashSet<string>(StringComparer.Ordinal);
 
         while (!string.IsNullOrEmpty(nextLink))
         {
             ct.ThrowIfCancellationRequested();
 
+            // The first request is the query or the delta link; every later one is a next link.
             var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, nextLink, null, headers, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
-            var deltaResults = DeserializeDeltaResults(json);
+            var page = DeserializeDeltaResults(json);
 
-            yield return deltaResults;
+            yield return page;
 
-            // Follow pagination via @odata.nextLink (for same delta set)
-            nextLink = deltaResults.NextLink;
-
-            // If no more pages, we're done streaming this delta
-            if (string.IsNullOrEmpty(nextLink))
-            {
-                break;
-            }
-
-            ODataPaging.TrackNextLink(followed, nextLink);
+            nextLink = page.NextLink;
+            if (!string.IsNullOrEmpty(nextLink))
+                ODataPaging.TrackNextLink(followed, nextLink);
         }
     }
 
     // Builds the URL for the delta query
-    private string BuildUrl(int? pageSize = null)
+    private string BuildUrl()
     {
         // If we have a delta token, use it directly (it's a full delta link)
         if (!string.IsNullOrWhiteSpace(_deltaToken))

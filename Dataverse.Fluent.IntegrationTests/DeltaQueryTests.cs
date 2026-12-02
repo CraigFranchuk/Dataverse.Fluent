@@ -5,7 +5,7 @@ namespace Dataverse.Fluent.IntegrationTests;
 
 // Delta queries on Competitor, which has change tracking enabled and no rows of its own in the reference environment,
 // so every row a test sees is one it created. (Account and Contact have more than 5,000 rows: an initial query there
-// returns a next link and no token on its first page; see Contracts/DeltaContractTests.)
+// returns a next link and no token on its first page, which ExecuteAsync follows; see Contracts/DeltaContractTests.)
 // A 2026-11-18 probe found: a change is visible to the next delta query at once; a deletion comes back as a
 // $deletedEntity with a bare id (which the library read as a changed record until 1.0.2); and Dataverse rejects
 // $filter, $orderby, $top and $count, so DeltaBuilder no longer has Where, OrderBy, Top or Count.
@@ -140,6 +140,19 @@ public class DeltaQueryTests : IClassFixture<DataverseTestFixture>
         var seen = pages.SelectMany(p => p.Value).Select(c => c.CompetitorId).ToList();
         Assert.All(ids, id => Assert.Contains(id, seen));
         Assert.Equal(seen.Count, seen.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OnALargeTable_ReadsEveryPageAndReturnsTheToken()
+    {
+        // Dataverse returns the token only after the last page (Contracts/DeltaContractTests). ExecuteAsync used to return
+        // the first 5,000 rows and no token, so a polling loop never started tracking changes.
+        var results = await _fixture.Client.Delta<Account>().Select("accountid").ExecuteAsync(Ct);
+        Assert.SkipWhen(results.Value.Count <= 5000, "Needs more than 5,000 accounts.");
+
+        Assert.False(string.IsNullOrEmpty(results.DeltaToken));
+        Assert.Null(results.NextLink);
+        Assert.Equal(results.Value.Count, results.Value.Select(a => a.AccountId).Distinct().Count());
     }
 
     [Fact]
