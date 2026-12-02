@@ -239,6 +239,9 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     [InlineData("O'Brien \"q\"")]
     [InlineData("ünïcødé 日本語 😀")]
     [InlineData("a+b#c/d?e")]
+    // Until 2.0 a line break in a FetchXML value was sent as a space. Not a tab: no condition matches one (see FilterValueTests).
+    [InlineData("line\nbreak")]
+    [InlineData("cr\r\nlf")]
     public async Task String_Eq_MatchesExactly(string suffix)
     {
         var name = $"{_tag} S {suffix}";

@@ -384,6 +384,11 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             .Replace("<", "&lt;")
             .Replace(">", "&gt;")
             .Replace("\"", "&quot;")
-            .Replace("'", "&apos;");
+            .Replace("'", "&apos;")
+            // An XML parser turns a literal tab or line break in an attribute value into a space, and the query is
+            // parsed before it is sent. A character reference is kept.
+            .Replace("\t", "&#9;")
+            .Replace("\n", "&#10;")
+            .Replace("\r", "&#13;");
     }
 }
