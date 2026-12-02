@@ -4,7 +4,8 @@ namespace Dataverse.Fluent.Builders.Expressions;
 
 /// <summary>
 /// Removes conditions that do not depend on the record from a filter: <c>x =&gt; includeAll || x.Age &gt; 1</c> with
-/// <c>includeAll</c> false becomes <c>x =&gt; x.Age &gt; 1</c>, and with it true the filter is always true.
+/// <c>includeAll</c> false becomes <c>x =&gt; x.Age &gt; 1</c>, and with it true the filter is always true. A condition
+/// compared with a constant (<c>x.Name.Contains("a") == false</c>) becomes the condition or its negation.
 /// </summary>
 /// <remarks>
 /// Dataverse accepts a constant in a filter and ignores it (checked 2026-12-01): <c>$filter=false and name eq 'a'</c>
@@ -41,11 +42,18 @@ internal sealed class ConstantConditionFolder : ExpressionVisitor
 
     protected override Expression VisitBinary(BinaryExpression node)
     {
-        if (node.NodeType is not (ExpressionType.AndAlso or ExpressionType.OrElse) || node.Type != typeof(bool))
+        if (node.Type != typeof(bool))
             return base.VisitBinary(node);
 
         var left = Visit(node.Left);
         var right = Visit(node.Right);
+
+        if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
+            return FoldComparison(node, left, right);
+
+        if (node.NodeType is not (ExpressionType.AndAlso or ExpressionType.OrElse))
+            return node.Update(left, node.Conversion, right);
+
         var isAnd = node.NodeType == ExpressionType.AndAlso;
 
         // true && X is X, false && X is false; false || X is X, true || X is true. The same with the constant on the right.
@@ -56,6 +64,33 @@ internal sealed class ConstantConditionFolder : ExpressionVisitor
 
         return node.Update(left, node.Conversion, right);
     }
+
+    // A condition compared with a constant is the condition or its negation: x.Name.Contains("a") == false is
+    // !x.Name.Contains("a"). Sent as a comparison it has no FetchXML form (a condition is not an attribute). A column
+    // compared with a constant (x.Flag == true) is a comparison already and is left alone.
+    private static Expression FoldComparison(BinaryExpression node, Expression left, Expression right)
+    {
+        var (condition, constant) = IsConstant(right, out var value) ? (left, true)
+            : IsConstant(left, out value) ? (right, true)
+            : (left, false);
+
+        if (!constant || !IsCondition(condition))
+            return node.Update(left, node.Conversion, right);
+
+        var keep = value == (node.NodeType == ExpressionType.Equal);
+        return keep ? condition : Expression.Not(condition);
+    }
+
+    // An expression that is translated to a condition, not to a column: a comparison, and/or, a negation, a method
+    // (Contains, a query function) or Nullable<T>.HasValue.
+    private static bool IsCondition(Expression expression)
+        => expression.Type == typeof(bool) && expression switch
+        {
+            BinaryExpression or MethodCallExpression => true,
+            UnaryExpression { NodeType: ExpressionType.Not } => true,
+            MemberExpression member => member.Member.Name == "HasValue" && Nullable.GetUnderlyingType(member.Member.DeclaringType!) != null,
+            _ => false,
+        };
 
     protected override Expression VisitUnary(UnaryExpression node)
     {

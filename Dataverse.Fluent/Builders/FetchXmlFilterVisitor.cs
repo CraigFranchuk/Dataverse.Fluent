@@ -83,6 +83,15 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             return node;
         }
 
+        // Neither side is a column: two conditions compared with each other ((x.A > 1) == (x.B > 2)). A condition has
+        // no value to compare, and written as one it would be nested inside an attribute name.
+        if (!left.IsAttribute)
+        {
+            throw new NotSupportedException(
+                $"'{node}' cannot be filtered: FetchXML compares a column with a value or another column, not two conditions. " +
+                "Combine the conditions with && and || instead.");
+        }
+
         if (right.IsNull)
         {
             var nullOperator = nodeType switch

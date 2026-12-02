@@ -158,6 +158,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   partition ID that holds parentheses or commas); otherwise it is `null`, as it already was for other key values.
   **Code that used the returned `Id` after an upsert by a GUID-valued key now gets `null`**; request
   `ReturnRepresentation()` to learn the ID.
+- Fixed: a FetchXML filter comparing a condition with `true` or `false` was not valid XML
+  ([#50](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/50)). `AddFilter(x => x.Name.Contains("a") == false)`,
+  `x.Employees.HasValue == false` and `(x.Age > 5) == true` nested the condition inside an attribute name
+  (`attribute="<condition ... />"`), which failed with an `XmlException` when the query ran. A condition compared with
+  a constant, or with a captured flag, is now the condition or its negation in both OData and FetchXML filters:
+  `x.Name.Contains("a") == false` is sent as `!x.Name.Contains("a")`. A FetchXML filter that compares two conditions
+  with each other (`(x.A > 1) == (x.B > 2)`) has no translation and now throws `NotSupportedException`.
 
 ### Dataverse.Fluent.Schema
 

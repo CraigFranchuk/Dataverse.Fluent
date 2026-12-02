@@ -215,6 +215,17 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     }
 
     [Fact]
+    public async Task ConditionComparedWithAConstant_IsTheConditionOrItsNegation()
+    {
+        // Until 2.0 FetchXML nested the condition inside an attribute name, which failed as invalid XML.
+        await AssertBothAsync([_b], x => x.Name.EndsWith(" A") == false);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") != false);
+        await AssertBothAsync([_b], x => x.Industry.HasValue == false);
+        await AssertBothAsync([_a], x => (x.Employees > 1) == true);
+        await AssertBothAsync([_b], x => true != (x.Employees > 1));
+    }
+
+    [Fact]
     public async Task Negation_OfAnAndOrOr()
     {
         await AssertBothAsync([_b], x => !(x.Employees == 42 && x.CreditOnHold == true));
