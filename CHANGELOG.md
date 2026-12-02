@@ -512,6 +512,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     record (with `ReturnRepresentation()`) rather than a `DataverseUpsertResult<T>`. `PreventUpdate` keeps its value.
   - The documentation of `UpsertConflictResolution` described the opposite headers: `Upsert` sends no conditional
     header, not `If-Match: *`.
+- Fixed: a terminal call that failed validation, and so sent nothing, consumed the builder
+  ([#137](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/137)). Correcting the mistake on the same builder,
+  such as `update.WithId(id)` after `UpdateAsync()` threw for a missing ID, then failed with "has already been
+  executed". The builder is now marked used only when the request is ready to send or return. This applies to the
+  terminals of `Entity<T>()` (create, update, upsert, delete, retrieve and their `To...Request` forms), `Associate()`
+  and `Annotation()`. A builder that was used still reports that first, before any validation. A failed call also
+  leaves the payload as it was: the properties `SetFrom` copied that are read-only for an operation are left out of that
+  operation's request, not removed from the builder.
 - Fixed: associating to a record given by alternate key failed when the key held a space, `%`, `&` or `+`
   ([#136](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/136)). Each case was checked against Dataverse on
   2026-12-02.
