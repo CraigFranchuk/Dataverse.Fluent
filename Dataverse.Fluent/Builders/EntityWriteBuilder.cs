@@ -481,7 +481,9 @@ public sealed class EntityWriteBuilder<T>
 
     /// <summary>
     /// Requests the entity representation in the response, limited to the selected properties ($select).
-    /// Mutually exclusive with <see cref="ReturnMinimal"/>; last call wins.
+    /// Repeated calls add to the properties already selected, as <c>Select</c> does on a read; a property selected twice
+    /// is sent once. <see cref="ReturnRepresentation(bool)"/> and <see cref="ReturnMinimal"/> clear the selection: between
+    /// them and this method, the last call wins.
     /// </summary>
     /// <typeparam name="TProjection">The projection type (typically anonymous type)</typeparam>
     /// <param name="selector">Lambda expression selecting properties (e.g., x => new { x.Name, x.Revenue })</param>
@@ -499,8 +501,13 @@ public sealed class EntityWriteBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        ReturnRepresentation();
-        _representationSelect.AddRange(EntityRequest.ExtractPropertyNames(selector));
+        // Columns first: a selector that names something other than a column throws before anything changes.
+        var columns = EntityRequest.ExtractPropertyNames(selector);
+
+        // Not ReturnRepresentation(), which clears the selection: an earlier selector call is added to, not replaced.
+        _request.Prefer.RemoveAll(p => p.StartsWith("return=", StringComparison.Ordinal));
+        _request.Prefer.Add("return=representation");
+        ODataQueryOptions.AddSelect(_representationSelect, columns);
         return this;
     }
 

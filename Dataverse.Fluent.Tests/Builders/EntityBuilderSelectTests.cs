@@ -341,6 +341,73 @@ public class EntityBuilderSelectTests
     }
 
     [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("upsert by key")]
+    public async Task ReturnRepresentation_WithSelector_CalledTwice_CombinesTheColumns(string operation)
+    {
+        // A second selector call used to replace the first, while Select on a read adds to it (#120).
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A", revenue = 1 });
+        var ct = TestContext.Current.CancellationToken;
+
+        var write = operation switch
+        {
+            "create" => client.Entity<TestAccount>().Set(a => a.Name, "A"),
+            "update" => client.Entity<TestAccount>(Guid.NewGuid()).Set(a => a.Name, "A"),
+            _ => client.Entity<TestAccount>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").Set(a => a.Name, "A"),
+        };
+        write = write.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => new { a.Revenue, R2 = a.Revenue, a.Name });
+        _ = operation switch
+        {
+            "create" => (object)await write.CreateAsync(ct),
+            "update" => await write.UpdateAsync(ct),
+            _ => await write.UpsertAsync(ct: ct),
+        };
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name,revenue", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task ReturnRepresentation_TheFullRecordThenASelector_SelectsOnlyTheSelectorsColumns()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A" });
+
+        await client.Entity<TestAccount>(Guid.NewGuid())
+            .Set(a => a.Name, "A")
+            .ReturnRepresentation()
+            .ReturnRepresentation(a => a.Name)
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task ReturnRepresentation_MinimalThenASelector_ReturnsTheSelectedColumns()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A" });
+
+        await client.Entity<TestAccount>(Guid.NewGuid())
+            .Set(a => a.Name, "A")
+            .ReturnMinimal()
+            .ReturnRepresentation(a => a.Name)
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Theory]
     [InlineData("minimal", "return=minimal")]
     [InlineData("full", "return=representation")]
     [InlineData("off", null)]
