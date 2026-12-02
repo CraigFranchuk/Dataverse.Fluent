@@ -210,7 +210,7 @@ public sealed class QueryBuilder<T>
 
     /// <summary>
     /// Sets the number of rows per page (<c>Prefer: odata.maxpagesize</c>) for <see cref="GetPagedAsync"/>,
-    /// <see cref="GetListAsync"/>, and <see cref="GetNextPageAsync(string, CancellationToken)"/>.
+    /// <see cref="GetListAsync"/>, and <see cref="GetNextPageAsync(PagedResult{T}, CancellationToken)"/>.
     /// </summary>
     /// <param name="pageSize">Rows per page, from 1 to 5,000 (the Dataverse maximum).</param>
     /// <remarks>
@@ -315,38 +315,28 @@ public sealed class QueryBuilder<T>
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
         var url = BuildUrl(includeTop: true, includeCount: true);
-        var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(url, _pageSize, _includeFormattedValues, nextPage: false, ct).ConfigureAwait(false);
 
-        return ToPagedResult(page, _pageSize);
+        return ToPagedResult(page, _pageSize, _includeFormattedValues);
     }
 
     /// <summary>
-    /// Fetches the next page of results using a <c>@odata.nextLink</c> URL
-    /// obtained from a previous <see cref="PagedResult{T}"/>.
-    /// </summary>
-    /// <param name="nextLink">The <c>@odata.nextLink</c> URL from a previous page.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>
-    /// This method does not mark the builder as consumed because it is intended to be called
-    /// repeatedly after <see cref="GetPagedAsync"/> to follow pagination links. It only reads
-    /// immutable builder state (Prefer headers, including the <see cref="PageSize"/>, which Dataverse
-    /// requires on every page request) and does not mutate the builder.
-    /// </remarks>
-    public async Task<PagedResult<T>> GetNextPageAsync(string nextLink, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nextLink);
-
-        var page = await ExecuteWithPreferences(nextLink, _pageSize, nextPage: true, ct).ConfigureAwait(false);
-
-        return ToPagedResult(page, _pageSize);
-    }
-
-    /// <summary>
-    /// Fetches the page following <paramref name="previousPage"/>, re-sending the page size it was
-    /// requested with (Dataverse requires the same <c>odata.maxpagesize</c> on every page).
+    /// Fetches the page following <paramref name="previousPage"/>, sending the preferences it was requested with: its
+    /// page size, which Dataverse requires on every page (a next link alone falls back to 5,000 rows), and formatted
+    /// values. A next link carries the query, but not these.
     /// </summary>
     /// <param name="previousPage">A page returned by <see cref="GetPagedAsync"/> or a previous call to this method.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// <para>
+    /// The page holds what is needed, so this can be called on a new builder of the same type, as when a web request
+    /// fetches the next page of a query an earlier request started. A preference the builder sets is sent as well: its
+    /// <see cref="PageSize"/> when the page has none, and <see cref="IncludeFormattedValues"/>.
+    /// </para>
+    /// <para>
+    /// This does not mark the builder as consumed, so it can be called repeatedly after <see cref="GetPagedAsync"/>.
+    /// </para>
+    /// </remarks>
     /// <exception cref="InvalidOperationException">Thrown when <paramref name="previousPage"/> is the last page.</exception>
     public async Task<PagedResult<T>> GetNextPageAsync(PagedResult<T> previousPage, CancellationToken ct = default)
     {
@@ -355,9 +345,10 @@ public sealed class QueryBuilder<T>
             throw new InvalidOperationException("The previous page is the last page; there is no next page to fetch.");
 
         var pageSize = previousPage.PageSize ?? _pageSize;
-        var page = await ExecuteWithPreferences(previousPage.NextLink, pageSize, nextPage: true, ct).ConfigureAwait(false);
+        var formattedValues = previousPage.IncludesFormattedValues || _includeFormattedValues;
+        var page = await ExecuteWithPreferences(previousPage.NextLink, pageSize, formattedValues, nextPage: true, ct).ConfigureAwait(false);
 
-        return ToPagedResult(page, pageSize);
+        return ToPagedResult(page, pageSize, formattedValues);
     }
 
     /// <summary>
@@ -537,17 +528,20 @@ public sealed class QueryBuilder<T>
 
     // Executes one page with optional Prefer headers, deserializing the response stream straight into
     // the typed envelope. A next link may be longer than the query's own URL (see RequestSender).
-    private async Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, bool nextPage, CancellationToken ct)
+    private Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, bool nextPage, CancellationToken ct)
+        => ExecuteWithPreferences(url, pageSize, _includeFormattedValues, nextPage, ct);
+
+    private async Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, bool formattedValues, bool nextPage, CancellationToken ct)
     {
-        var headers = BuildPreferHeaders(pageSize);
+        var headers = BuildPreferHeaders(pageSize, formattedValues);
         return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
             ?? new ODataCollectionResponse<T>();
     }
 
-    private Dictionary<string, string>? BuildPreferHeaders(int? pageSize)
+    private static Dictionary<string, string>? BuildPreferHeaders(int? pageSize, bool formattedValues)
     {
         var preferValues = new List<string>(2);
-        if (ODataPaging.IncludeAnnotationsPreference(typeof(T), _includeFormattedValues) is { } annotations)
+        if (ODataPaging.IncludeAnnotationsPreference(typeof(T), formattedValues) is { } annotations)
             preferValues.Add(annotations);
         if (pageSize.HasValue)
             preferValues.Add(ODataPaging.MaxPageSizePreference(pageSize.Value));
@@ -557,6 +551,6 @@ public sealed class QueryBuilder<T>
             : null;
     }
 
-    private static PagedResult<T> ToPagedResult(ODataCollectionResponse<T> response, int? pageSize)
-        => new(response.GetItems(), response.NextLink, response.Count, pageSize);
+    private static PagedResult<T> ToPagedResult(ODataCollectionResponse<T> response, int? pageSize, bool formattedValues)
+        => new(response.GetItems(), response.NextLink, response.Count, pageSize, formattedValues);
 }

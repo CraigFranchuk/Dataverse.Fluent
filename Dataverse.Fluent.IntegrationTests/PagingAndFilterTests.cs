@@ -102,6 +102,58 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
         }
     }
 
+    // An account with the formatted value of createdon, which Dataverse returns only when formatted values are requested.
+    [DataverseEntity("account", "accounts")]
+    private sealed class FormattedAccount
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("accountid")]
+        public Guid AccountId { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("createdon")]
+        public DateTime? CreatedOn { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("createdon@OData.Community.Display.V1.FormattedValue")]
+        public string? CreatedOnFormatted { get; set; }
+    }
+
+    [Fact]
+    public async Task OData_GetNextPageAsync_OnANewBuilder_KeepsThePageSizeAndFormattedValues()
+    {
+        // #103: a next link carries the query but not its preferences. Each page here is fetched on a new builder, as a
+        // web request continuing an earlier one would, so only the page carries the page size and formatted values.
+        var prefix = NewPrefix();
+        var ids = await CreateAccountsAsync(prefix, SeedCount);
+        try
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var page = await _fixture.Client.Query<FormattedAccount>()
+                .Select(a => new { a.AccountId, a.CreatedOn })
+                .Where($"startswith(name,'{prefix}')")
+                .OrderBy(a => a.AccountId)
+                .PageSize(PageSize)
+                .IncludeFormattedValues()
+                .GetPagedAsync(ct);
+
+            var pages = new List<PagedResult<FormattedAccount>> { page };
+            while (page.HasMorePages)
+            {
+                page = await _fixture.Client.Query<FormattedAccount>().GetNextPageAsync(page, ct);
+                pages.Add(page);
+            }
+
+            // Without the page size, the second page would hold the remaining four rows; without formatted values,
+            // the rows after the first page would have none.
+            Assert.Equal(3, pages.Count);
+            Assert.All(pages, p => Assert.True(p.Items.Count <= PageSize, $"A page held {p.Items.Count} rows."));
+            Assert.All(pages.SelectMany(p => p.Items), a => Assert.False(string.IsNullOrEmpty(a.CreatedOnFormatted)));
+            Assert.Equal(ids.Order(), pages.SelectMany(p => p.Items).Select(a => a.AccountId).Order());
+        }
+        finally
+        {
+            await DeleteAccountsAsync(ids);
+        }
+    }
+
     [Fact]
     public async Task OData_GetPagedAsync_WithPageSize_FollowsNextLinksToTheEnd()
     {

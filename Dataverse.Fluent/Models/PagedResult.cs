@@ -36,13 +36,29 @@ public class PagedResult<T>
     public int? PageSize { get; }
 
     /// <summary>
+    /// Whether formatted values were requested for this page. The next page is requested with them too.
+    /// </summary>
+    public bool IncludesFormattedValues { get; }
+
+    /// <summary>
     /// Initializes a new <see cref="PagedResult{T}"/>.
     /// </summary>
-    public PagedResult(List<T> items, string? nextLink, long? totalCount, int? pageSize = null)
+    /// <param name="items">The entities on this page.</param>
+    /// <param name="nextLink">The <c>@odata.nextLink</c> of the next page, or <see langword="null"/> on the last page.</param>
+    /// <param name="totalCount">The <c>@odata.count</c>, when it was requested.</param>
+    /// <param name="pageSize">The page size the page was requested with, if one was set.</param>
+    /// <param name="includesFormattedValues">Whether formatted values were requested for the page.</param>
+    /// <remarks>
+    /// To fetch the next page of a query an earlier request started, keep its <see cref="NextLink"/>,
+    /// <see cref="PageSize"/> and <see cref="IncludesFormattedValues"/>, and pass a page built from them to
+    /// <see cref="Builders.QueryBuilder{T}.GetNextPageAsync(PagedResult{T}, CancellationToken)"/>.
+    /// </remarks>
+    public PagedResult(List<T> items, string? nextLink, long? totalCount, int? pageSize = null, bool includesFormattedValues = false)
     {
         Items = items ?? throw new ArgumentNullException(nameof(items));
         NextLink = nextLink;
         TotalCount = totalCount;
         PageSize = pageSize;
+        IncludesFormattedValues = includesFormattedValues;
     }
 }

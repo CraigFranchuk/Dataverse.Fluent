@@ -87,7 +87,7 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | `IncludeFormattedValues()` | Request display values |
 | `GetListAsync()` | One page as a `List<T>`: at most 5,000 rows. A warning is logged when more rows match and no `Top` or `PageSize` was set |
 | `GetListWithCountAsync()` | One page and `@odata.count` |
-| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`) |
+| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |
 | `CountAsync()` | `$count` (Dataverse caps it at 5,000) |

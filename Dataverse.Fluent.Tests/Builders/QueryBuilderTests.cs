@@ -1251,7 +1251,7 @@ public class QueryBuilderTests
         Assert.Equal("Account 1", page1.Items[0].Name);
         Assert.Equal(1, page1.PageSize);
 
-        var page2 = await query.GetNextPageAsync(page1.NextLink!);
+        var page2 = await query.GetNextPageAsync(page1);
         Assert.False(page2.HasMorePages);
         Assert.Single(page2.Items);
         Assert.Equal("Account 2", page2.Items[0].Name);
@@ -1293,14 +1293,72 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public async Task GetNextPageAsync_WithNullNextLink_ThrowsArgumentException()
+    public async Task GetNextPageAsync_WithNullPage_ThrowsArgumentNullException()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.Query<TestAccount>().GetNextPageAsync(null!));
+    }
+
+    [Fact]
+    public async Task GetNextPageAsync_OnANewBuilder_SendsThePageSizeAndFormattedValuesOfThePage()
+    {
+        // A next link carries the query but not its preferences (#103). The page size used to be the only one the page
+        // kept, so a new builder fetched the next page without formatted values.
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new Dictionary<string, object>
+        {
+            ["value"] = new[] { new { name = "A" } },
+            ["@odata.nextLink"] = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=page2"
+        });
+        handler.AddJsonResponse(_ => true, new Dictionary<string, object>
+        {
+            ["value"] = new[] { new { name = "B" } },
+            ["@odata.nextLink"] = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=page3"
+        });
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { name = "C" } } });
+
+        var page1 = await client.Query<TestAccount>().PageSize(1).IncludeFormattedValues().GetPagedAsync(TestContext.Current.CancellationToken);
+        var page2 = await client.Query<TestAccount>().GetNextPageAsync(page1, TestContext.Current.CancellationToken);
+        var page3 = await client.Query<TestAccount>().GetNextPageAsync(page2, TestContext.Current.CancellationToken);
+
+        Assert.True(page1.IncludesFormattedValues);
+        Assert.True(page2.IncludesFormattedValues);
+        Assert.Equal("C", Assert.Single(page3.Items).Name);
+        Assert.All(handler.Requests, r => Assert.Equal(
+            "odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\",odata.maxpagesize=1",
+            r.Header("Prefer")));
+    }
+
+    [Fact]
+    public async Task GetNextPageAsync_FromAPageBuiltFromItsParts_SendsItsPreferences()
+    {
+        // A web request that kept only the next link, the page size and the formatted-values flag.
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { name = "B" } } });
+        var kept = new PagedResult<TestAccount>([], "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=2", null, pageSize: 25, includesFormattedValues: true);
+
+        await client.Query<TestAccount>().GetNextPageAsync(kept, TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("2", request.QueryOption("$skiptoken"));
+        Assert.Equal("odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\",odata.maxpagesize=25", request.Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task GetNextPageAsync_WithoutFormattedValues_SendsOnlyThePageSize()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { name = "B" } } });
+        var page = new PagedResult<TestAccount>([], "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=2", null, pageSize: 25);
 
-        var query = client.Query<TestAccount>();
+        var next = await client.Query<TestAccount>().GetNextPageAsync(page, TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => query.GetNextPageAsync((string)null!));
+        Assert.Equal("odata.maxpagesize=25", Assert.Single(handler.Requests).Header("Prefer"));
+        Assert.False(next.IncludesFormattedValues);
     }
 
     // ────────── GetAllAsync Tests ──────────

@@ -367,6 +367,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   the wrong rows; any other text, such as `"xor"`, was written into the query as it was. Separate `AddFilter` calls are
   now always combined with `and`, as `Where` is in every other builder. Write `||` inside one predicate for `or`:
   `AddFilter(a => a.StateCode == 0 || a.StateCode == 1)`.
+- **Breaking:** `QueryBuilder<T>.GetNextPageAsync(string nextLink)` is removed, and the next page keeps the formatted
+  values of the first ([#103](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/103)). A next link carries the
+  query but none of its preferences. The string overload sent only the preferences of the builder it was called on, so
+  on a new builder it sent no page size, and Dataverse returned 5,000 rows instead of the page size of the first page.
+  `GetNextPageAsync(PagedResult<T>)` kept the page size on the page but not formatted values, which a new builder then
+  left out. `PagedResult<T>` now has `IncludesFormattedValues`, and the next page is requested with the page size and
+  formatted values of the page before it. To continue a query from a link kept elsewhere, as a web request might, build
+  the page from its parts: `new PagedResult<T>([], nextLink, null, pageSize, includesFormattedValues)`.
 
 ### Dataverse.Fluent.Schema
 
