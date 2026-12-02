@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -33,10 +31,6 @@ public sealed partial class BatchBuilder
     private bool _continueOnError;
     private SingleUseGuard _guard;
 
-    // Headers from DataverseClientExtensions.WithOptions. Dataverse does not apply the headers of the $batch
-    // request to the operations inside it, so they are written into every part as well.
-    private readonly IReadOnlyDictionary<string, string>? _scopedHeaders;
-
     // Content-IDs are assigned at add-time (1-based, monotonically increasing across the whole
     // batch) so that references to records created earlier in the same changeset ($contentId) are
     // deterministic and known to the caller as soon as an operation is queued.
@@ -46,7 +40,6 @@ public sealed partial class BatchBuilder
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _batchId = batchId ?? Guid.NewGuid();
-        _scopedHeaders = (client as RequestOptionsTransport)?.Headers;
     }
 
     /// <summary>
@@ -392,8 +385,9 @@ public sealed partial class BatchBuilder
             return new BatchResult([]);
         }
 
-        var batchBoundary = $"batch_{_batchId:N}";
-        using var batchContent = new MultipartContent("mixed", batchBoundary);
+        // The body keeps the operations it is written from, so a WithOptions transport the request passes through
+        // can write its headers into every part (see BatchContent).
+        using var batchContent = new BatchContent($"batch_{_batchId:N}", _client.BaseUrl, _items);
 
         // Records the structural layout of the batch so the response can be reconciled afterward:
         // each changeset's set of Content-IDs (operations that succeed or fail together) and the
@@ -404,28 +398,12 @@ public sealed partial class BatchBuilder
         {
             switch (item)
             {
-                case ChangeSet changeSet:
-                    // Skip empty changesets (e.g., NewChangeset() called without subsequent writes).
-                    if (changeSet.Requests.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    // Each changeset is a nested multipart body whose parts succeed or fail together.
-                    var changesetContent = new MultipartContent("mixed", changeSet.Boundary);
-                    var changesetIds = new List<int>(changeSet.Requests.Count);
-                    foreach (var request in changeSet.Requests)
-                    {
-                        changesetContent.Add(CreateBatchPart(request, request.ContentId));
-                        changesetIds.Add(request.ContentId);
-                    }
-                    batchContent.Add(changesetContent);
-                    layout.Add(new BatchGroup(changesetIds, IsChangeSet: true));
+                // An empty changeset (e.g., NewChangeset() called without subsequent writes) is not sent.
+                case ChangeSet { Requests.Count: > 0 } changeSet:
+                    layout.Add(new BatchGroup([.. changeSet.Requests.Select(r => r.ContentId)], IsChangeSet: true));
                     break;
 
                 case StandaloneItem standalone:
-                    // Standalone GETs are emitted directly at the top level of the batch.
-                    batchContent.Add(CreateBatchPart(standalone.Request, standalone.Request.ContentId));
                     layout.Add(new BatchGroup([standalone.Request.ContentId], IsChangeSet: false));
                     break;
             }
@@ -461,62 +439,6 @@ public sealed partial class BatchBuilder
         var parsed = ParseBatchResponse(responseBody, boundary);
         var results = ReconcileResults(layout, parsed);
         return new BatchResult(results);
-    }
-
-    private StringContent CreateBatchPart(BatchRequest request, int contentId)
-    {
-        // The multipart/HTTP grammar requires CRLF line endings. StringBuilder.AppendLine emits
-        // Environment.NewLine ("\n" on Linux/containers), which produces malformed batch parts,
-        // so line breaks are written explicitly as "\r\n".
-        const string Crlf = "\r\n";
-        var sb = new StringBuilder();
-
-        // HTTP request line
-        sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"{request.Method} {_client.BaseUrl}/{request.RelativeUrl.TrimStart('/')} HTTP/1.1").Append(Crlf);
-
-        foreach (var (name, value) in PartHeaders(request))
-            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"{name}: {value}").Append(Crlf);
-
-        // GET requests (e.g., standalone retrieves) have no request body and must not declare a
-        // JSON content type. Write operations within a changeset send a JSON payload.
-        if (request.Payload != null)
-        {
-            sb.Append("Content-Type: application/json").Append(Crlf);
-            var jsonContent = request.Payload.ToJsonString();
-            var contentLength = Encoding.UTF8.GetByteCount(jsonContent);
-            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"Content-Length: {contentLength}").Append(Crlf);
-            sb.Append(Crlf); // Empty line between headers and body
-            sb.Append(jsonContent);
-        }
-        else
-        {
-            sb.Append(Crlf); // Empty line after headers
-        }
-
-        var partContent = new StringContent(sb.ToString());
-        partContent.Headers.ContentType = new MediaTypeHeaderValue("application/http");
-        partContent.Headers.Add("Content-Transfer-Encoding", "binary");
-
-        // Content-ID is a header of the MIME part, not of the HTTP request inside it: that is where the
-        // OData batch format defines it and where Dataverse resolves $<content-id> references from.
-        partContent.Headers.Add("Content-ID", contentId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-        return partContent;
-    }
-
-    // The headers of one part: the scoped headers from WithOptions, then the operation's own, which take precedence.
-    private IEnumerable<KeyValuePair<string, string>> PartHeaders(BatchRequest request)
-    {
-        if (_scopedHeaders == null)
-            return request.Headers ?? Enumerable.Empty<KeyValuePair<string, string>>();
-
-        var headers = new Dictionary<string, string>(_scopedHeaders, StringComparer.OrdinalIgnoreCase);
-        if (request.Headers != null)
-        {
-            foreach (var (name, value) in request.Headers)
-                headers[name] = value;
-        }
-        return headers;
     }
 
     private static JsonNode SerializeEntity<T>(T entity, params DataverseOperation[] operations) where T : class
@@ -823,21 +745,21 @@ public sealed partial class BatchBuilder
         return null;
     }
 
-    private record BatchRequest(HttpMethod Method, string RelativeUrl, JsonNode? Payload, int ContentId, IReadOnlyDictionary<string, string>? Headers = null);
+    internal sealed record BatchRequest(HttpMethod Method, string RelativeUrl, JsonNode? Payload, int ContentId, IReadOnlyDictionary<string, string>? Headers = null);
 
     // A batch is an ordered sequence of items: either a transactional changeset
     // (a group of write operations) or a single standalone GET operation.
-    private abstract record BatchItem;
+    internal abstract record BatchItem;
 
     // A transactional changeset containing one or more write operations that
     // succeed or fail together. Each changeset has its own multipart boundary.
-    private sealed record ChangeSet(string Boundary) : BatchItem
+    internal sealed record ChangeSet(string Boundary) : BatchItem
     {
         public List<BatchRequest> Requests { get; } = [];
     }
 
     // A single GET operation emitted at the top level of the batch (outside any changeset).
-    private sealed record StandaloneItem(BatchRequest Request) : BatchItem;
+    internal sealed record StandaloneItem(BatchRequest Request) : BatchItem;
 
     // Captures the structural layout of an emitted batch: the Content-IDs in a group and whether
     // the group is a transactional changeset (members roll back together) or a standalone GET.

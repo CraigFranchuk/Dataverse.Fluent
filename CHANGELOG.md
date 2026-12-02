@@ -247,6 +247,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `NaN` and `Infinity`.
   - An alternate key value of a type a key cannot hold (`byte[]`, `TimeSpan`, `TimeOnly`, an arbitrary object) throws
     `ArgumentException` when the key is set. It was written with `ToString()`, such as `'System.Byte[]'`.
+- Fixed: the options of `WithOptions` were left out of the operations of a batch when another transport wrapped the
+  client they were set on ([#75](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/75)), as in
+  `new DataverseClient(new AuditingTransport(client.WithOptions(...).Transport))`. The headers were sent on the
+  `$batch` request only, where Dataverse does not apply them to the operations, so a batch ran without the
+  impersonation or bypass that every other request had. A query or key the client sends inside `$batch` itself (a URL
+  over 28,000 characters, or a key containing `&`, `?` or `+`) lost them the same way, and a second `WithOptions` on
+  the wrapping client kept only its own options. The headers are now written into every operation wherever the
+  options sit among the transports. A transport of your own only has to pass a request's `Content` on unchanged.
+- Changed: an impersonation header a request sets itself replaces the impersonation from `WithOptions`, whichever of
+  `CallerObjectId` and `MSCRMCallerID` names it. Both headers were sent when the request used the other one.
 
 ### Dataverse.Fluent.Schema
 
