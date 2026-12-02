@@ -175,6 +175,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#52](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/52)). `AddFilter(x => names.Contains(x.Name))` with
   a `null` in `names` sent `<value>null</value>`, which matches a record whose name is the text "null". It now throws
   `NotSupportedException`, as the same filter in `Where` already did; test the column for `null` separately.
+- Fixed: a local `DateTime` in a list filter matched nothing
+  ([#53](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/53)). In `Where(x => dates.Contains(x.CreatedOn))`
+  and `DataverseFunctions.In`, a date was written in the general format with no time zone (`"11/18/2026 12:00:00"`),
+  so a `DateTimeKind.Local` value was sent as local time, where `x.CreatedOn == date` and the FetchXML filter send
+  UTC. Dates in a list are now written as in a comparison (`"2026-11-18T20:00:00Z"`, and `"2026-11-18"` for a
+  `DateOnly`), and booleans as `"true"` and `"false"`. Checked 2026-12-01: Dataverse accepted the old text for a UTC
+  date, a `DateOnly` and a boolean, so only local dates returned the wrong records.
 
 ### Dataverse.Fluent.Schema
 

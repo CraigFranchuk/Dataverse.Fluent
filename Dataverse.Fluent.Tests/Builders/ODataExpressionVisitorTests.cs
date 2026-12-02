@@ -599,6 +599,54 @@ public class ODataExpressionVisitorTests
         Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='statecode',PropertyValues=[\"0\",\"2\"])", result);
     }
 
+    // Dates in a list were written in the general format with no zone ("11/18/2026 12:00:00"), so a Local value was
+    // sent as local time, where a comparison sends UTC (#53).
+    [Fact]
+    public void Filter_ContainsWithDates_WritesThemAsUtcLikeAComparison()
+    {
+        var utc = new DateTime(2026, 11, 18, 20, 0, 5, DateTimeKind.Utc);
+        var dates = new[] { utc.ToLocalTime(), utc.AddDays(1) };
+        var offsets = new[] { new DateTimeOffset(2026, 11, 18, 15, 0, 5, TimeSpan.FromHours(-5)) };
+
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18T20:00:05Z\",\"2026-11-19T20:00:05Z\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => dates.Contains(x.CreatedDate)));
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18T20:00:05Z\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => DataverseFunctions.In(x.CreatedDate, offsets[0])));
+    }
+
+    [Fact]
+    public void Filter_ContainsWithBooleansAndDateOnly_WritesThemLikeAComparison()
+    {
+        var flags = new[] { true, false };
+        var day = new DateOnly(2026, 11, 18);
+
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='isactive',PropertyValues=[\"true\",\"false\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => flags.Contains(x.IsActive)));
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => DataverseFunctions.In(x.CreatedDate, day)));
+    }
+
+    [Fact]
+    public void Filter_ContainsWithDates_UsesTheInvariantCulture()
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH"); // Buddhist calendar
+            var dates = new[] { new DateTime(2026, 11, 18, 20, 0, 5, DateTimeKind.Utc) };
+
+            Assert.Contains("[\"2026-11-18T20:00:05Z\"]", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => dates.Contains(x.CreatedDate)));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
     // ────────── Constructs Dataverse rejects (HTTP 501) fail before the request is sent ──────────
 
     // Each construct, and the reason its error gives.
