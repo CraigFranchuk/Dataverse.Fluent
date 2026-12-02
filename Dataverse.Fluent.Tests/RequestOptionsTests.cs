@@ -264,6 +264,118 @@ public class RequestOptionsTests
         Assert.DoesNotContain("MSCRM.", Assert.Single(handler.Requests).Body!);
     }
 
+    // ────────── Other transports around the options (#75) ──────────
+
+    [Fact]
+    public async Task Batch_ThroughATransportWrappingTheOptions_WritesTheHeadersIntoEveryPart()
+    {
+        var (client, handler) = CreateHttpClient();
+        var scoped = client.WithOptions(o => o.CallerObjectId = UserObjectId);
+        var decorated = new DataverseClient(new PassThroughTransport(scoped.Transport));
+
+        await decorated.Batch()
+            .AddCreate(new TestAccount { Name = "One" })
+            .AddRetrieve<TestAccount>(Guid.NewGuid())
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var batch = Assert.Single(handler.Requests);
+        Assert.Equal(2, CountOccurrences(batch.Body!, $"CallerObjectId: {UserObjectId}\r\n"));
+        Assert.Equal(UserObjectId.ToString(), batch.Header("CallerObjectId"));
+    }
+
+    [Fact]
+    public async Task ARequestSentInsideBatch_ThroughATransportWrappingTheOptions_CarriesTheHeaders()
+    {
+        // A key with an ampersand is sent inside $batch (see RequestSender), where only a part's own headers apply.
+        var (client, handler) = CreateHttpClient(BatchResponse("200 OK", """{"name":"Special"}"""));
+        var scoped = client.WithOptions(o => o.CallerObjectId = UserObjectId);
+        var decorated = new DataverseClient(new PassThroughTransport(scoped.Transport));
+
+        var account = await decorated.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken);
+
+        var batch = Assert.Single(handler.Requests);
+        Assert.EndsWith("/$batch", batch.Uri.AbsolutePath);
+        Assert.Contains($"CallerObjectId: {UserObjectId}\r\n", batch.Body!);
+        Assert.Equal("Special", account!.Name);
+    }
+
+    [Fact]
+    public async Task ARequestSentInsideBatch_CarriesTheHeaders()
+    {
+        var (client, handler) = CreateHttpClient(BatchResponse("200 OK", """{"name":"Special"}"""));
+        var scoped = client.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.CustomSync);
+
+        await scoped.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("MSCRM.BypassBusinessLogicExecution: CustomSync\r\n", Assert.Single(handler.Requests).Body!);
+    }
+
+    [Fact]
+    public async Task NestedOptions_AroundAnotherTransport_AreAllWrittenIntoEachPart_AndTheNewerValueWins()
+    {
+        var (client, handler) = CreateHttpClient();
+        var inner = client.WithOptions(o =>
+        {
+            o.BypassBusinessLogic = BusinessLogicBypass.CustomSync;
+            o.SolutionUniqueName = "Inner";
+            o.CallerObjectId = UserObjectId;
+        });
+        var outer = new DataverseClient(new PassThroughTransport(inner.Transport)).WithOptions(o =>
+        {
+            o.SolutionUniqueName = "Outer";
+            o.CallerSystemUserId = SystemUserId;
+        });
+
+        await outer.Batch().AddCreate(new TestAccount { Name = "One" }).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var batch = Assert.Single(handler.Requests);
+        Assert.Contains("MSCRM.BypassBusinessLogicExecution: CustomSync\r\n", batch.Body!);
+        Assert.Contains("MSCRM.SolutionUniqueName: Outer\r\n", batch.Body!);
+        Assert.DoesNotContain("MSCRM.SolutionUniqueName: Inner", batch.Body!);
+        // Impersonating a new user replaces the previous one, whichever header named it.
+        Assert.Contains($"MSCRMCallerID: {SystemUserId}\r\n", batch.Body!);
+        Assert.DoesNotContain("CallerObjectId", batch.Body!);
+        // The $batch request itself carries the same headers.
+        Assert.Equal("Outer", batch.Header("MSCRM.SolutionUniqueName"));
+        Assert.Equal(SystemUserId.ToString(), batch.Header("MSCRMCallerID"));
+        Assert.Null(batch.Header("CallerObjectId"));
+    }
+
+    [Fact]
+    public async Task AnImpersonationTheRequestSets_ReplacesTheScopedOne_WhicheverHeaderNamesIt()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport).WithOptions(o => o.CallerObjectId = UserObjectId);
+
+        await client.Transport.ExecuteRequestAsync(HttpMethod.Post, "WhoAmI",
+            headers: new Dictionary<string, string> { ["MSCRMCallerID"] = SystemUserId.ToString() },
+            ct: TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal(SystemUserId.ToString(), request.Headers["MSCRMCallerID"]);
+        Assert.False(request.Headers.ContainsKey("CallerObjectId"));
+    }
+
+    [Fact]
+    public async Task Batch_TheCallersBatchBody_IsNotModified()
+    {
+        // The options transport writes its headers into a copy of the batch, as it sends a copy of the request.
+        var seen = new List<string>();
+        var recording = new PassThroughTransport(new FakeTransport()) { OnSend = r => seen.Add(r.Content!.ReadAsStringAsync().GetAwaiter().GetResult()) };
+        var inner = new DataverseClient(recording).WithOptions(o => o.DetectDuplicates = true);
+        var outer = new PassThroughTransport(inner.Transport) { OnSend = r => seen.Add(r.Content!.ReadAsStringAsync().GetAwaiter().GetResult()) };
+
+        await new DataverseClient(outer).Batch().AddCreate(new TestAccount { Name = "One" }).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, seen.Count);
+        Assert.DoesNotContain("MSCRM.SuppressDuplicateDetection", seen[0]);          // above the options
+        Assert.Contains("MSCRM.SuppressDuplicateDetection: false\r\n", seen[1]);     // below them
+    }
+
     // ────────── Over HTTP ──────────
 
     [Fact]
@@ -394,6 +506,31 @@ public class RequestOptionsTests
             Content = new StringContent("--batch_response\r\n", Encoding.UTF8, "multipart/mixed")
         });
         return (new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler)), handler);
+    }
+
+    // A $batch response with one top-level part.
+    private static HttpResponseMessage BatchResponse(string statusLine, string body)
+    {
+        var part = "Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n"
+                   + $"HTTP/1.1 {statusLine}\r\nContent-Type: application/json; odata.metadata=minimal\r\n\r\n{body}\r\n";
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($"--batchresponse_1\r\n{part}--batchresponse_1--\r\n", Encoding.UTF8, "multipart/mixed")
+        };
+    }
+
+    // A transport a user wrote around another one, such as an auditing decorator: it passes each request on unchanged.
+    private sealed class PassThroughTransport(IDataverseTransport inner) : IDataverseTransport
+    {
+        public Action<DataverseRequest>? OnSend { get; init; }
+        public string BaseUrl => inner.BaseUrl;
+
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            OnSend?.Invoke(request);
+            return inner.SendAsync(request, ct);
+        }
     }
 
     private static int CountOccurrences(string text, string value)

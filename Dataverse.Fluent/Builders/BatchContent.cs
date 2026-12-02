@@ -1,0 +1,112 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace Dataverse.Fluent.Builders;
+
+/// <summary>
+/// The multipart body of a <c>$batch</c> request, which also keeps the operations it was written from.
+/// </summary>
+/// <remarks>
+/// Dataverse does not apply the headers of a <c>$batch</c> request to the operations inside it, so the headers of
+/// <see cref="DataverseClientExtensions.WithOptions(IDataverseClient, DataverseRequestOptions)"/> have to be written
+/// into every part. <see cref="RequestOptionsTransport"/> does that when the request reaches it, with
+/// <see cref="WithScopedHeaders"/>, wherever it sits among the transports the request passes through. A transport that
+/// wraps another therefore only has to pass a request's <see cref="DataverseRequest.Content"/> on unchanged.
+/// </remarks>
+internal sealed class BatchContent : MultipartContent
+{
+    private readonly string _boundary;
+    private readonly string _baseUrl;
+    private readonly IReadOnlyList<BatchBuilder.BatchItem> _items;
+
+    // Headers written into every part, under the operation's own. Null when no WithOptions transport has seen the batch.
+    private readonly IReadOnlyDictionary<string, string>? _scopedHeaders;
+
+    internal BatchContent(string boundary, string baseUrl, IReadOnlyList<BatchBuilder.BatchItem> items, IReadOnlyDictionary<string, string>? scopedHeaders = null)
+        : base("mixed", boundary)
+    {
+        _boundary = boundary;
+        _baseUrl = baseUrl;
+        _items = items;
+        _scopedHeaders = scopedHeaders;
+
+        foreach (var item in items)
+        {
+            switch (item)
+            {
+                // An empty changeset (NewChangeset() without a write after it) is not written.
+                case BatchBuilder.ChangeSet { Requests.Count: > 0 } changeSet:
+                    // Each changeset is a nested multipart body whose parts succeed or fail together.
+                    var changesetContent = new MultipartContent("mixed", changeSet.Boundary);
+                    foreach (var request in changeSet.Requests)
+                        changesetContent.Add(CreatePart(request));
+                    Add(changesetContent);
+                    break;
+
+                // Standalone GETs are written directly at the top level of the batch.
+                case BatchBuilder.StandaloneItem standalone:
+                    Add(CreatePart(standalone.Request));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the same batch with <paramref name="headers"/> written into every part. A header an operation sets
+    /// itself takes precedence, and so does one already added by an earlier call: the request reaches the transport
+    /// of the newest <c>WithOptions</c> call first.
+    /// </summary>
+    internal BatchContent WithScopedHeaders(IReadOnlyDictionary<string, string> headers)
+        => new(_boundary, _baseUrl, _items, RequestOptionsTransport.Combine(headers, _scopedHeaders));
+
+    private StringContent CreatePart(BatchBuilder.BatchRequest request)
+    {
+        // The multipart/HTTP grammar requires CRLF line endings. StringBuilder.AppendLine emits
+        // Environment.NewLine ("\n" on Linux/containers), which produces malformed batch parts,
+        // so line breaks are written explicitly as "\r\n".
+        const string Crlf = "\r\n";
+        var sb = new StringBuilder();
+
+        // HTTP request line
+        sb.Append(CultureInfo.InvariantCulture, $"{request.Method} {_baseUrl}/{request.RelativeUrl.TrimStart('/')} HTTP/1.1").Append(Crlf);
+
+        foreach (var (name, value) in PartHeaders(request))
+            sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}").Append(Crlf);
+
+        // GET requests (e.g., standalone retrieves) have no request body and must not declare a
+        // JSON content type. Write operations within a changeset send a JSON payload.
+        if (request.Payload != null)
+        {
+            sb.Append("Content-Type: application/json").Append(Crlf);
+            var jsonContent = request.Payload.ToJsonString();
+            var contentLength = Encoding.UTF8.GetByteCount(jsonContent);
+            sb.Append(CultureInfo.InvariantCulture, $"Content-Length: {contentLength}").Append(Crlf);
+            sb.Append(Crlf); // Empty line between headers and body
+            sb.Append(jsonContent);
+        }
+        else
+        {
+            sb.Append(Crlf); // Empty line after headers
+        }
+
+        var partContent = new StringContent(sb.ToString());
+        partContent.Headers.ContentType = new MediaTypeHeaderValue("application/http");
+        partContent.Headers.Add("Content-Transfer-Encoding", "binary");
+
+        // Content-ID is a header of the MIME part, not of the HTTP request inside it: that is where the
+        // OData batch format defines it and where Dataverse resolves $<content-id> references from.
+        partContent.Headers.Add("Content-ID", request.ContentId.ToString(CultureInfo.InvariantCulture));
+
+        return partContent;
+    }
+
+    // The headers of one part: the scoped headers from WithOptions, then the operation's own, which take precedence.
+    private IEnumerable<KeyValuePair<string, string>> PartHeaders(BatchBuilder.BatchRequest request)
+    {
+        if (_scopedHeaders == null)
+            return request.Headers ?? Enumerable.Empty<KeyValuePair<string, string>>();
+
+        return RequestOptionsTransport.Combine(_scopedHeaders, request.Headers);
+    }
+}

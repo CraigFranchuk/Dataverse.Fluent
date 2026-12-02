@@ -65,6 +65,24 @@ request.Headers["MSCRM.SolutionUniqueName"] = "OtherSolution"; // only this oper
 await loader.Batch().Add(request).ExecuteAsync();
 ```
 
+The same holds for a request the client sends inside `$batch` on its own: a query whose URL is too long for a direct
+request, or a record addressed by a key containing `&`, `?` or `+`.
+
+### With a transport of your own
+
+The options still reach every operation when you wrap the client's transport in one of your own, such as an auditing
+decorator, on either side of `WithOptions`:
+
+```csharp
+var asUser = client.WithOptions(o => o.CallerObjectId = userObjectId);
+var audited = new DataverseClient(new AuditingTransport(asUser.Transport));
+
+await audited.Batch().AddCreate(account).ExecuteAsync(); // created as the impersonated user
+```
+
+For this to work, your transport must pass the `Content` of a request on as it received it. If it replaces the body of
+a `$batch` request, for example with the text it read from it, the options are sent on the batch request only.
+
 ## Combining options
 
 Calling `WithOptions` on a client returned by `WithOptions` adds to its options. When both calls set an option, the
