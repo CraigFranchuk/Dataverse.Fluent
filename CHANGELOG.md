@@ -361,6 +361,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   query on a large table now holds every row in memory**: use `StreamAsync()` to process it a page at a time. The
   streaming example also saved the token of every page, overwriting a stored token with `null` until the last page; it
   now keeps only the last page's token.
+- **Breaking:** `FetchBuilder<T>.AddFilter` no longer takes a `filterOperator`
+  ([#102](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/102)). The operator was kept in one place and
+  applied to every filter, the last call's winning, so `AddFilter(a, "or").AddFilter(b)` sent `a and b` and returned
+  the wrong rows; any other text, such as `"xor"`, was written into the query as it was. Separate `AddFilter` calls are
+  now always combined with `and`, as `Where` is in every other builder. Write `||` inside one predicate for `or`:
+  `AddFilter(a => a.StateCode == 0 || a.StateCode == 1)`.
 
 ### Dataverse.Fluent.Schema
 
