@@ -98,7 +98,10 @@ for use inside `Where`.
 ### `AggregateBuilder<T>`
 
 `Where`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias), `Count(alias)`,
-then `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases.
+then `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. An alias is an
+identifier (a letter or underscore, then letters, digits or underscores), used once, and not the name of a grouped
+column. Give the result properties nullable types: an aggregate over rows with no value is `null`. When Dataverse pages
+the rows, every page is read.
 
 ## Single records
 

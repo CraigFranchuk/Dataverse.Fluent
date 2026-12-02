@@ -52,6 +52,9 @@ public class AggregateBuilderTests
         Assert.Throws<NotSupportedException>(() => client.Aggregate<LookupAccount>().CountDistinct(a => a.OwnerId, "owners"));
 
         Assert.Contains("FetchXML aggregate", groupBy.Message);
+        // The builder cannot send a related column's path, so the message says how to (#108).
+        Assert.Contains("AggregateBuilder cannot group by a column of the related record", groupBy.Message);
+        Assert.Contains("client.Transport", groupBy.Message);
         Assert.Equal("groupby((statecode),aggregate($count as total))",
             client.Aggregate<LookupAccount>().GroupBy(a => a.StateCode).Count("total").BuildApply());
     }
@@ -226,6 +229,139 @@ public class AggregateBuilderTests
         Assert.Equal(0, results[0].StateCode);
         Assert.Equal(1500000m, results[0].TotalRevenue);
         Assert.Equal(3, results[0].AccountCount);
+    }
+
+    // ────────── Aliases (#108) ──────────
+
+    [Theory]
+    [InlineData("total revenue")]
+    [InlineData("n,name with max as x")]
+    [InlineData("1total")]
+    [InlineData("total-revenue")]
+    [InlineData("$count")]
+    [InlineData("total)")]
+    public void AnAliasThatIsNotAnIdentifier_Throws(string alias)
+    {
+        // An alias is written into $apply as it is, so "n,name with max as x" used to add a third aggregate.
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var sum = Assert.Throws<ArgumentException>(() => client.Aggregate<TestAccount>().Sum(a => a.Revenue, alias));
+        Assert.Throws<ArgumentException>(() => client.Aggregate<TestAccount>().Count(alias));
+
+        Assert.Contains("is not a valid aggregate alias", sum.Message);
+    }
+
+    [Fact]
+    public void AnAliasLongerThan128Characters_Throws()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        Assert.Throws<ArgumentException>(() => client.Aggregate<TestAccount>().Count(new string('a', 129)));
+        Assert.Equal($"aggregate($count as {new string('a', 128)})", client.Aggregate<TestAccount>().Count(new string('a', 128)).BuildApply());
+    }
+
+    [Theory]
+    [InlineData("total")]
+    [InlineData("_total")]
+    [InlineData("total_revenue_2")]
+    [InlineData("Umsätze")]
+    public void AnIdentifierAlias_IsAccepted(string alias)
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        Assert.Equal($"aggregate(revenue with sum as {alias})", client.Aggregate<TestAccount>().Sum(a => a.Revenue, alias).BuildApply());
+    }
+
+    [Fact]
+    public void AnAliasUsedTwice_Throws()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.Aggregate<TestAccount>().Sum(a => a.Revenue, "total").Count("total"));
+
+        Assert.Contains("'total' is already used", ex.Message);
+    }
+
+    [Fact]
+    public void AnAliasThatIsAlsoAGroupedColumn_Throws_InEitherOrder()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var groupedFirst = client.Aggregate<TestAccount>().GroupBy(a => a.StateCode).Count("statecode");
+        var aliasFirst = client.Aggregate<TestAccount>().Count("statecode").GroupBy(a => a.StateCode);
+
+        Assert.Contains("also a grouped column", Assert.Throws<InvalidOperationException>(groupedFirst.BuildApply).Message);
+        Assert.Throws<InvalidOperationException>(aliasFirst.BuildApply);
+    }
+
+    // ────────── Pages and null results (#108) ──────────
+
+    [Fact]
+    public async Task GetListAsync_FollowsTheNextLinks_AndReturnsEveryRow()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new Dictionary<string, object>
+        {
+            ["value"] = new[] { new { statecode = 0, accountcount = 3 } },
+            ["@odata.nextLink"] = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$apply=x&$skiptoken=2"
+        });
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { statecode = 1, accountcount = 1 } } });
+
+        var rows = await client.Aggregate<TestAccount>().GroupBy(a => a.StateCode).Count("accountcount")
+            .GetListAsync<RevenueByState>(TestContext.Current.CancellationToken);
+
+        Assert.Equal([0, 1], rows.Select(r => r.StateCode));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("2", handler.Requests[1].QueryOption("$skiptoken"));
+    }
+
+    [Fact]
+    public async Task GetListAsync_ARepeatedNextLink_Throws_InsteadOfLoopingForever()
+    {
+        const string loop = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=same";
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        for (var i = 0; i < 3; i++)
+            handler.AddJsonResponse(_ => true, new Dictionary<string, object> { ["value"] = Array.Empty<object>(), ["@odata.nextLink"] = loop });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.Aggregate<TestAccount>().Count("n").GetListAsync<RevenueByState>(TestContext.Current.CancellationToken));
+
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    private sealed class NullableTotal
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("total")]
+        public decimal? Total { get; set; }
+    }
+
+    [Fact]
+    public async Task GetListAsync_ANullIntoANonNullableProperty_SaysToMakeItNullable()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { totalrevenue = (decimal?)null } } });
+
+        var ex = await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+            client.Aggregate<TestAccount>().Sum(a => a.Revenue, "totalrevenue").GetListAsync<RevenueByState>(TestContext.Current.CancellationToken));
+
+        Assert.Contains("could not be read into RevenueByState", ex.Message);
+        Assert.Contains("nullable type", ex.Message);
+        Assert.Equal("$.value[0].totalrevenue", ex.Path);
+    }
+
+    [Fact]
+    public async Task GetListAsync_ANullIntoANullableProperty_IsRead()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { value = new[] { new { total = (decimal?)null } } });
+
+        var rows = await client.Aggregate<TestAccount>().Sum(a => a.Revenue, "total").GetListAsync<NullableTotal>(TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(rows).Total);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text;
+using System.Text.Json;
 using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
@@ -14,9 +15,15 @@ namespace Dataverse.Fluent.Builders;
 /// same conventions as <see cref="QueryBuilder{T}"/> (registered resolvers, <see cref="DataverseColumnAttribute"/>,
 /// <c>[JsonPropertyName]</c>, then lowercase member name).</typeparam>
 /// <remarks>
+/// <para>
+/// An alias is an OData identifier: a letter or underscore, then letters, digits or underscores, at most 128 characters.
+/// Each alias names one value in a result row, so it must differ from the other aliases and from the grouped columns.
+/// </para>
+/// <para>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
 /// The terminal method <see cref="GetListAsync{TResult}"/> marks the builder as consumed; subsequent calls will throw
 /// <see cref="InvalidOperationException"/>.
+/// </para>
 /// </remarks>
 public sealed class AggregateBuilder<T>
 {
@@ -25,6 +32,7 @@ public sealed class AggregateBuilder<T>
 
     private readonly List<string> _groupByProperties = [];
     private readonly List<string> _aggregateExpressions = [];
+    private readonly List<string> _aliases = [];
     private readonly List<string> _filters = [];
     private SingleUseGuard _guard;
 
@@ -138,7 +146,7 @@ public sealed class AggregateBuilder<T>
     /// <param name="alias">The alias name the record count is projected to in the result.</param>
     public AggregateBuilder<T> Count(string alias)
     {
-        ValidateAlias(alias);
+        AddAlias(alias);
         _aggregateExpressions.Add($"$count as {alias}");
         return this;
     }
@@ -151,6 +159,7 @@ public sealed class AggregateBuilder<T>
 
         var propertyName = ExtractSinglePropertyName(selector);
         ThrowIfLookup(propertyName);
+        AddAlias(alias);
         _aggregateExpressions.Add($"{propertyName} with {aggregateMethod} as {alias}");
         return this;
     }
@@ -162,14 +171,53 @@ public sealed class AggregateBuilder<T>
     /// </summary>
     /// <typeparam name="TResult">The POCO type to deserialize each aggregation row into.</typeparam>
     /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// <para>
+    /// Give the result properties nullable types (<c>decimal?</c>, <c>int?</c>): an aggregate over rows that have no value,
+    /// and a grouped column that is empty in some rows, can be <c>null</c>.
+    /// </para>
+    /// <para>
+    /// When Dataverse returns the rows in pages, the next links are followed and every row is returned.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="JsonException">A row could not be read into <typeparamref name="TResult"/>; the message names the
+    /// type and, for a <c>null</c> read into a non-nullable property, says to make it nullable.</exception>
     public async Task<List<TResult>> GetListAsync<TResult>(CancellationToken ct = default)
     {
         _guard.Use();
 
-        var url = _entitySet + "?$apply=" + Uri.EscapeDataString(BuildApply());
-        var response = await RequestSender.ExecuteAsync<Models.ODataCollectionResponse<TResult>>(_client, HttpMethod.Get, url, null, ct).ConfigureAwait(false);
+        var rows = new List<TResult>();
+        string? url = _entitySet + "?$apply=" + Uri.EscapeDataString(BuildApply());
+        var followed = new HashSet<string>(StringComparer.Ordinal);
 
-        return response?.GetItems() ?? [];
+        while (url is not null)
+        {
+            var page = await ReadPageAsync<TResult>(url, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
+            if (page is null)
+                break;
+
+            rows.AddRange(page.GetItems());
+            url = page.NextLink;
+            if (url is not null)
+                ODataPaging.TrackNextLink(followed, url);
+        }
+
+        return rows;
+    }
+
+    private async Task<Models.ODataCollectionResponse<TResult>?> ReadPageAsync<TResult>(string url, bool nextPage, CancellationToken ct)
+    {
+        try
+        {
+            return await RequestSender.ExecuteAsync<Models.ODataCollectionResponse<TResult>>(_client, HttpMethod.Get, url, null, nextPage, ct).ConfigureAwait(false);
+        }
+        catch (JsonException ex)
+        {
+            throw new JsonException(
+                $"The aggregate results could not be read into {typeof(TResult).Name}: {ex.Message} An aggregate over rows that " +
+                "have no value, and a grouped column that is empty, are null: give the result property a nullable type, such " +
+                "as decimal? or int?.", ex.Path, ex.LineNumber, ex.BytePositionInLine, ex);
+        }
     }
 
     // Assembles the $apply transform string in canonical order: filter(...)/groupby((...),aggregate(...)).
@@ -179,6 +227,14 @@ public sealed class AggregateBuilder<T>
         {
             throw new InvalidOperationException(
                 "An aggregation must specify at least one aggregate (e.g., Sum/Average/Min/Max/CountDistinct/Count) or a GroupBy.");
+        }
+
+        // Checked here rather than when the alias is added, so it does not depend on the order of GroupBy and the aggregates.
+        if (_aliases.FirstOrDefault(a => _groupByProperties.Contains(a, StringComparer.Ordinal)) is { } clash)
+        {
+            throw new InvalidOperationException(
+                $"The alias '{clash}' is also a grouped column, so a result row would have two values named '{clash}'. " +
+                "Choose another alias.");
         }
 
         var sb = new StringBuilder();
@@ -209,24 +265,47 @@ public sealed class AggregateBuilder<T>
         return sb.ToString();
     }
 
+    // An alias is written into $apply as it is, so anything but an identifier would change the query: "total revenue"
+    // or "n,name with max as x" add text Dataverse reads as more of the transform.
     private static void ValidateAlias(string alias)
     {
         if (string.IsNullOrWhiteSpace(alias))
         {
             throw new ArgumentException("Aggregate alias cannot be null or whitespace.", nameof(alias));
         }
+
+        if (alias.Length > 128 || !(char.IsLetter(alias[0]) || alias[0] == '_') || !alias.All(c => char.IsLetterOrDigit(c) || c == '_'))
+        {
+            throw new ArgumentException(
+                $"'{alias}' is not a valid aggregate alias. An alias is a letter or underscore followed by letters, digits or " +
+                "underscores, at most 128 characters, such as totalrevenue or total_revenue.", nameof(alias));
+        }
+    }
+
+    private void AddAlias(string alias)
+    {
+        ValidateAlias(alias);
+        if (_aliases.Contains(alias, StringComparer.Ordinal))
+        {
+            throw new ArgumentException(
+                $"The alias '{alias}' is already used by another aggregate. Each aggregate needs its own alias.", nameof(alias));
+        }
+
+        _aliases.Add(alias);
     }
 
     // Dataverse rejects a lookup in $apply under every name: "_ownerid_value" is not an attribute there, and
-    // "ownerid" is a navigation property, not a value. A lookup is read and selected as _{column}_value.
+    // "ownerid" is a navigation property, not a value. A lookup is read and selected as _{column}_value. Pinned, with the
+    // alternative the message gives, by Contracts/AggregateContractTests in the integration tests.
     private static void ThrowIfLookup(string propertyName)
     {
         if (propertyName.Length > "__value".Length && propertyName.StartsWith('_') && propertyName.EndsWith("_value", StringComparison.Ordinal))
         {
             throw new NotSupportedException(
-                $"'{propertyName}' is a lookup, which OData $apply cannot group or aggregate by. Group by a column of the related " +
-                "record with a raw $apply (e.g., groupby((primarycontactid/fullname))), or use a FetchXML aggregate, which " +
-                "supports lookups.");
+                $"'{propertyName}' is a lookup, which OData $apply cannot group or aggregate by. Use a FetchXML aggregate, " +
+                "which supports lookups (client.Fetch<T>(fetchXml) with <fetch aggregate=\"true\">). AggregateBuilder cannot " +
+                "group by a column of the related record; a $apply such as groupby((primarycontactid/fullname)) has to be " +
+                "sent yourself, through client.Transport.");
         }
     }
 

@@ -419,6 +419,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   - The documentation said an expired delta link returns HTTP 410 Gone, which has not been verified; an invalid one
     returns a 4xx. It now says to restart on any 4xx from a `Since` query. The XML documentation of `DeltaLink`,
     `NextLink` and `EntityReference.Removed`, which described other members, is corrected.
+- **Breaking:** `AggregateBuilder` fixes ([#108](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/108)).
+  - An alias must be an OData identifier: a letter or underscore, then letters, digits or underscores, at most 128
+    characters. It was only checked for whitespace and written into `$apply` as it was, so `Count("n,name with max as
+    x")` added a third aggregate. An alias used twice, or one that is also a grouped column, throws too: a result row
+    would have two values under one name.
+  - `GetListAsync` follows `@odata.nextLink` and returns every row. It returned the first page and dropped the link.
+    Whether Dataverse pages `$apply` results is not yet verified; a contract test records it.
+  - A row that cannot be read into the result type, most often a `null` aggregate read into a non-nullable property,
+    throws a `JsonException` that names the type and says to make the property nullable, instead of System.Text.Json's
+    bare message. The documentation says to give result properties nullable types.
+  - The error for grouping or aggregating by a lookup suggested "a raw $apply", which `AggregateBuilder` cannot send. It
+    now recommends a FetchXML aggregate, and says that grouping by a column of the related record has to be sent through
+    `client.Transport`.
+  - The first integration tests for aggregates: each aggregate and a group-by over seeded accounts, and an aggregate
+    over no rows. Contract tests record what Dataverse does with a lookup in `$apply`, many groups, and an empty set.
 
 ### Dataverse.Fluent.Schema
 
