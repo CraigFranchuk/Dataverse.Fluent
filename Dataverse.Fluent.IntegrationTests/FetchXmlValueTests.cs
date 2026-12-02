@@ -248,6 +248,51 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([id], x => x.Name.EndsWith(suffix));
     }
 
+    // ───────── Lists ─────────
+
+    [Fact]
+    public async Task ListOfDates_IsReadAsUtc_LikeAComparison()
+    {
+        // Until 2.0 the OData In list wrote a date in the general format with no zone, so a Local value was sent as
+        // local time and matched nothing.
+        var local = new[] { _aCreatedOn.ToLocalTime(), _aCreatedOn.AddDays(-30) };
+        var utc = new[] { _aCreatedOn };
+        var hourOff = new[] { _aCreatedOn.AddHours(1).ToLocalTime(), _aCreatedOn.AddHours(-1) };
+
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && local.Contains(x.CreatedOn));
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && utc.Contains(x.CreatedOn));
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && hourOff.Contains(x.CreatedOn));
+    }
+
+    [Fact]
+    public async Task ListOfBooleans_MatchesTheFlag()
+    {
+        var on = new[] { true };
+        var off = new[] { false };
+        var either = new[] { true, false };
+
+        await AssertBothAsync([_a], x => on.Contains(x.CreditOnHold!.Value));
+        await AssertBothAsync([_b], x => off.Contains(x.CreditOnHold!.Value));
+        await AssertBothAsync([_a, _b], x => either.Contains(x.CreditOnHold!.Value));
+    }
+
+    [Fact]
+    public async Task ListOfDateOnly_OnADateOnlyColumn()
+    {
+        var tag = _tag;
+        var days = new[] { new DateOnly(1990, 5, 17), new DateOnly(2001, 1, 1) };
+        var others = new[] { new DateOnly(1990, 5, 18) };
+
+        var odata = await _fixture.Client.Query<ValueContact>().Where(c => c.LastName == tag && days.Contains(c.BirthDate!.Value)).GetListAsync(Ct);
+        var fetch = await _fixture.Client.FetchBuilder<ValueContact>("contact").AddAttribute(c => c.ContactId)
+            .AddFilter(c => c.LastName == tag && days.Contains(c.BirthDate!.Value)).ExecuteAsync(Ct);
+        var none = await _fixture.Client.Query<ValueContact>().Where(c => c.LastName == tag && others.Contains(c.BirthDate!.Value)).GetListAsync(Ct);
+
+        Assert.Equal(_contact, Assert.Single(odata).ContactId);
+        Assert.Equal(_contact, Assert.Single(fetch).ContactId);
+        Assert.Empty(none);
+    }
+
     // ───────── Lookups ─────────
 
     [Fact]

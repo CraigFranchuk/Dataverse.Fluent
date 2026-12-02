@@ -397,6 +397,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         Enum e => Convert.ToString(
             Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture),
             CultureInfo.InvariantCulture)!,
+        // Dates and booleans are written as in a comparison. A date's general format carries no zone, so a Local
+        // DateTime was sent as local time and matched nothing. Checked 2026-12-01: In accepts "2026-12-02T01:01:20Z",
+        // "1990-05-17" for a date-only column, and "true"/"false".
+        DateTime dt => ODataLiteral.FormatDateTime(dt),
+        DateTimeOffset dto => ODataLiteral.FormatDateTime(dto),
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        bool b => b ? "true" : "false",
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? string.Empty
     };
