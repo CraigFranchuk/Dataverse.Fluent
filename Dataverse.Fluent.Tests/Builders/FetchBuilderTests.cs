@@ -253,26 +253,33 @@ namespace Dataverse.Fluent.Tests.Builders
         }
 
         [Fact]
-        public async Task StreamAsync_WithMultiplePages_ReturnsAllEntities()
+        public async Task StreamAsync_WithMultiplePages_FollowsThePagingCookie_AndReturnsEveryRow()
         {
+            // This test used to answer the first request without morerecords and assert Count >= 1, so it never paged (#113).
+            const string rawCookie = "<cookie page=\"1\"><accountid last=\"{BBBB}\" first=\"{AAAA}\" /></cookie>";
+            var annotation = $"<cookie pagenumber=\"2\" pagingcookie=\"{Uri.EscapeDataString(Uri.EscapeDataString(rawCookie))}\" istracking=\"False\" />";
+            var requests = new List<HttpRequestMessage>();
+
             _handler.AddResponse(
-                req => req.RequestUri!.ToString().Contains("testaccounts") && !req.RequestUri.ToString().Contains("page2cookie"),
+                req => { requests.Add(req); return true; },
                 new HttpResponseMessage
                 {
                     StatusCode = System.Net.HttpStatusCode.OK,
-                    Content = new StringContent(JsonSerializer.Serialize(new
+                    Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, object>
                     {
-                        value = new[]
+                        ["value"] = new[]
                         {
                             new { accountid = Guid.NewGuid(), name = "Account 1", revenue = 10000 },
                             new { accountid = Guid.NewGuid(), name = "Account 2", revenue = 20000 }
-                        }
+                        },
+                        ["@Microsoft.Dynamics.CRM.morerecords"] = true,
+                        ["@Microsoft.Dynamics.CRM.fetchxmlpagingcookie"] = annotation
                     }), System.Text.Encoding.UTF8, "application/json")
                 }
             );
 
             _handler.AddResponse(
-                req => req.RequestUri!.ToString().Contains("testaccounts"),
+                req => { requests.Add(req); return true; },
                 new HttpResponseMessage
                 {
                     StatusCode = System.Net.HttpStatusCode.OK,
@@ -286,15 +293,36 @@ namespace Dataverse.Fluent.Tests.Builders
                 }
             );
 
-            var builder = _client.FetchBuilder<TestAccount>();
             var results = new List<TestAccount>();
-
-            await foreach (var account in builder.AddAllAttributes().StreamAsync())
+            await foreach (var account in _client.FetchBuilder<TestAccount>(options: new FetchXmlOptions { MaxPageSize = 2 })
+                .AddAttribute(a => a.Name)
+                .AddOrder(a => a.Name)
+                .StreamAsync(TestContext.Current.CancellationToken))
             {
                 results.Add(account);
             }
 
-            Assert.True(results.Count >= 1);
+            Assert.Equal(["Account 1", "Account 2", "Account 3"], results.Select(r => r.Name));
+            Assert.Equal(2, requests.Count);
+
+            var first = FetchOf(requests[0]);
+            Assert.Equal("1", (string?)first.Attribute("page"));
+            Assert.Equal("2", (string?)first.Attribute("count"));
+            Assert.Null(first.Attribute("paging-cookie"));
+
+            var second = FetchOf(requests[1]);
+            Assert.Equal("2", (string?)second.Attribute("page"));
+            Assert.Equal("2", (string?)second.Attribute("count"));
+            Assert.Equal(rawCookie, (string?)second.Attribute("paging-cookie"));
+            Assert.Equal("name", (string?)second.Element("entity")!.Element("attribute")!.Attribute("name"));
+        }
+
+        private static System.Xml.Linq.XElement FetchOf(HttpRequestMessage request)
+        {
+            var query = request.RequestUri!.Query;
+            var encoded = query[(query.IndexOf("fetchXml=", StringComparison.Ordinal) + "fetchXml=".Length)..];
+            var end = encoded.IndexOf('&');
+            return System.Xml.Linq.XElement.Parse(Uri.UnescapeDataString(end >= 0 ? encoded[..end] : encoded));
         }
 
         [Fact]
