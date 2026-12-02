@@ -22,6 +22,9 @@ namespace Dataverse.Fluent.Builders;
 /// with an HTML error page. Every other ASCII punctuation character in a key works in a direct request (checked
 /// 2026-12-02, #84): <c>" &lt; &gt; ^ ` { | }</c>, which .NET percent-encodes, and <c>: * [ ] ~ ! $ ; = , @</c>, which
 /// it does not. <c>/</c> and <c>\</c> fail by any route and are rejected by <see cref="AlternateKeyFormatter"/>.</item>
+/// <item>Its path holds an alternate key containing <c>%</c> followed by two hex digits, such as <c>a%20b</c>. Encoded
+/// as <c>%2520</c>, it decodes to a further escape, which IIS rejects as double escaping with an HTML 404 (checked
+/// 2026-12-02, #136). A <c>%</c> followed by anything else, as in <c>50%</c> or <c>a%zz</c>, works directly.</item>
 /// </list>
 /// </para>
 /// <para>
@@ -104,7 +107,8 @@ internal static class RequestSender
 
     /// <summary>
     /// Whether the request must be sent inside <c>$batch</c>: its full URL is too long for a direct request, or its path
-    /// holds an encoded <c>&amp;</c>, <c>?</c> or <c>+</c>, which only a percent-encoded alternate-key value puts there.
+    /// holds an encoded <c>&amp;</c>, <c>?</c> or <c>+</c>, or an encoded <c>%</c> followed by two hex digits, which only
+    /// a percent-encoded alternate-key value puts there.
     /// </summary>
     /// <param name="transport">The transport it is sent with, whose base URL is part of its length.</param>
     /// <param name="request">The request.</param>
@@ -146,7 +150,20 @@ internal static class RequestSender
         var path = query >= 0 ? relative[..query] : relative;
         return path.Contains("%26", StringComparison.OrdinalIgnoreCase)
             || path.Contains("%3F", StringComparison.OrdinalIgnoreCase)
-            || path.Contains("%2B", StringComparison.OrdinalIgnoreCase);
+            || path.Contains("%2B", StringComparison.OrdinalIgnoreCase)
+            || HoldsDoubleEscape(path);
+    }
+
+    // An encoded % followed by two hex digits: a key holding text such as "a%20b", which IIS rejects as double escaping.
+    private static bool HoldsDoubleEscape(string path)
+    {
+        for (var i = path.IndexOf("%25", StringComparison.Ordinal); i >= 0; i = path.IndexOf("%25", i + 3, StringComparison.Ordinal))
+        {
+            if (i + 4 < path.Length && char.IsAsciiHexDigit(path[i + 3]) && char.IsAsciiHexDigit(path[i + 4]))
+                return true;
+        }
+
+        return false;
     }
 
     private static async Task<DataverseResponse> SendInBatchAsync(IDataverseTransport transport, DataverseRequest request, CancellationToken ct)

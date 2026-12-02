@@ -160,8 +160,8 @@ place correctly, and rejects a key it cannot send before any request is made:
 
 | Used in | Works | Rejected with `ArgumentException` |
 |---------|-------|----------------------------------|
-| A bind (`SetLookupByAlternateKey`): the key is written as is | spaces, `'`, `&`, `+`, `%`, Unicode, most punctuation | `/`, `\`, `#`, `?` |
-| Addressing a record (`UsingAlternateKey`, `Associate().From(...)`): the key is in the URL | everything else, including spaces, `'`, `#`, `%`, `:`, `*`, Unicode. Keys with `&`, `?` or `+` are sent inside a `$batch`, because IIS rejects them in a URL path | `/`, `\` |
+| A bind (`SetLookupByAlternateKey`) or the record linked by `Associate()...To(key...).AssociateAsync()`: the key is in the JSON body, written as is | spaces, `'`, `&`, `+`, `%`, Unicode, most punctuation | `/`, `\`, `#`, `?` |
+| Addressing a record (`UsingAlternateKey`, `Associate().From(...)`, the record unlinked by `DisassociateAsync`): the key is in the URL | everything else, including spaces, `'`, `#`, `%`, `:`, `*`, Unicode. Keys with `&`, `?` or `+` are sent inside a `$batch`, because IIS rejects them in a URL path | `/`, `\` |
 
 A record whose key contains a rejected character can still be reached by its ID, or found with a filter.
 

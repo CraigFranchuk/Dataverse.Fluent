@@ -512,6 +512,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     record (with `ReturnRepresentation()`) rather than a `DataverseUpsertResult<T>`. `PreventUpdate` keeps its value.
   - The documentation of `UpsertConflictResolution` described the opposite headers: `Upsert` sends no conditional
     header, not `If-Match: *`.
+- Fixed: associating to a record given by alternate key failed when the key held a space, `%`, `&` or `+`
+  ([#136](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/136)). Each case was checked against Dataverse on
+  2026-12-02.
+  - `Associate()...To(key...).AssociateAsync()` writes the target's key into `@odata.id` in the body, which Dataverse
+    does not URL-decode. The key was percent-encoded as if it were in the URL, so Dataverse looked for `a%20b` and
+    answered "A record with the specified key values does not exist". It is now written as is, as
+    `SetLookupByAlternateKey` writes a bind.
+  - A target key containing `#` or `?` throws `ArgumentException` before anything is sent. Dataverse cannot find a
+    record by one in `@odata.id`, encoded or not. Give the target by its ID. `DisassociateAsync` still accepts such a
+    key, because it puts the key in the URL, where it works.
+  - A key containing `%` followed by two hex digits, such as `a%20b`, is sent inside `$batch`. IIS rejected the
+    direct request as double escaping, with an HTML 404. This applies wherever a key goes in the URL: `UsingAlternateKey`,
+    `Associate().From(...)`, and the target of `DisassociateAsync`.
+  - `AssociateAsync` keeps POST for a single-valued navigation property: Dataverse sets the lookup with POST as well as
+    with PUT.
 - Read builder gaps ([#112](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/112)), each checked against
   Dataverse and pinned by a contract test:
   - `QueryBuilder<T>.SelectAll()` and `DeltaBuilder<T>.SelectAll()` select the columns the POCO maps, as

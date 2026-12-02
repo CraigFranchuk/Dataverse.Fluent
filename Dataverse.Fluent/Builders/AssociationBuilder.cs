@@ -22,7 +22,9 @@ public sealed class AssociationBuilder
     private string? _sourceKeySegment;
     private string? _navigationProperty;
     private string? _targetEntitySet;
-    private string? _targetKeySegment;
+    // The target's key predicate, formatted where it is written: in the JSON body of an associate, in the URL path of a
+    // disassociate.
+    private Func<KeyPlacement, string>? _targetKey;
     private bool _isSingleValued;
     private SingleUseGuard _guard;
 
@@ -185,7 +187,7 @@ public sealed class AssociationBuilder
     public AssociationBuilder To<TTarget>(Guid id)
     {
         _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKeySegment = id.ToString();
+        _targetKey = _ => id.ToString();
         return this;
     }
 
@@ -197,7 +199,7 @@ public sealed class AssociationBuilder
     public AssociationBuilder To(string entitySet, Guid id)
     {
         _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKeySegment = id.ToString();
+        _targetKey = _ => id.ToString();
         return this;
     }
 
@@ -210,7 +212,7 @@ public sealed class AssociationBuilder
     public AssociationBuilder To<TTarget>(string keyName, object keyValue)
     {
         _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKeySegment = FormatAlternateKey(keyName, keyValue);
+        _targetKey = TargetAlternateKey(keyName, keyValue);
         return this;
     }
 
@@ -227,7 +229,7 @@ public sealed class AssociationBuilder
 
         _targetEntitySet = InferEntitySet<TTarget>();
         var keyName = GetJsonPropertyName(keyExpression);
-        _targetKeySegment = FormatAlternateKey(keyName, keyValue!);
+        _targetKey = TargetAlternateKey(keyName, keyValue!);
         return this;
     }
 
@@ -242,7 +244,7 @@ public sealed class AssociationBuilder
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
         _targetEntitySet = InferEntitySet<TTarget>();
-        _targetKeySegment = FormatCompositeKey(alternateKeys);
+        _targetKey = TargetCompositeKey(alternateKeys);
         return this;
     }
 
@@ -255,7 +257,7 @@ public sealed class AssociationBuilder
     public AssociationBuilder To(string entitySet, string keyName, object keyValue)
     {
         _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKeySegment = FormatAlternateKey(keyName, keyValue);
+        _targetKey = TargetAlternateKey(keyName, keyValue);
         return this;
     }
 
@@ -270,7 +272,7 @@ public sealed class AssociationBuilder
             throw new ArgumentException("At least one alternate key must be specified.", nameof(alternateKeys));
 
         _targetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
-        _targetKeySegment = FormatCompositeKey(alternateKeys);
+        _targetKey = TargetCompositeKey(alternateKeys);
         return this;
     }
 
@@ -281,6 +283,19 @@ public sealed class AssociationBuilder
     /// POST {sourceEntitySet}({sourceKey})/{navigationProperty}/$ref
     /// with body {"@odata.id": "{baseUrl}/{targetEntitySet}({targetKey})"}
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// POST is sent for a single-valued navigation property as well as a collection-valued one: Dataverse sets the lookup
+    /// with either POST or PUT (checked 2026-12-02).
+    /// </para>
+    /// <para>
+    /// A target given by alternate key is written into the JSON body, which Dataverse does not URL-decode, so its value
+    /// is sent as is (checked 2026-12-02). Dataverse cannot find a target by a key containing <c>/</c>, <c>\</c>,
+    /// <c>#</c> or <c>?</c> there, encoded or not.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The target's alternate key value contains <c>/</c>, <c>\</c>, <c>#</c> or
+    /// <c>?</c>. Give the target by its ID instead.</exception>
     public async Task AssociateAsync(CancellationToken ct = default)
     {
         _guard.Use();
@@ -289,7 +304,7 @@ public sealed class AssociationBuilder
         var url = BuildRefUrl();
         var payload = new JsonObject
         {
-            ["@odata.id"] = $"{_client.BaseUrl}/{_targetEntitySet}({_targetKeySegment})"
+            ["@odata.id"] = $"{_client.BaseUrl}/{_targetEntitySet}({_targetKey!(KeyPlacement.JsonBody)})"
         };
 
         await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Post, url, payload, null, ct).ConfigureAwait(false);
@@ -313,7 +328,7 @@ public sealed class AssociationBuilder
         else
         {
             // Collection-valued: DELETE {source}/{navProp}({targetKey})/$ref
-            url = $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}({_targetKeySegment})/$ref";
+            url = $"{_sourceEntitySet}({_sourceKeySegment})/{_navigationProperty}({_targetKey!(KeyPlacement.UrlPath)})/$ref";
         }
 
         await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Delete, url, null, null, ct).ConfigureAwait(false);
@@ -332,7 +347,7 @@ public sealed class AssociationBuilder
             throw new InvalidOperationException("Source entity must be specified. Call From() before executing.");
         if (string.IsNullOrWhiteSpace(_navigationProperty))
             throw new InvalidOperationException("Navigation property must be specified. Call Via() or ViaSingleValued() before executing.");
-        if (string.IsNullOrWhiteSpace(_targetEntitySet) || string.IsNullOrWhiteSpace(_targetKeySegment))
+        if (string.IsNullOrWhiteSpace(_targetEntitySet) || _targetKey is null)
             throw new InvalidOperationException("Target entity must be specified. Call To() before executing.");
     }
 
@@ -359,6 +374,22 @@ public sealed class AssociationBuilder
     private static string FormatCompositeKey(Dictionary<string, object> alternateKeys)
     {
         return AlternateKeyFormatter.FormatCompositeKey(alternateKeys);
+    }
+
+    // The target's key is checked now, as the source's is, and formatted when the request is built. A value Dataverse
+    // cannot read in a JSON body (# or ?) is rejected by the associate.
+    private static Func<KeyPlacement, string> TargetAlternateKey(string keyName, object keyValue)
+    {
+        FormatAlternateKey(keyName, keyValue);
+        return placement => AlternateKeyFormatter.FormatKeyValue(keyName, keyValue, placement);
+    }
+
+    private static Func<KeyPlacement, string> TargetCompositeKey(Dictionary<string, object> alternateKeys)
+    {
+        // A copy, so a dictionary changed after To() does not change the request.
+        var keys = alternateKeys.ToArray();
+        AlternateKeyFormatter.FormatCompositeKey(keys);
+        return placement => AlternateKeyFormatter.FormatCompositeKey(keys, placement);
     }
 
     // The name payloads use for the property, as everywhere else a property is named by a selector.
