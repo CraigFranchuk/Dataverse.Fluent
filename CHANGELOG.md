@@ -520,6 +520,23 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   and `Annotation()`. A builder that was used still reports that first, before any validation. A failed call also
   leaves the payload as it was: the properties `SetFrom` copied that are read-only for an operation are left out of that
   operation's request, not removed from the builder.
+- Fixed (**breaking**): a deep insert silently left out related records it was given
+  ([#138](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/138)). This affects `DeepInsert(...)` and
+  `BatchBuilder.AddDeepInsert`.
+  - A second `WithRelated` for one collection-valued relationship replaced the first, so its records were never
+    created. Calls now add up.
+  - A single-valued relationship given a record twice, or one relationship given both a record and a collection, throws
+    `ArgumentException`. Before, one silently replaced the other.
+  - **Records held on the models' navigation properties are now created**, at any depth: `parent.Contacts`, a child's
+    `Tasks`, and so on. They were left out, so there was no way to deep insert more than one level. Records given with
+    `WithRelated`, or as `AddDeepInsert`'s children, add to those the parent holds. A navigation property marked
+    `[DataverseReadOnly(DataverseOperation.Create)]`, or holding an empty collection, is still left out.
+    `SetFrom`, batches and bulk operations still leave navigation properties out. **A record read with `$expand` and
+    then deep inserted now creates copies of the related records it holds.**
+  - A navigation property that both binds an existing record (its lookup is set) and holds a new one throws
+    `ArgumentException`; Dataverse rejected the payload with HTTP 400. A record that holds its own parent, directly or
+    further down, throws too.
+  - Checked against Dataverse on 2026-12-02: records two levels down are created and linked to their own parents.
 - Fixed: associating to a record given by alternate key failed when the key held a space, `%`, `&` or `+`
   ([#136](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/136)). Each case was checked against Dataverse on
   2026-12-02.

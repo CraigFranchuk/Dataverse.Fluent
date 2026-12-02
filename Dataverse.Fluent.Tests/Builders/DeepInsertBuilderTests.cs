@@ -370,4 +370,223 @@ public class DeepInsertBuilderTests
         Assert.Equal(JsonValueKind.Object, nested.ValueKind);
         Assert.Equal("John", nested.GetProperty("firstname").GetString());
     }
+
+    // ────────── Every related record given is sent (#138) ──────────
+
+    [EntitySet("testaccounts")]
+    private class NavAccount
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [DataverseLookup("primarycontactid", "testcontacts")]
+        public Guid? PrimaryContactId { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("primarycontactid")]
+        public NavContact? PrimaryContact { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("contact_customer_accounts")]
+        public List<NavContact>? Contacts { get; set; }
+
+        [DataverseReadOnly]
+        [System.Text.Json.Serialization.JsonPropertyName("Account_Tasks")]
+        public List<NavTask>? Tasks { get; set; }
+    }
+
+    [EntitySet("testcontacts")]
+    private class NavContact
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("lastname")]
+        public string? LastName { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("Contact_Tasks")]
+        public List<NavTask>? Tasks { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("parentcustomerid_account")]
+        public NavAccount? ParentAccount { get; set; }
+    }
+
+    [EntitySet("testtasks")]
+    private class NavTask
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("subject")]
+        public string? Subject { get; set; }
+    }
+
+    private sealed class CapturingTransport : IDataverseTransport
+    {
+        public string BaseUrl => "https://test.crm.dynamics.com/api/data/v9.2";
+        public List<DataverseRequest> Requests { get; } = [];
+        public List<string?> Bodies { get; } = [];
+
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            Bodies.Add(request.Content?.ReadAsStringAsync(ct).GetAwaiter().GetResult());
+            return Task.FromResult(request.Url == "$batch"
+                ? new DataverseResponse(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("--batchresponse_1--", System.Text.Encoding.UTF8, "multipart/mixed")
+                })
+                : DataverseResponse.Empty());
+        }
+    }
+
+    private static async Task<System.Text.Json.Nodes.JsonObject> SentAsync(Func<DataverseClient, DeepInsertBuilder<NavAccount>> build)
+    {
+        var transport = new CapturingTransport();
+        await build(new DataverseClient(transport)).ExecuteAsync(TestContext.Current.CancellationToken);
+        return Assert.Single(transport.Requests).Payload!;
+    }
+
+    private static string?[] Names(System.Text.Json.Nodes.JsonNode? array, string property)
+        => array!.AsArray().Select(r => (string?)r![property]).ToArray();
+
+    [Fact]
+    public async Task WithRelated_CalledAgainForACollection_AddsToIt()
+    {
+        // The second call replaced the first, so its contact was never created.
+        var sent = await SentAsync(c => c.DeepInsert(new NavAccount { Name = "p" })
+            .WithRelated(new List<NavContact> { new() { LastName = "first" } }, "contact_customer_accounts")
+            .WithRelated(a => a.Contacts, [new NavContact { LastName = "second" }]));
+
+        Assert.Equal(["first", "second"], Names(sent["contact_customer_accounts"], "lastname"));
+    }
+
+    [Fact]
+    public async Task RecordsHeldOnTheModels_AreSent_AtEveryLevel()
+    {
+        var parent = new NavAccount
+        {
+            Name = "p",
+            Contacts = [new NavContact { LastName = "on the parent", Tasks = [new NavTask { Subject = "t1" }] }],
+            PrimaryContact = new NavContact { LastName = "primary", Tasks = [new NavTask { Subject = "t2" }] },
+        };
+        var child = new NavContact { LastName = "k1", Tasks = [new NavTask { Subject = "t3" }, new NavTask { Subject = "t4" }] };
+
+        var sent = await SentAsync(c => c.DeepInsert(parent).WithRelated(a => a.Contacts, [child]));
+
+        var contacts = sent["contact_customer_accounts"]!.AsArray();
+        Assert.Equal(["on the parent", "k1"], Names(contacts, "lastname"));
+        Assert.Equal(["t1"], Names(contacts[0]!["Contact_Tasks"], "subject"));
+        Assert.Equal(["t3", "t4"], Names(contacts[1]!["Contact_Tasks"], "subject"));
+        Assert.Equal("primary", (string?)sent["primarycontactid"]!["lastname"]);
+        Assert.Equal(["t2"], Names(sent["primarycontactid"]!["Contact_Tasks"], "subject"));
+    }
+
+    [Fact]
+    public async Task NavigationProperties_ThatAreEmptyOrReadOnlyForCreate_AreLeftOut()
+    {
+        var sent = await SentAsync(c => c.DeepInsert(new NavAccount
+        {
+            Name = "p",
+            Contacts = [],
+            Tasks = [new NavTask { Subject = "read-only" }],
+            PrimaryContact = new NavContact { LastName = "k", Tasks = [] },
+        }));
+
+        Assert.False(sent.ContainsKey("contact_customer_accounts"));
+        Assert.False(sent.ContainsKey("Account_Tasks"));
+        Assert.False(sent["primarycontactid"]!.AsObject().ContainsKey("Contact_Tasks"));
+    }
+
+    [Fact]
+    public void ASingleValuedRelationship_GivenTwice_Throws()
+    {
+        var client = new DataverseClient(new CapturingTransport());
+
+        var twice = Assert.Throws<ArgumentException>(() => client.DeepInsert(new NavAccount { Name = "p" })
+            .WithRelated(a => a.PrimaryContact, new NavContact { LastName = "a" })
+            .WithRelated(a => a.PrimaryContact, new NavContact { LastName = "b" }));
+        var heldAndGiven = Assert.Throws<ArgumentException>(() => client.DeepInsert(new NavAccount { Name = "p", PrimaryContact = new NavContact() })
+            .WithRelated(a => a.PrimaryContact, new NavContact { LastName = "b" }));
+
+        Assert.Contains("given a related record twice", twice.Message);
+        Assert.Contains("given a related record twice", heldAndGiven.Message);
+    }
+
+    [Fact]
+    public void ARelationship_GivenARecordAndACollection_Throws()
+    {
+        var client = new DataverseClient(new CapturingTransport());
+
+        var recordThenCollection = Assert.Throws<ArgumentException>(() => client.DeepInsert(new NavAccount { Name = "p" })
+            .WithRelated(new NavContact(), "contact_customer_accounts")
+            .WithRelated(new List<NavContact> { new() }, "contact_customer_accounts"));
+        var collectionThenRecord = Assert.Throws<ArgumentException>(() => client.DeepInsert(new NavAccount { Name = "p", Contacts = [new NavContact()] })
+            .WithRelated(new NavContact(), "contact_customer_accounts"));
+
+        Assert.Contains("both a single related record and a collection", recordThenCollection.Message);
+        Assert.Contains("both a single related record and a collection", collectionThenRecord.Message);
+    }
+
+    [Fact]
+    public void ALookupAndANewRecord_ForOneNavigationProperty_Throw()
+    {
+        // Dataverse rejects the payload with HTTP 400 (checked 2026-12-02).
+        var client = new DataverseClient(new CapturingTransport());
+        var contactId = Guid.NewGuid();
+
+        var onTheModel = Assert.Throws<ArgumentException>(() =>
+            client.DeepInsert(new NavAccount { Name = "p", PrimaryContactId = contactId, PrimaryContact = new NavContact() }));
+        var given = Assert.Throws<ArgumentException>(() => client.DeepInsert(new NavAccount { Name = "p", PrimaryContactId = contactId })
+            .WithRelated(a => a.PrimaryContact, new NavContact()));
+
+        Assert.Contains("NavAccount.PrimaryContact ('primarycontactid')", onTheModel.Message);
+        Assert.Contains("existing one with its lookup", given.Message);
+    }
+
+    [Fact]
+    public void ARecordThatHoldsItsParent_Throws()
+    {
+        var client = new DataverseClient(new CapturingTransport());
+        var parent = new NavAccount { Name = "p" };
+        var child = new NavContact { LastName = "k", ParentAccount = parent };
+
+        var given = Assert.Throws<ArgumentException>(() => client.DeepInsert(parent).WithRelated(a => a.Contacts, [child]));
+        parent.Contacts = [child];
+        var held = Assert.Throws<ArgumentException>(() => client.DeepInsert(parent));
+
+        Assert.Contains("holds itself", given.Message);
+        Assert.Contains("holds itself", held.Message);
+    }
+
+    [Fact]
+    public async Task ARelatedRecordGivenTwice_IsNotACycle()
+    {
+        // The same instance in two places creates two records; only a record that holds one of its own holders is a cycle.
+        var shared = new NavContact { LastName = "same" };
+
+        var sent = await SentAsync(c => c.DeepInsert(new NavAccount { Name = "p", PrimaryContact = shared, Contacts = [shared] }));
+
+        Assert.Equal("same", (string?)sent["primarycontactid"]!["lastname"]);
+        Assert.Equal(["same"], Names(sent["contact_customer_accounts"], "lastname"));
+    }
+
+    [Fact]
+    public async Task AWithRelatedThatThrows_LeavesTheBuilderAsItWas()
+    {
+        var transport = new CapturingTransport();
+        var builder = new DataverseClient(transport).DeepInsert(new NavAccount { Name = "p" })
+            .WithRelated(a => a.Contacts, [new NavContact { LastName = "kept" }]);
+
+        Assert.Throws<ArgumentException>(() => builder.WithRelated(new NavContact(), "contact_customer_accounts"));
+        await builder.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["kept"], Names(Assert.Single(transport.Requests).Payload!["contact_customer_accounts"], "lastname"));
+    }
+
+    [Fact]
+    public async Task Batch_AddDeepInsert_SendsTheRecordsTheModelsHold_WithTheChildrenGiven()
+    {
+        var transport = new CapturingTransport();
+        var parent = new NavAccount { Name = "p", Contacts = [new NavContact { LastName = "on the parent" }] };
+        var child = new NavContact { LastName = "given", Tasks = [new NavTask { Subject = "t" }] };
+
+        await new DataverseClient(transport).Batch().AddDeepInsert(parent, "contact_customer_accounts", child)
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var body = Assert.Single(transport.Bodies)!;
+        Assert.Contains("\"contact_customer_accounts\":[{\"lastname\":\"on the parent\"},{\"lastname\":\"given\",\"Contact_Tasks\":[{\"subject\":\"t\"}]}]", body);
+    }
 }

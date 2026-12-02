@@ -181,37 +181,30 @@ public sealed partial class BatchBuilder
     /// <param name="parent">The parent entity to create.</param>
     /// <param name="navigationProperty">The collection-valued navigation property that holds the children.</param>
     /// <param name="children">The related entities to create. A collection passed as one argument is expanded.</param>
+    /// <remarks>
+    /// As in <see cref="DataverseClient.DeepInsert{T}(T, string?)"/>, the related records the parent's and the children's
+    /// navigation properties hold are created too, at any depth, and <paramref name="children"/> add to those the parent
+    /// holds under <paramref name="navigationProperty"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The parent binds <paramref name="navigationProperty"/> to an existing record
+    /// with a lookup, or holds a single record under it; or a record holds itself or the parent.</exception>
     public BatchBuilder AddDeepInsert<T>(T parent, string navigationProperty, params object[] children) where T : class
     {
-        // Serialize parent with navigation expansion
-        var payload = SerializeEntity(parent, DataverseOperation.Create);
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentException.ThrowIfNullOrWhiteSpace(navigationProperty);
+        ArgumentNullException.ThrowIfNull(children);
 
-        // Children are serialized by their runtime type with the library's options so that
-        // [DataverseColumn]/resolver naming and [DataverseReadOnly] apply to them as well.
-        var childArray = new JsonArray();
-        foreach (var child in children)
-        {
-            // A List<T> is not an object[], so params passes it as a single child: expand it into its elements.
-            if (child is System.Collections.IEnumerable items and not string)
-            {
-                foreach (var item in items)
-                {
-                    if (item is not null)
-                        childArray.Add(SerializeChild(item));
-                }
-            }
-            else
-            {
-                childArray.Add(SerializeChild(child));
-            }
-        }
-        // No children creates no related records, so the navigation property is omitted (as in DeepInsertBuilder).
-        if (childArray.Count > 0)
-            payload.AsObject().Add(navigationProperty, childArray);
+        var payload = DeepInsertPayload.Serialize(parent, typeof(T));
+
+        // A List<T> is not an object[], so params passes it as a single child: expand it into its elements. Each child is
+        // serialized by its runtime type. No children creates no related records, so the navigation property is omitted.
+        var all = children.SelectMany(child => child is System.Collections.IEnumerable items and not string
+            ? items.Cast<object?>()
+            : [child]).Where(child => child is not null).ToList();
+        DeepInsertPayload.AddRelated(payload, parent, navigationProperty, all);
+
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Post, InferEntitySet<T>(), payload));
         return this;
-
-        static JsonNode SerializeChild(object child) => EntityPayload.Serialize(child, child.GetType(), DataverseOperation.Create);
     }
 
     /// <summary>
