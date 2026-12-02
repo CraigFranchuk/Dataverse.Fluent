@@ -149,9 +149,10 @@ public interface IDataverseClient
     /// </returns>
     /// <remarks>
     /// <para>
-    /// The headers apply to every request the returned client sends, including each operation of a batch: Dataverse
-    /// does not apply the headers of a <c>$batch</c> request to the operations inside it. A header that a request sets
-    /// itself takes precedence, except that <c>Prefer</c> values are joined, preference by preference.
+    /// The headers apply to every request the returned client sends, including each operation of a batch: they are sent
+    /// on the <c>$batch</c> request and in each operation, since Dataverse reads impersonation from the one and the
+    /// other options from the other. A header that a request sets itself takes precedence, except that <c>Prefer</c>
+    /// values are joined, preference by preference.
     /// </para>
     /// <para>
     /// On a client returned by <c>WithOptions</c>, the options replace the ones it sends: an option left unset in

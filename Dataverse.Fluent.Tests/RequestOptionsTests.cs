@@ -399,18 +399,16 @@ public class RequestOptionsTests
     }
 
     [Fact]
-    public async Task ARequestsOwnImpersonation_StillReplacesTheScopedOne()
+    public void ARequestsOwnImpersonation_CannotBeAddedToABatch()
     {
-        var (client, handler) = CreateHttpClient();
+        // It used to be written into its part, replacing the scoped one there. Dataverse ignores impersonation in a part
+        // and applies the batch request's (checked 2026-12-02, #86), so the operation would have run as UserObjectId.
+        var (client, _) = CreateHttpClient();
         var asUser = client.WithOptions(o => o.CallerObjectId = UserObjectId);
         var request = asUser.Entity<TestAccount>().Set(a => a.Name, "x").ToCreateRequest();
         request.Headers["MSCRMCallerID"] = SystemUserId.ToString();
 
-        await asUser.Batch().Add(request).ExecuteAsync(TestContext.Current.CancellationToken);
-
-        var body = Assert.Single(handler.Requests).Body!;
-        Assert.Contains($"MSCRMCallerID: {SystemUserId}\r\n", body);
-        Assert.DoesNotContain("CallerObjectId", body);
+        Assert.Throws<ArgumentException>(() => asUser.Batch().Add(request));
     }
 
     // ────────── Batches ──────────
@@ -418,7 +416,7 @@ public class RequestOptionsTests
     [Fact]
     public async Task Batch_WritesTheHeadersIntoEveryPart()
     {
-        // Dataverse does not apply the headers of the $batch request to the operations inside it.
+        // Dataverse reads most option headers only in the operation they are written in (checked 2026-12-02, #86).
         var (client, handler) = CreateHttpClient();
         var scoped = client.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.CustomSync | BusinessLogicBypass.CustomAsync);
 

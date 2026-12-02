@@ -343,6 +343,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `GetNextPageAsync` or FetchXML paging, may now be up to 65,000. A query's own URL is still held to 64,000, so a
   query that is too long fails before any row is returned. A next page that is still too long, which ordering by a
   long text column can cause (a 155-character name added about 3,500), throws with a message saying so.
+- **Breaking:** `Batch().Add(request)` throws `ArgumentException` when the request sets `CallerObjectId` or
+  `MSCRMCallerID` itself ([#86](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/86)). A live check showed
+  that Dataverse ignores impersonation in an operation inside `$batch`, even naming a user that does not exist, and
+  applies the impersonation on the `$batch` request to every operation. Such an operation ran as the batch's user, or
+  as the calling user, not as the one it named. Send it on its own, or in a batch from a client that impersonates its
+  user. The same check showed that `DetectDuplicates` and `SolutionUniqueName` apply only when written in an operation,
+  and are ignored on the `$batch` request. `WithOptions` sends its headers in both places, so batches from it were
+  already right; the documentation, which said no header on the `$batch` request applies to its operations, is
+  corrected.
 
 ### Dataverse.Fluent.Schema
 

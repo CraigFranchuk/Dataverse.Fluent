@@ -7,9 +7,11 @@ namespace Dataverse.Fluent;
 /// <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/>.
 /// </summary>
 /// <remarks>
-/// Headers on a <c>$batch</c> request do not apply to the operations inside it, so <see cref="SendAsync"/> also writes
-/// <see cref="Headers"/> into each part of a batch (see <see cref="BatchContent"/>). It does so for any batch that
-/// reaches it, so the headers apply when another transport wraps this one, and when this one wraps another.
+/// Dataverse reads most of these headers only from the operation inside a <c>$batch</c> they are written in, and
+/// impersonation only from the <c>$batch</c> request itself (see <see cref="BatchContent"/>). So
+/// <see cref="SendAsync"/> sends <see cref="Headers"/> on a batch request and also writes them into each of its parts.
+/// It does so for any batch that reaches it, so the headers apply when another transport wraps this one, and when this
+/// one wraps another.
 /// </remarks>
 internal sealed class RequestOptionsTransport : IDataverseTransport
 {
@@ -76,7 +78,7 @@ internal sealed class RequestOptionsTransport : IDataverseTransport
 
         foreach (var (name, value) in overrides)
         {
-            if (IsImpersonation(name))
+            if (DataverseRequestOptions.IsImpersonation(name))
             {
                 combined.Remove(DataverseRequestOptions.CallerObjectIdHeader);
                 combined.Remove(DataverseRequestOptions.CallerSystemUserIdHeader);
@@ -158,10 +160,6 @@ internal sealed class RequestOptionsTransport : IDataverseTransport
         return preferences;
     }
 
-    private static bool IsImpersonation(string name)
-        => name.Equals(DataverseRequestOptions.CallerObjectIdHeader, StringComparison.OrdinalIgnoreCase)
-           || name.Equals(DataverseRequestOptions.CallerSystemUserIdHeader, StringComparison.OrdinalIgnoreCase);
-
     /// <inheritdoc />
     public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
     {
@@ -172,7 +170,7 @@ internal sealed class RequestOptionsTransport : IDataverseTransport
         var scoped = new DataverseRequest(request.Method, request.Url)
         {
             Payload = request.Payload,
-            // The headers of a $batch request do not reach its operations, so they are written into each part too.
+            // Most option headers apply to a batch's operations only when written in each part (see BatchContent).
             Content = request.Content is BatchContent batch ? batch.WithScopedHeaders(Headers) : request.Content
         };
 

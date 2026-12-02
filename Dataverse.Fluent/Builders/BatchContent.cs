@@ -8,11 +8,20 @@ namespace Dataverse.Fluent.Builders;
 /// The multipart body of a <c>$batch</c> request, which also keeps the operations it was written from.
 /// </summary>
 /// <remarks>
-/// Dataverse does not apply the headers of a <c>$batch</c> request to the operations inside it, so the headers of
-/// <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/> have to be written
-/// into every part. <see cref="RequestOptionsTransport"/> does that when the request reaches it, with
+/// <para>
+/// Dataverse reads most request option headers only from the operation they are written in, so the headers of
+/// <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/> are written into every part as well as on the
+/// <c>$batch</c> request. Checked on 2026-12-02 (#86): <c>MSCRM.SuppressDuplicateDetection</c> and
+/// <c>MSCRM.SolutionUniqueName</c> apply in a part and are ignored on the <c>$batch</c> request, and the bypass and
+/// flow headers are read in a part. Impersonation is the exception: <c>CallerObjectId</c> and <c>MSCRMCallerID</c> are
+/// ignored in a part, and on the <c>$batch</c> request apply to every operation. Writing them into the parts too is
+/// harmless, and keeps one rule for every header.
+/// </para>
+/// <para>
+/// <see cref="RequestOptionsTransport"/> writes the headers into the parts when the request reaches it, with
 /// <see cref="WithScopedHeaders"/>, wherever it sits among the transports the request passes through. A transport that
 /// wraps another therefore only has to pass a request's <see cref="DataverseRequest.Content"/> on unchanged.
+/// </para>
 /// </remarks>
 internal sealed class BatchContent : MultipartContent
 {

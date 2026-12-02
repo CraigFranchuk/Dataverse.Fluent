@@ -69,10 +69,20 @@ impersonated user's security as well, so they return only the records that user 
 
 ## Batches
 
-Dataverse does not apply the headers of a `$batch` request to the operations inside it. A batch built from a client
-returned by `WithOptions` therefore carries the headers in every operation, and on the batch request itself.
+A batch built from a client returned by `WithOptions` carries the headers on the batch request itself and in every
+operation, because Dataverse reads them from different places:
 
-A header that an operation sets itself takes precedence over the same header from the options:
+| Option | Read from |
+|---|---|
+| `CallerObjectId`, `CallerSystemUserId` | The batch request only, and then applied to every operation. Ignored in an operation. |
+| `DetectDuplicates`, `SolutionUniqueName` | Each operation only. Ignored on the batch request. |
+| `BypassBusinessLogic`, `BypassPowerAutomateFlows` | Sent in both places. Dataverse reads the flows option in an operation; which copy takes effect has not been observed. |
+
+A batch therefore acts for one user. An operation you add with `Batch().Add(request)` cannot set `CallerObjectId` or
+`MSCRMCallerID` itself: `Add` throws `ArgumentException`, since Dataverse would ignore it. Send that operation on its
+own, or in a batch from a client that impersonates its user.
+
+Any other header that an operation sets itself takes precedence over the same header from the options:
 
 ```csharp
 var request = loader.Entity<WebResource>().SetFrom(resource).ToCreateRequest();

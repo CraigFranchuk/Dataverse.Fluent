@@ -41,6 +41,11 @@ public sealed class DataverseRequestOptions
     internal const string CallerObjectIdHeader = "CallerObjectId";
     internal const string CallerSystemUserIdHeader = "MSCRMCallerID";
 
+    /// <summary>Whether <paramref name="name"/> is one of the two impersonation headers.</summary>
+    internal static bool IsImpersonation(string name)
+        => name.Equals(CallerObjectIdHeader, StringComparison.OrdinalIgnoreCase)
+           || name.Equals(CallerSystemUserIdHeader, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The custom business logic to bypass (<c>MSCRM.BypassBusinessLogicExecution</c>): synchronous plug-ins and
     /// workflows, asynchronous ones, or both. Logic in solutions published by Microsoft still runs, and so do Power
