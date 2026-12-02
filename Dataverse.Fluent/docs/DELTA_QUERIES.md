@@ -60,7 +60,7 @@ whole URL: `Since` throws `ArgumentException` for a bare `$deltatoken` value.
 |--------|---------|
 | `Delta<T>()` | Create a delta query builder |
 | `Since(deltaLink)` | Resume from the `DeltaLink` of a previous result |
-| `Select(...)`, `Select(x => ...)` | Choose columns, on an initial query only: with `Since` it throws |
+| `Select(...)`, `Select(x => ...)`, `SelectAll()` | Choose columns, on an initial query only: with `Since` it throws. Dataverse refuses `$expand` on a delta query |
 | `IncludeFormattedValues()` | Return formatted values for option sets and lookups |
 | `WithHeaders(...)` | Add custom request headers |
 | `ExecuteAsync()` | Read every page and return the whole change set as one `DeltaResults<T>` |

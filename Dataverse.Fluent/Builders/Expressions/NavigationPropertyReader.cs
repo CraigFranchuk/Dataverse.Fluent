@@ -33,4 +33,29 @@ internal static class NavigationPropertyReader
 
         return (member.Name, isCollection);
     }
+
+    /// <summary>
+    /// Returns the name of a single-valued navigation property, for the <c>Expand</c> overload that configures one.
+    /// </summary>
+    /// <remarks>
+    /// That overload is reached with a collection only when its configure lambda also compiles against the collection type
+    /// itself (the collection overload has priority otherwise): its options would then name the collection's members,
+    /// such as <c>List.Capacity</c>, rather than the related record's.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The property holds a collection, or is not a navigation property.</exception>
+    public static string ReadSingle<T>(LambdaExpression navigation)
+    {
+        var (name, isCollection) = Read<T>(navigation);
+        if (isCollection)
+        {
+            var property = MemberPathExtractor.GetProperty(navigation);
+            throw new ArgumentException(
+                $"{typeof(T).Name}.{property.Name} holds a collection, but its expand was configured as a single related record " +
+                $"of type {CSharpTypeName.Of(property.PropertyType)}. Configure the related record's type: name its members in " +
+                "the configure lambda, or give the type argument explicitly.",
+                nameof(navigation));
+        }
+
+        return name;
+    }
 }

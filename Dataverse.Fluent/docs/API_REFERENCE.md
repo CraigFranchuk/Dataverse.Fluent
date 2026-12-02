@@ -79,8 +79,9 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 |--------|---------|
 | `Where(predicate)`, `Where(string)` | `$filter`; repeated calls are combined with `and` |
 | `Select(selector)`, `Select(params string[])` | `$select`; repeated calls add columns, and a column selected twice is sent once |
+| `SelectAll()` | `$select` of every column the POCO maps (not its navigation, ignored or computed properties) |
 | `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby`; repeated calls add sort keys after the earlier ones. Sorting a column already sorted the other way throws |
-| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`, with nested select, filter, order and top through `ExpandBuilder`, whose options repeat by the same rules. Expanding a navigation property twice throws |
+| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`. A collection-valued navigation property is configured with `CollectionExpandBuilder<TRelated>`: `Select`, `SelectAll`, `Where`, `OrderBy`, `Top` and a nested `Expand`. A single-valued one, and any nested expand, with `ExpandBuilder<TRelated>`: `Select`, `SelectAll`, `Where` and `Expand`, because Dataverse refuses `$orderby` and `$top` there. Options repeat by the same rules; expanding a navigation property twice throws |
 | `Top(n)` | `$top`: caps the total number of rows |
 | `PageSize(n)` | `Prefer: odata.maxpagesize` (1 to 5,000) |
 | `Count()` | Request `@odata.count` with `GetPagedAsync()`, as `TotalCount` |

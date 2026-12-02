@@ -427,6 +427,22 @@ namespace Dataverse.Fluent.Builders
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertAsync(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, System.Guid?>> primaryKey, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertByAlternateKeyAsync<TKey>(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, TKey>> alternateKey, System.Threading.CancellationToken ct = default) { }
     }
+    public sealed class CollectionExpandBuilder<TRelated>
+    {
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, System.Collections.Generic.IEnumerable<TNext>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, TNext?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> OrderBy(string orderBy) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keySelector, bool descending = false) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> SelectAll() { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Top(int top) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(string filter) { }
+    }
     public static class DataverseFunctions
     {
         public static bool Above(object? property, System.Guid value) { }
@@ -476,6 +492,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.DeltaBuilder<T> IncludeFormattedValues(bool include = true) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Select(params string[] properties) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> SelectAll() { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaLink) { }
         public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> WithHeaders(System.Collections.Generic.IDictionary<string, string> headers) { }
@@ -484,9 +501,10 @@ namespace Dataverse.Fluent.Builders
     {
         public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
         public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
@@ -525,9 +543,10 @@ namespace Dataverse.Fluent.Builders
     public sealed class EntityReadBuilder<T>
     {
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
         public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
@@ -566,15 +585,18 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithId(System.Guid id) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithPrefer(string preferValue) { }
     }
-    public sealed class ExpandBuilder<TParent, TRelated>
+    public sealed class ExpandBuilder<TRelated>
     {
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> OrderBy(string orderBy) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keySelector, bool descending = false) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Top(int top) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Where(string filter) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, System.Collections.Generic.IEnumerable<TNext>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, TNext?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> SelectAll() { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(string filter) { }
     }
     public sealed class FetchBuilder<T>
     {
@@ -609,9 +631,10 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> Count(bool include = true) { }
         public System.Threading.Tasks.Task<long> CountAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetAllAsync(int pageSize = 5000, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetListAsync(System.Threading.CancellationToken ct = default) { }
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
@@ -626,6 +649,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> PageSize(int pageSize) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Select(params string[] properties) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> SelectAll() { }
         [System.Obsolete("Dataverse does not support $skip. Page with PageSize() and GetPagedAsync()/GetNex" +
             "tPageAsync(), or use StreamAsync().", true)]
         public Dataverse.Fluent.Builders.QueryBuilder<T> Skip(int skip) { }

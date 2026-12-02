@@ -31,6 +31,7 @@ public class DeltaContractTests : IClassFixture<DataverseTestFixture>
     [InlineData("competitors", "$count=true")]
     [InlineData("accounts", "$filter=statecode eq 0")]
     [InlineData("accounts", "$orderby=createdon")]
+    [InlineData("competitors", "$expand=createdby($select=fullname)")] // 2026-12-02, #112: DeltaBuilder has no Expand
     public async Task QueryOptionsOtherThanSelect_AreRejected(string entitySet, string option)
     {
         ContractTest.RequireOptIn();

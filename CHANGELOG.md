@@ -472,6 +472,22 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     request that fails still uses it up.
   - Not defects, now documented: `AddAllAttributes()` includes any attribute added before or after it, so their order
     does not matter, and a FetchXML query with no attribute returns every populated column, as `<all-attributes/>` does.
+- Read builder gaps ([#112](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/112)), each checked against
+  Dataverse and pinned by a contract test:
+  - `QueryBuilder<T>.SelectAll()` and `DeltaBuilder<T>.SelectAll()` select the columns the POCO maps, as
+    `EntityReadBuilder<T>.SelectAll()` does. A query without `Select` asks Dataverse for every column of the table.
+  - Expands nest: the expand builders have `Expand` overloads, typed, by name and raw, to any depth, and `SelectAll()`.
+  - **Breaking:** `ExpandBuilder<TParent, TRelated>` is split by what Dataverse accepts. It refuses `$orderby` and `$top`
+    on a single-valued navigation property and on any nested expand ("Only $select and $filter clause can be provided
+    while doing $expand on many-to-one relationship or nested one-to-many relationship"), so
+    `Expand(a => a.PrimaryContact, e => e.Top(5))` compiled and then failed. `ExpandBuilder<TRelated>` has `Select`,
+    `SelectAll`, `Where` and `Expand`, for a single-valued navigation property and every nested expand.
+    `CollectionExpandBuilder<TRelated>` adds `OrderBy` and `Top`, for a collection expanded directly from a query or
+    retrieve, and for an expand named by string, whose kind the builder cannot tell. `TParent`, which no member used, is
+    gone. Code that names neither type compiles unchanged; code that does names the new one.
+  - The single-valued `Expand` overload throws when it is reached with a collection-valued property, which happens only
+    when the configure lambda compiles against the collection type itself, such as `e => e.Select(l => l.Capacity)`; the
+    collection overload is preferred whenever both compile.
 
 ### Dataverse.Fluent.Schema
 
