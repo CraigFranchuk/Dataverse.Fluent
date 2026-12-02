@@ -120,6 +120,74 @@ public class RequestOptionsTests
         Assert.Equal("Override", Assert.Single(transport.Requests).Headers["MSCRM.SolutionUniqueName"]);
     }
 
+    // ────────── Prefer (#77) ──────────
+
+    [Fact]
+    public async Task APreferenceInTheOptions_IsKept_WhenTheBuilderSendsItsOwn()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport).WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"*\"");
+        var ct = TestContext.Current.CancellationToken;
+
+        await client.Query<TestAccount>().GetListAsync(ct);
+        await client.Query<TestAccount>().GetAllAsync(pageSize: 10, ct);
+        await client.Entity<TestAccount>(Guid.NewGuid()).Set(a => a.Name, "x").ReturnRepresentation().UpdateAsync(ct);
+
+        Assert.Equal("odata.include-annotations=\"*\"", transport.Requests[0].Headers["Prefer"]);
+        Assert.Equal("odata.include-annotations=\"*\",odata.maxpagesize=10", transport.Requests[1].Headers["Prefer"]);
+        Assert.Equal("odata.include-annotations=\"*\",return=representation", transport.Requests[2].Headers["Prefer"]);
+    }
+
+    [Theory]
+    // A preference the request names replaces the same one from the options; the others are kept.
+    [InlineData("return=minimal,odata.maxpagesize=50", "return=representation", "odata.maxpagesize=50,return=representation")]
+    [InlineData("odata.maxpagesize=50", "ODATA.MAXPAGESIZE=10", "ODATA.MAXPAGESIZE=10")]
+    [InlineData("odata.continue-on-error", "odata.continue-on-error", "odata.continue-on-error")]
+    // A comma inside a quoted value does not end the preference.
+    [InlineData("odata.include-annotations=\"a,b\", respond-async", "odata.maxpagesize=10", "odata.include-annotations=\"a,b\",respond-async,odata.maxpagesize=10")]
+    // Annotations add up, and "*" covers any list.
+    [InlineData("odata.include-annotations=\"a,b\"", "odata.include-annotations=\"b,c\",odata.maxpagesize=10", "odata.include-annotations=\"a,b,c\",odata.maxpagesize=10")]
+    [InlineData("odata.include-annotations=\"*\"", "odata.include-annotations=\"b\"", "odata.include-annotations=\"*\"")]
+    [InlineData("odata.include-annotations=\"a\"", "odata.include-annotations=*", "odata.include-annotations=\"*\"")]
+    public async Task PreferValues_AreCombinedByPreference(string fromOptions, string fromRequest, string expected)
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport).WithOptions(o => o.Headers["Prefer"] = fromOptions);
+
+        await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts",
+            headers: new Dictionary<string, string> { ["prefer"] = fromRequest },
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.Single(transport.Requests).Headers["Prefer"]);
+    }
+
+    [Fact]
+    public async Task NestedOptions_CombineTheirPreferences()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport)
+            .WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"a\",odata.maxpagesize=50")
+            .WithOptions(o => o.Headers["Prefer"] = "odata.maxpagesize=100");
+
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("odata.include-annotations=\"a\",odata.maxpagesize=100", Assert.Single(transport.Requests).Headers["Prefer"]);
+    }
+
+    [Fact]
+    public async Task Batch_APreferenceInTheOptions_IsKeptInAPartThatSendsItsOwn()
+    {
+        var (client, handler) = CreateHttpClient();
+        var scoped = client.WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"*\"");
+        var update = scoped.Entity<TestAccount>(Guid.NewGuid()).Set(a => a.Name, "x").ReturnRepresentation().ToUpdateRequest();
+
+        await scoped.Batch().Add(update).ContinueOnError().ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var batch = Assert.Single(handler.Requests);
+        Assert.Contains("Prefer: odata.include-annotations=\"*\",return=representation\r\n", batch.Body!);
+        Assert.Equal("odata.include-annotations=\"*\",odata.continue-on-error", batch.Header("Prefer"));
+    }
+
     [Fact]
     public async Task TheOriginalClient_IsUnchanged()
     {

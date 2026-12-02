@@ -21,7 +21,7 @@ public static class DataverseClientExtensions
     /// <para>
     /// The headers apply to every request the returned client sends, including each operation of a batch: Dataverse
     /// does not apply the headers of a <c>$batch</c> request to the operations inside it. A header that a request sets
-    /// itself takes precedence.
+    /// itself takes precedence, except that <c>Prefer</c> values are joined, preference by preference.
     /// </para>
     /// <para>
     /// Calling <c>WithOptions</c> on a client returned by <c>WithOptions</c> adds to its options; an option set by both
