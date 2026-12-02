@@ -485,15 +485,15 @@ var raw = await client.Fetch<Account>("""
 Change tracking must be enabled on the table.
 
 ```csharp
-var initial = await client.Delta<Account>().Select("name", "revenue").ExecuteAsync();
-var token = initial.DeltaToken; // persist this
+var initial = await client.Delta<Account>().Select(a => new { a.Name, a.Revenue }).ExecuteAsync();
+var deltaLink = initial.DeltaLink; // persist this: the whole URL
 
-var changes = await client.Delta<Account>().Since(token!).ExecuteAsync();
+var changes = await client.Delta<Account>().Since(deltaLink!).ExecuteAsync();
 foreach (var account in changes.Value) Console.WriteLine($"Changed: {account.Name}");
 foreach (var deleted in changes.Deleted) Console.WriteLine($"Deleted: {deleted.GetEntityId()}");
 ```
 
-An expired token returns HTTP 410; restart with an initial query. See
+A delta link that has expired or is invalid fails with a 4xx; restart with an initial query. See
 [Delta Queries](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/DELTA_QUERIES.md).
 
 ## Actions, functions and notes

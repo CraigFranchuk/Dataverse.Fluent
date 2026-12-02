@@ -19,7 +19,7 @@ Start with the [package README](../README.md) for installation and the quick sta
 | Guide | Covers |
 |-------|--------|
 | [Actions and Functions](ACTIONS_AND_FUNCTIONS.md) | Bound and unbound actions and functions |
-| [Delta Queries](DELTA_QUERIES.md) | Change tracking with delta tokens |
+| [Delta Queries](DELTA_QUERIES.md) | Change tracking with delta links |
 | [FetchXML Examples](FETCHXML_EXAMPLES.md) | Fluent and raw FetchXML |
 | [Lookup Fields](LOOKUP_REFERENCES.md) | Mapping lookups, and setting them by ID or alternate key |
 | [SetFrom](SETFROM.md) | Copying POCOs and excluding read-only properties |

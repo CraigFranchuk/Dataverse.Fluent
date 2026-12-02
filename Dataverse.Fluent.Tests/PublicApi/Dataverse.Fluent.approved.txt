@@ -475,7 +475,8 @@ namespace Dataverse.Fluent.Builders
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DeltaResults<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> IncludeFormattedValues(bool include = true) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaToken) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaLink) { }
         public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> WithHeaders(System.Collections.Generic.IDictionary<string, string> headers) { }
     }
@@ -773,7 +774,7 @@ namespace Dataverse.Fluent.Models
         public DeltaResults() { }
         public System.Collections.Generic.List<Dataverse.Fluent.Models.EntityReference> Deleted { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("@odata.deltaLink")]
-        public string? DeltaToken { get; set; }
+        public string? DeltaLink { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("@odata.nextLink")]
         public string? NextLink { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("value")]

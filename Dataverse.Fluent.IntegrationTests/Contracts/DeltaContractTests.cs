@@ -76,7 +76,7 @@ public class DeltaContractTests : IClassFixture<DataverseTestFixture>
         await foreach (var page in _fixture.Client.Delta<Account>().Select("accountid").StreamAsync(pageSize: 5000, ct))
         {
             pages++;
-            token = page.DeltaToken;
+            token = page.DeltaLink;
         }
 
         Assert.True(pages >= 2);
