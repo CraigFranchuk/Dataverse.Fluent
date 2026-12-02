@@ -537,6 +537,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `ArgumentException`; Dataverse rejected the payload with HTTP 400. A record that holds its own parent, directly or
     further down, throws too.
   - Checked against Dataverse on 2026-12-02: records two levels down are created and linked to their own parents.
+- Fixed (**breaking**): `AssociationBuilder` did not tie the source, the relationship and the target together
+  ([#139](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/139)).
+  - A single-valued disassociate (`ViaSingleValued(...).DisassociateAsync()`) required `To(...)`, although the request,
+    `DELETE {source}/{navigation}/$ref`, names no target, and it clears the lookup whichever record it holds. It now
+    takes no target, and **throws `InvalidOperationException` when one is given**, since a check that does not happen
+    would be implied. Remove `To(...)` from such calls. An associate, and a collection-valued disassociate, still
+    require one.
+  - **`Via<TSource>(x => x.Navigation)` is replaced by `Via(x => x.Navigation)`** on the stage a typed `From<TSource>`
+    returns, the new `AssociationBuilder<TSource>`. The source type is inferred instead of repeated, and can no longer
+    name another type's navigation property: `From<Account>(id).Via<Contact>(c => c.Tasks)` compiled and sent a
+    contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
+    `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
+    `ViaSingleValued(string)`, as before.
 - Fixed: associating to a record given by alternate key failed when the key held a space, `%`, `&` or `+`
   ([#136](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/136)). Each case was checked against Dataverse on
   2026-12-02.

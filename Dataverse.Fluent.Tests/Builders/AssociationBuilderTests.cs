@@ -323,28 +323,67 @@ public class AssociationBuilderTests
     // ───────────────────────── Disassociate single-valued ─────────────────────────
 
     [Fact]
-    public async Task DisassociateAsync_SingleValued_DeletesCorrectRefUrl()
+    public async Task DisassociateAsync_SingleValued_DeletesTheRef_WithoutATarget()
     {
+        // Until #139 a target was required here, although the request does not name one.
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
         var contactId = Guid.NewGuid();
-        var accountId = Guid.NewGuid();
-
-        handler.AddResponse(
-            req =>
-            {
-                var url = req.RequestUri!.ToString();
-                return req.Method == HttpMethod.Delete &&
-                       url.Contains($"testcontacts({contactId})/parentcustomerid_account/$ref") &&
-                       !url.Contains($"({accountId})/$ref");
-            },
-            new HttpResponseMessage(HttpStatusCode.NoContent));
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
         await client.Associate()
             .From<TestContact>(contactId)
             .ViaSingleValued("parentcustomerid_account")
-            .To<TestAccount>(accountId)
-            .DisassociateAsync();
+            .DisassociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.Equal($"/api/data/v9.2/testcontacts({contactId})/parentcustomerid_account/$ref", request.Uri.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task DisassociateAsync_SingleValued_WithATarget_Throws_AndSendsNothing()
+    {
+        // The lookup is cleared whichever record it holds, so a target would suggest a check that does not happen.
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Associate()
+            .From<TestContact>(Guid.NewGuid())
+            .ViaSingleValued("parentcustomerid_account")
+            .To<TestAccount>(Guid.NewGuid())
+            .DisassociateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("takes no target", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task DisassociateAsync_CollectionValued_WithoutATarget_Throws()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Associate()
+            .From<TestAccount>(Guid.NewGuid())
+            .Via("contact_customer_accounts")
+            .DisassociateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("Target entity must be specified", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task AssociateAsync_SingleValued_StillRequiresATarget()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Associate()
+            .From<TestContact>(Guid.NewGuid())
+            .ViaSingleValued("parentcustomerid_account")
+            .AssociateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("Target entity must be specified", ex.Message);
     }
 
     // ───────────────────────── Validation ─────────────────────────
