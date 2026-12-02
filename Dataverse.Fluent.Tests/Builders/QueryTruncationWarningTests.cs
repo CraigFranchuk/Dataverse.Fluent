@@ -121,4 +121,85 @@ public class QueryTruncationWarningTests
 
         Assert.Single(Warnings(logger));
     }
+
+    // ────────── Through a transport of your own (#82) ──────────
+
+    [Fact]
+    public async Task GetListAsync_ThroughADecoratorThatForwardsTheLogger_LogsTheWarning()
+    {
+        var (client, logger) = Create(Page(NextLink));
+        var audited = new DataverseClient(new ForwardingTransport(client.Transport));
+
+        await audited.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(Warnings(logger));
+    }
+
+    [Fact]
+    public async Task GetListAsync_ThroughWithOptionsOverADecorator_LogsTheWarning()
+    {
+        var (client, logger) = Create(Page(NextLink));
+        var audited = new DataverseClient(new ForwardingTransport(client.Transport)).WithOptions(o => o.DetectDuplicates = true);
+
+        await audited.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(Warnings(logger));
+    }
+
+    [Fact]
+    public async Task GetListAsync_ThroughADecoratorWithItsOwnLogger_LogsTheWarningThere()
+    {
+        var (client, httpLogger) = Create(Page(NextLink));
+        var ownLogger = new TestLogger<QueryTruncationWarningTests>();
+        var audited = new DataverseClient(new LoggingTransport(client.Transport, ownLogger));
+
+        await audited.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(ownLogger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Empty(Warnings(httpLogger));
+    }
+
+    [Fact]
+    public async Task GetListAsync_ThroughADecoratorThatDoesNotForwardTheLogger_LogsNothing_AndDoesNotFail()
+    {
+        // The default logger writes nothing, so a transport written before Logger existed still works.
+        var (client, logger) = Create(Page(NextLink));
+        var audited = new DataverseClient(new PlainTransport(client.Transport));
+
+        var items = await audited.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, items.Count);
+        Assert.Empty(Warnings(logger));
+        Assert.Same(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, ((IDataverseTransport)new PlainTransport(client.Transport)).Logger);
+    }
+
+    [Fact]
+    public void TheHttpTransport_ExposesTheLoggerItWasCreatedWith()
+    {
+        var (client, logger) = Create();
+
+        Assert.Same(logger, client.Transport.Logger);
+    }
+
+    // A decorator written as the IDataverseTransport.Logger remarks suggest.
+    private sealed class ForwardingTransport(IDataverseTransport inner) : IDataverseTransport
+    {
+        public string BaseUrl => inner.BaseUrl;
+        public ILogger Logger => inner.Logger;
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default) => inner.SendAsync(request, ct);
+    }
+
+    private sealed class LoggingTransport(IDataverseTransport inner, ILogger logger) : IDataverseTransport
+    {
+        public string BaseUrl => inner.BaseUrl;
+        public ILogger Logger => logger;
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default) => inner.SendAsync(request, ct);
+    }
+
+    // A decorator that only implements SendAsync, as every transport did before Logger was added.
+    private sealed class PlainTransport(IDataverseTransport inner) : IDataverseTransport
+    {
+        public string BaseUrl => inner.BaseUrl;
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default) => inner.SendAsync(request, ct);
+    }
 }

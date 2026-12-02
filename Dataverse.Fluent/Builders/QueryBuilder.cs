@@ -496,7 +496,7 @@ public sealed class QueryBuilder<T>
         if (_top.HasValue || _pageSize.HasValue || string.IsNullOrEmpty(nextLink))
             return;
 
-        TransportLogger.For(_client).LogWarning(
+        _client.Logger.LogWarning(
             "The query on {EntitySet} returned {RowCount} rows and Dataverse has more: GetListAsync and GetListWithCountAsync " +
             "return one page, at most 5,000 rows. Use GetAllAsync() or StreamAsync() to read every row, or Top() or " +
             "PageSize() to state the limit.",

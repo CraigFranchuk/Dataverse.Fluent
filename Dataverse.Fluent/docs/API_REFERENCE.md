@@ -231,6 +231,25 @@ implementation. The extension methods `ExecuteRequestAsync(...)`, `ExecuteReques
 var whoAmI = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "WhoAmI");
 ```
 
+`IDataverseTransport` also has a `Logger`, which the builders write their own warnings to, such as the one that
+`GetListAsync` returned one page and Dataverse has more rows. `DataverseHttpTransport` returns the logger it was created
+with; any other transport writes nothing unless it says otherwise. A decorator around another transport forwards it,
+so the warnings are not lost:
+
+```csharp
+sealed class AuditingTransport(IDataverseTransport inner) : IDataverseTransport
+{
+    public string BaseUrl => inner.BaseUrl;
+    public ILogger Logger => inner.Logger;
+
+    public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+    {
+        Audit(request);
+        return inner.SendAsync(request, ct);
+    }
+}
+```
+
 For a test fake, `DataverseResponse.FromEntity(record)` and `DataverseResponse.FromEntities(records, nextLink, totalCount)`
 build responses with records in the shape Dataverse returns them, and `DataverseResponse.FromJson(json)` and
 `DataverseResponse.Empty(entityUrl: ...)` build any other response. The `Dataverse.Fluent.Testing` package has a
