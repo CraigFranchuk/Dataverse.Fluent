@@ -517,6 +517,47 @@ public class TranslationCorrectnessTests
         Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
     }
 
+    // ───────── Conversions around a column ─────────
+
+    private enum ProbeState : long { Active = 0, Closed = 1 }
+
+    // (int)x.Revenue == 5 is true for 5.7 in C#; it was sent as revenue eq 5, which is not (#56).
+    [Fact]
+    public void Filter_ConversionThatCanChangeTheColumnsValue_Throws()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() => Filter(x => (int)x.Revenue == 5));
+        Assert.Contains("converting decimal to int can change the value", ex.Message);
+
+        Assert.Throws<NotSupportedException>(() => Filter(x => (double)x.Revenue > 5.5));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (short)x.StateCode == 1));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (int)x.Rank == 1));
+        Assert.Throws<NotSupportedException>(() => Filter(x => (short)x.Employees!.Value == 1 || x.StateCode == 2));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => (int)x.Revenue == 5));
+        Assert.Throws<NotSupportedException>(() => Fetch(x => new[] { 1, 2 }.Contains((int)x.Revenue)));
+    }
+
+    [Fact]
+    public void Filter_ConversionThatKeepsTheColumnsValue_IsLookedThrough()
+    {
+        long big = 5;
+        var limit = 2.5m;
+
+        Assert.Equal("statecode eq 5", Filter(x => x.StateCode == big));           // int to long
+        Assert.Equal("statecode gt 2.5", Filter(x => x.StateCode > limit));         // int to decimal
+        Assert.Equal("employees eq 5", Filter(x => (long?)x.Employees == big));     // int? to long?
+        Assert.Equal("statecode eq 1", Filter(x => (ProbeState)x.StateCode == ProbeState.Closed)); // a number to an enum
+        Assert.Equal("rank eq 7", Filter(x => (long)x.Rank == 7));                  // uint to long
+        Assert.Equal("<condition attribute=\"statecode\" operator=\"eq\" value=\"5\" />", Fetch(x => x.StateCode == big));
+    }
+
+    [Fact]
+    public void Filter_ConversionOfAValue_IsComputedOnTheClient()
+    {
+        var precise = 5.7m;
+
+        Assert.Equal("statecode eq 5", Filter(x => x.StateCode == (int)precise));
+    }
+
     // ───────── char columns ─────────
 
     private class Coded

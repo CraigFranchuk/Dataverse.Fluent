@@ -31,6 +31,56 @@ internal sealed class ColumnComparisons : ExpressionVisitor
         return node.Update(left, node.Conversion, right);
     }
 
+    // The translators look through a conversion around a column, which is right when it keeps the value (int to long,
+    // int to int?, an enum to its number) and wrong when it does not: (int)x.Revenue == 5 is true for 5.7 in C#, and
+    // revenue eq 5 is not.
+    protected override Expression VisitUnary(UnaryExpression node)
+    {
+        if (node.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && RecordMember.StripConversions(node) is not ConstantExpression
+            && ChangesTheValue(node.Operand.Type, node.Type))
+        {
+            throw new NotSupportedException(
+                $"'{node}' cannot be filtered: converting {CSharpTypeName.Of(node.Operand.Type)} to {CSharpTypeName.Of(node.Type)} " +
+                "can change the value, and Dataverse compares the column as it is stored. Compare the column with a value of " +
+                "its own type, or filter the results after reading them.");
+        }
+
+        return base.VisitUnary(node);
+    }
+
+    // The numeric conversions C# applies implicitly, which keep the value. Any other conversion between two numeric
+    // types (decimal to int, long to int, double to float, double to decimal) can lose part of it.
+    private static readonly Dictionary<Type, Type[]> Widening = new()
+    {
+        [typeof(sbyte)] = [typeof(short), typeof(int), typeof(long), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(byte)] = [typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(short)] = [typeof(int), typeof(long), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(ushort)] = [typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(int)] = [typeof(long), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(uint)] = [typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(long)] = [typeof(float), typeof(double), typeof(decimal)],
+        [typeof(ulong)] = [typeof(float), typeof(double), typeof(decimal)],
+        [typeof(char)] = [typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal)],
+        [typeof(float)] = [typeof(double)],
+        [typeof(double)] = [],
+        [typeof(decimal)] = [],
+    };
+
+    private static bool ChangesTheValue(Type from, Type to)
+    {
+        from = Numeric(from);
+        to = Numeric(to);
+        return from != to && Widening.TryGetValue(from, out var wider) && Widening.ContainsKey(to) && !wider.Contains(to);
+
+        // The number a type holds: a nullable's value, an enum's underlying type.
+        static Type Numeric(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return type.IsEnum ? Enum.GetUnderlyingType(type) : type;
+        }
+    }
+
     // A char column: C# compares characters as numbers, so x.Initial == 'A' arrives as (int)x.Initial == 65.
     private static bool IsCharColumn(Expression expression)
     {

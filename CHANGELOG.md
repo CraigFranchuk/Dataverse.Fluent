@@ -216,6 +216,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#55](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/55)). C# compares characters as numbers, so
   `Where(x => x.Grade == 'A')` was sent as `grade eq 65` (FetchXML `value="65"`). It is now sent as `grade eq 'A'`,
   in OData and FetchXML filters, for `char` and `char?` properties.
+- Changed: a filter that casts a column to a narrower numeric type now throws `NotSupportedException`
+  ([#56](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/56)). The cast was dropped, so
+  `Where(x => (int)x.Revenue == 5)` was sent as `revenue eq 5`, which does not match 5.7 as the C# does. A conversion
+  that keeps the value (`int` to `long` or `decimal`, to a nullable, between an enum and its number) is still looked
+  through, and a cast of a value rather than a column is still computed before the filter is sent.
 
 ### Dataverse.Fluent.Schema
 
