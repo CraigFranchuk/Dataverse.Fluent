@@ -218,14 +218,23 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
-    public async Task CanQuery_WithCount()
+    public async Task GetListWithCountAsync_ReturnsTheRowsAndTheCountOfEveryMatch_WithoutCallingCount()
     {
-        var accounts = await _fixture.Client.Query<Account>()
-            .Count(true)
-            .Top(5)
-            .GetListAsync();
+        // It used to return a null count unless Count() was also called (#106). The count is of every matching record,
+        // not of the rows Top lets through.
+        var ct = TestContext.Current.CancellationToken;
+        var prefix = $"Test Account ListCount {Guid.NewGuid():N}";
+        for (var i = 0; i < 3; i++)
+            await _fixture.Client.Entity<Account>().Set(a => a.Name, $"{prefix} {i}").CreateAsync(ct);
 
-        Assert.NotNull(accounts);
+        var (items, total) = await _fixture.Client.Query<Account>()
+            .Select(a => a.AccountId)
+            .Where(a => a.Name.StartsWith(prefix))
+            .Top(2)
+            .GetListWithCountAsync(ct);
+
+        Assert.Equal(2, items.Count);
+        Assert.Equal(3, total);
     }
 
     [Fact]

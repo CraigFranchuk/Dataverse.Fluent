@@ -287,8 +287,8 @@ by dependency injection, or pass an `ILogger<DataverseClient>` to the `Dataverse
 
 ### Counts
 
-`GetListWithCountAsync()` returns a page together with `@odata.count`. `CountAsync()` returns just the number of
-matching records. Dataverse caps both counts at 5,000; count larger sets with an aggregate:
+`GetListWithCountAsync()` returns a page together with `@odata.count`, the number of records that match, which it
+always requests. `CountAsync()` returns just the number of matching records. Dataverse caps both counts at 5,000; count larger sets with an aggregate:
 
 ```csharp
 var (items, total) = await client.Query<Account>().Where(a => a.Revenue > 0).GetListWithCountAsync();

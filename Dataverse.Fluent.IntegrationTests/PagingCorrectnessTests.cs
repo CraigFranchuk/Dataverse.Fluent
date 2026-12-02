@@ -75,7 +75,7 @@ public class PagingCorrectnessTests : IClassFixture<DataverseTestFixture>, IAsyn
         Assert.SkipWhen(available <= 5000, "Needs more than 5,000 accounts.");
 
         var list = await _fixture.Client.Query<Account>().Select(a => a.AccountId).Top(6000).GetListAsync(ct);
-        var (withCount, _) = await _fixture.Client.Query<Account>().Select(a => a.AccountId).Top(6000).Count().GetListWithCountAsync(ct);
+        var (withCount, _) = await _fixture.Client.Query<Account>().Select(a => a.AccountId).Top(6000).GetListWithCountAsync(ct);
 
         Assert.Equal(available, list.Count);
         Assert.Equal(available, withCount.Count);
