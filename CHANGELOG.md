@@ -303,6 +303,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `$count`.
   - An unknown `BypassBusinessLogic` value throws `ArgumentException` whose message names `BypassBusinessLogic` and
     the value. It was an `ArgumentOutOfRangeException` for a parameter named `bypass`, which is not a name you wrote.
+- **Breaking:** `Action<TRequest>(name)`, `Action(name)`, `Bulk<T>()` and both `WithOptions` overloads are members of
+  `IDataverseClient` and `DataverseClient`, and `DataverseClientExtensions` is removed
+  ([#80](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/80)). As extension methods they went straight to
+  `client.Transport`, so a class that implements `IDataverseClient` by wrapping another client, to record or restrict
+  what it does, was bypassed for exactly these calls, and `WithOptions` always returned a plain `DataverseClient`.
+  - Calling code does not change: `client.Bulk<Account>()` and `client.WithOptions(...)` compile as before. Code
+    compiled against 1.x must be recompiled.
+  - A class that implements `IDataverseClient` must add `Action<TRequest>`, `Action` and `Bulk<T>`, usually by
+    forwarding them. `WithOptions` has a default implementation, which returns a `DataverseClient` over your `Transport`
+    as before; implement `WithOptions(DataverseRequestOptions)` to return your wrapper around the result instead.
+  - `WithOptions` on a client whose `Transport` is `null`, such as a mock of the interface, throws
+    `InvalidOperationException` saying to fake `IDataverseTransport` instead. It returned a client that failed with
+    `NullReferenceException` on its first request.
 
 ### Dataverse.Fluent.Schema
 

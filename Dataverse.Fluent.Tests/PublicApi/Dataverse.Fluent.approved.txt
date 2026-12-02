@@ -22,12 +22,17 @@ namespace Dataverse.Fluent
         public DataverseClient(string baseUrl, Azure.Core.TokenCredential credential, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public DataverseClient(string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public Dataverse.Fluent.IDataverseTransport Transport { get; }
+        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
             where TRequest :  class { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default) { }
         public Dataverse.Fluent.Builders.AssociationBuilder Associate() { }
         public Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default) { }
+        public Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class { }
         public Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null) { }
         public void Dispose() { }
@@ -37,16 +42,8 @@ namespace Dataverse.Fluent
         public Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null) { }
-    }
-    public static class DataverseClientExtensions
-    {
-        public static Dataverse.Fluent.Builders.ActionBuilder Action(this Dataverse.Fluent.IDataverseClient client, string actionName) { }
-        public static Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(this Dataverse.Fluent.IDataverseClient client, string actionName)
-            where TRequest :  class { }
-        public static Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(this Dataverse.Fluent.IDataverseClient client, string? entitySet = null, string? entityLogicalName = null)
-            where T :  class { }
-        public static Dataverse.Fluent.IDataverseClient WithOptions(this Dataverse.Fluent.IDataverseClient client, Dataverse.Fluent.DataverseRequestOptions options) { }
-        public static Dataverse.Fluent.IDataverseClient WithOptions(this Dataverse.Fluent.IDataverseClient client, System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
     }
     public sealed class DataverseClientOptions
     {
@@ -237,12 +234,17 @@ namespace Dataverse.Fluent
     public interface IDataverseClient
     {
         Dataverse.Fluent.IDataverseTransport Transport { get; }
+        Dataverse.Fluent.Builders.ActionBuilder Action(string actionName);
+        Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class;
         Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
             where TRequest :  class;
         Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null);
         Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default);
         Dataverse.Fluent.Builders.AssociationBuilder Associate();
         Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default);
+        Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class;
         Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null);
         Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null);
         Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null);
@@ -251,6 +253,8 @@ namespace Dataverse.Fluent
         Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null);
         Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName);
         Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null);
+        Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options);
+        Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure);
     }
     public interface IDataverseClientFactory
     {

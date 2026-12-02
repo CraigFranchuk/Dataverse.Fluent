@@ -302,6 +302,53 @@ public class DataverseClient : IDataverseClient, IDisposable
     /// </example>
     public AssociationBuilder Associate() => new(_transport);
 
+    /// <inheritdoc />
+    public ActionBuilder<TRequest> Action<TRequest>(string actionName)
+        where TRequest : class
+        => new(_transport, actionName);
+
+    /// <inheritdoc />
+    public ActionBuilder Action(string actionName) => new(_transport, actionName);
+
+    /// <inheritdoc />
+    public BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+        where T : class
+        => new(_transport, entitySet, entityLogicalName);
+
+    /// <inheritdoc />
+    public IDataverseClient WithOptions(DataverseRequestOptions options) => WithOptions(this, options);
+
+    /// <inheritdoc />
+    public IDataverseClient WithOptions(Action<DataverseRequestOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var options = new DataverseRequestOptions();
+        configure(options);
+        return WithOptions(options);
+    }
+
+    /// <summary>
+    /// The default <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/>: a client over
+    /// <paramref name="client"/>'s transport that adds the options' headers, or <paramref name="client"/> itself when
+    /// they set none.
+    /// </summary>
+    internal static IDataverseClient WithOptions(IDataverseClient client, DataverseRequestOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var headers = options.BuildHeaders();
+        if (headers.Count == 0)
+            return client;
+
+        var transport = client.Transport ?? throw new InvalidOperationException(
+            $"{client.GetType().Name} has no Transport, so WithOptions has nothing to send its headers through. " +
+            "A mock of IDataverseClient has none: to test code that uses WithOptions, fake IDataverseTransport and pass " +
+            "it to new DataverseClient(transport).");
+
+        return new DataverseClient(RequestOptionsTransport.Wrap(transport, headers));
+    }
+
 
     /// <summary>
     /// Disposes the transport when the client created it.

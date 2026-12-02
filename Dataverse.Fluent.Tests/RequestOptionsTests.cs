@@ -676,9 +676,7 @@ public class RequestOptionsTests
         var client = new DataverseClient(new FakeTransport());
 
         Assert.Throws<ArgumentNullException>(() => client.WithOptions((Action<DataverseRequestOptions>)null!));
-        Assert.Throws<ArgumentNullException>(() => client.WithOptions((DataverseRequestOptions)null!));
-        Assert.Throws<ArgumentNullException>(() => ((IDataverseClient)null!).WithOptions(new DataverseRequestOptions()));
-    }
+        Assert.Throws<ArgumentNullException>(() => client.WithOptions((DataverseRequestOptions)null!));    }
 
     // ────────── Helpers ──────────
 

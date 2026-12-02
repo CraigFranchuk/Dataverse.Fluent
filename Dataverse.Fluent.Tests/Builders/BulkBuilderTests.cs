@@ -410,7 +410,6 @@ public class BulkBuilderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.ChunkSize(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxDegreeOfParallelism(0));
         Assert.Throws<ArgumentException>(() => new DataverseClient(new FakeTransport()).Bulk<BulkAccount>(" "));
-        Assert.Throws<ArgumentNullException>(() => ((IDataverseClient)null!).Bulk<BulkAccount>());
     }
 
     [Fact]

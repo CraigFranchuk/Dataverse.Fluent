@@ -38,8 +38,13 @@ Without an `HttpClient`, the client creates one with the retry, timeout and toke
 | `ForEntity<T>(id, entitySet?)` | `EntityFluentBuilder<T>` (bound `Action` / `Function`) | [Actions and Functions](ACTIONS_AND_FUNCTIONS.md) |
 | `Annotation(annotationId?)` | `AnnotationBuilder` | [Annotations](ANNOTATIONS.md) |
 | `Transport` | `IDataverseTransport` | [Transport](#transport) |
-| `Bulk<T>(entitySet?, entityLogicalName?)` (extension) | `BulkBuilder<T>`: `ChunkSize`, `MaxDegreeOfParallelism`, `ContinueOnError`, then `CreateAsync`, `UpdateAsync`, `UpsertAsync` or `UpsertByAlternateKeyAsync`, returning a `BulkResult` | [Bulk Operations](BULK_OPERATIONS.md) |
-| `WithOptions(configure)` / `WithOptions(DataverseRequestOptions)` (extension) | `IDataverseClient` that sends the options' headers with every request | [Request Options](REQUEST_OPTIONS.md) |
+| `Bulk<T>(entitySet?, entityLogicalName?)` | `BulkBuilder<T>`: `ChunkSize`, `MaxDegreeOfParallelism`, `ContinueOnError`, then `CreateAsync`, `UpdateAsync`, `UpsertAsync` or `UpsertByAlternateKeyAsync`, returning a `BulkResult` | [Bulk Operations](BULK_OPERATIONS.md) |
+| `WithOptions(configure)` / `WithOptions(DataverseRequestOptions)` | `IDataverseClient` that sends the options' headers with every request | [Request Options](REQUEST_OPTIONS.md) |
+
+Every entry point is a member of `IDataverseClient`, so a class that implements it by wrapping another client, to record
+or restrict what it does, sees every builder created through it. `WithOptions` has a default implementation: it returns
+a `DataverseClient` over the wrapper's `Transport`. Implement `WithOptions(DataverseRequestOptions)` to keep your wrapper
+around the client it returns; the other overload calls it.
 
 The entity set comes from `[DataverseEntity]`, `[EntitySet]` or a registered `IDataverseNameResolver`; pass it
 explicitly for a type that has none.
