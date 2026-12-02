@@ -271,6 +271,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `odata.include-annotations="*",odata.maxpagesize=10`. A preference the request names replaces the same one from the
   options, and `odata.include-annotations` lists are united. The same applies to the operations of a batch, and to a
   second `WithOptions` call, **which now adds its preferences to the earlier ones instead of replacing them all.**
+- Changed: `WithOptions` rejects a header in `DataverseRequestOptions.Headers` that cannot be sent with every request
+  ([#78](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/78)). `Headers["Content-Type"]` was accepted, and
+  every request then failed with `'Content-Type' is not a valid request header`, while each operation of a batch got
+  two `Content-Type` lines. `WithOptions` now throws `ArgumentException`, with what to use instead, for
+  `Authorization`, `Accept`, `If-Match`, `If-None-Match`, `Content-ID`, any content header (`Content-Type`,
+  `Content-Length`, `Expires`, ...) and the connection headers (`Host`, `Connection`, `Transfer-Encoding`, ...).
+  Header values, including `SolutionUniqueName`, must now be printable ASCII; a tab is allowed. .NET refuses a request
+  header that is not ASCII when it sends the request, so such a value failed on every request instead.
 
 ### Dataverse.Fluent.Schema
 

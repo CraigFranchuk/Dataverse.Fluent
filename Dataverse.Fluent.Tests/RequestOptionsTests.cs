@@ -531,6 +531,96 @@ public class RequestOptionsTests
         Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.Headers["MSCRM.Custom"] = value));
     }
 
+    // ────────── Headers the client sets per request (#78) ──────────
+
+    [Theory]
+    [InlineData("Content-Type")]
+    [InlineData("content-length")]
+    [InlineData("Content-Encoding")]
+    [InlineData("Content-Disposition")]
+    [InlineData("Expires")]
+    [InlineData("Last-Modified")]
+    public void AContentHeader_IsRejected(string name)
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.Headers[name] = "text/plain"));
+
+        Assert.Contains($"'{name}'", ex.Message);
+        Assert.Contains("content header", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("Authorization", "credential")]
+    [InlineData("authorization", "CallerObjectId")]
+    [InlineData("Accept", "JSON")]
+    [InlineData("If-Match", "WithETag")]
+    [InlineData("If-None-Match", "UpsertConflictResolution")]
+    [InlineData("Content-ID", "batch")]
+    [InlineData("Host", "connection")]
+    [InlineData("Transfer-Encoding", "connection")]
+    [InlineData("Connection", "connection")]
+    public void AHeaderTheClientSetsPerRequest_IsRejected_SayingWhy(string name, string reason)
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.Headers[name] = "value"));
+
+        Assert.Contains($"'{name}'", ex.Message);
+        Assert.Contains(reason, ex.Message);
+    }
+
+    [Theory]
+    [InlineData("Société")]
+    [InlineData("café")]
+    [InlineData("a\u0001b")]
+    [InlineData("a\u007fb")]
+    public void AHeaderValueThatIsNotPrintableAscii_IsRejected(string value)
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.Headers["MSCRM.Custom"] = value));
+
+        Assert.Contains("printable ASCII", ex.Message);
+    }
+
+    [Fact]
+    public void ASolutionNameThatIsNotAscii_IsRejected()
+    {
+        var client = new DataverseClient(new FakeTransport());
+
+        Assert.Throws<ArgumentException>(() => client.WithOptions(o => o.SolutionUniqueName = "Société"));
+    }
+
+    [Fact]
+    public async Task AHeaderValueWithATabOrPunctuation_IsSent()
+    {
+        var request = await SendOneAsync(o =>
+        {
+            o.Headers["MSCRM.Custom"] = "a\tb ~!\"#;=,";
+            o.Headers["Prefer"] = "odata.include-annotations=\"*\"";
+        });
+
+        Assert.Equal("a\tb ~!\"#;=,", request.Headers["MSCRM.Custom"]);
+    }
+
+    [Fact]
+    public async Task EveryAcceptedHeader_CanBeSentOverHttp()
+    {
+        // The transport adds each header to an HttpRequestMessage, which refuses what WithOptions should have refused.
+        var (client, handler) = CreateHttpClient(new HttpResponseMessage(HttpStatusCode.NoContent));
+        var scoped = client.WithOptions(o =>
+        {
+            o.Headers["MSCRM.Custom"] = "a\tb";
+            o.Headers["Prefer"] = "odata.include-annotations=\"*\"";
+            o.Headers["x-ms-correlation-request-id"] = Guid.NewGuid().ToString();
+        });
+
+        await scoped.Entity<TestAccount>(Guid.NewGuid()).DeleteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("a\tb", Assert.Single(handler.Requests).Header("MSCRM.Custom"));
+    }
+
     [Fact]
     public void ACustomHeaderThatAPropertySets_IsRejected()
     {
