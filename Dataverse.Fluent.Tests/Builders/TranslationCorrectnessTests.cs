@@ -105,6 +105,75 @@ public class TranslationCorrectnessTests
             Filter(x => DataverseFunctions.Under(x.ProbeId, parent)));
     }
 
+    // ───────── Short-circuits and failures while evaluating (#57) ─────────
+
+    private sealed class Criteria
+    {
+        public string? Name { get; set; }
+        public int? Minimum { get; set; }
+        public string Broken => throw new FormatException("boom");
+    }
+
+    // The right side of && and || was evaluated even when the left side had decided the result, so a null guard threw.
+    [Fact]
+    public void Filter_GuardedValue_IsNotEvaluatedWhenTheGuardFails()
+    {
+        Criteria? criteria = null;
+
+        Assert.Equal("statecode eq 1", Filter(x => x.StateCode == 1 && (criteria == null || x.Name == criteria.Name)));
+        Assert.Equal(string.Empty, Filter(x => criteria == null || x.Name == criteria.Name));
+        Assert.Throws<NotSupportedException>(() => Filter(x => criteria != null && x.Name == criteria.Name)); // always false
+    }
+
+    [Fact]
+    public void Filter_GuardedValue_IsUsedWhenTheGuardHolds()
+    {
+        var criteria = new Criteria { Name = "a" };
+
+        Assert.Equal("name eq 'a'", Filter(x => criteria == null || x.Name == criteria.Name));
+        Assert.Equal("name eq 'a'", Filter(x => criteria != null && x.Name == criteria.Name));
+    }
+
+    [Theory]
+    [InlineData(true, "statecode eq 1")]
+    [InlineData(false, "revenue gt 5")]
+    public void Filter_ConditionalOnCapturedValue_SelectsOneCondition(bool flag, string expected)
+    {
+        Criteria? criteria = flag ? null : new Criteria { Minimum = 5 };
+
+        Assert.Equal(expected, Filter(x => criteria == null ? x.StateCode == 1 : x.Revenue > criteria.Minimum!.Value));
+    }
+
+    [Fact]
+    public void Filter_NullableWithoutAValue_BehavesAsInCSharp()
+    {
+        int? none = null;
+
+        Assert.Equal("statecode eq 1", Filter(x => none.HasValue || x.StateCode == 1));
+        var value = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == none!.Value));
+        var cast = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == (int)none!));
+        Assert.Contains("Nullable object must have a value", value.Message);
+        Assert.Contains("Nullable object must have a value", cast.Message);
+    }
+
+    [Fact]
+    public void Filter_ValueThatCannotBeComputed_NamesTheExpressionAndKeepsTheCause()
+    {
+        Criteria? missing = null;
+        var criteria = new Criteria();
+
+        var nullReference = Assert.Throws<InvalidOperationException>(() => Filter(x => x.Name == missing!.Name));
+        Assert.Contains("missing.Name", nullReference.Message);
+        Assert.Contains("Criteria.Name was read from a null reference", nullReference.Message);
+
+        var getter = Assert.Throws<InvalidOperationException>(() => Filter(x => x.Name == criteria.Broken));
+        Assert.Contains("criteria.Broken", getter.Message);
+        Assert.IsType<FormatException>(getter.InnerException);
+
+        var method = Assert.Throws<InvalidOperationException>(() => Filter(x => x.StateCode == int.Parse(criteria.Name!)));
+        Assert.IsType<ArgumentNullException>(method.InnerException);
+    }
+
     // ───────── Unsupported expressions fail instead of producing a wrong filter ─────────
 
     [Fact]

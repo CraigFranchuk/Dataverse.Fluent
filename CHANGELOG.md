@@ -190,6 +190,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   UTC. Dates in a list are now written as in a comparison (`"2026-11-18T20:00:00Z"`, and `"2026-11-18"` for a
   `DateOnly`), and booleans as `"true"` and `"false"`. Checked 2026-12-01: Dataverse accepted the old text for a UTC
   date, a `DateOnly` and a boolean, so only local dates returned the wrong records.
+- Fixed: a filter evaluated the guarded side of `&&` and `||`
+  ([#57](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/57)). The parts of a filter that do not depend on the
+  record are computed before it is translated, and the right side was computed even when the left side had decided the
+  result, so `Where(x => criteria == null || x.Name == criteria.Name)` threw when `criteria` was null. The right side
+  is now computed only when it is needed, as in C#, and `condition ? a : b` with a condition that does not depend on
+  the record is translated as the branch it selects. **Changed:** when a value cannot be computed, the filter throws
+  `InvalidOperationException` naming the expression, with the cause as its inner exception. Before, a null reference
+  surfaced as `TargetException` ("Non-static method requires a target"), an exception in a property getter as
+  `TargetInvocationException`, and a cast of an empty nullable as `ArgumentException`, while a method's own exception
+  was thrown as it was. `nullable.HasValue` on an empty captured nullable is now `false` instead of an error.
 
 ### Dataverse.Fluent.Schema
 
