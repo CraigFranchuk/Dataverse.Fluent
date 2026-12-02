@@ -123,6 +123,106 @@ public class RequestSenderTests
         Assert.Equal(id, result.Id);
     }
 
+    // ────────── Coverage (#87) ──────────
+
+    [Fact]
+    public async Task AnUpdateOverTheDirectLimit_IsSentInsideBatch_InAChangesetWithItsBody()
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("204 No Content") };
+        var key = new string('k', RequestSender.MaxDirectUrlLength);
+
+        await new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, key)
+            .Set(x => x.Name, "Renamed")
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var body = Assert.Single(transport.Bodies)!;
+        Assert.Equal("$batch", transport.Requests[0].Url);
+        Assert.Contains("Content-Type: multipart/mixed; boundary=\"changeset_", body);
+        Assert.Contains($"PATCH {BaseUrl}/testaccounts(accountnumber='{key}') HTTP/1.1", body);
+        Assert.Contains("If-Match: *", body);
+        Assert.Contains("""{"name":"Renamed"}""", body);
+    }
+
+    [Fact]
+    public async Task ADeleteOverTheDirectLimit_IsSentInsideBatch()
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("204 No Content") };
+        var key = new string('k', RequestSender.MaxDirectUrlLength);
+
+        await new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, key)
+            .DeleteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains($"DELETE {BaseUrl}/testaccounts(accountnumber='{key}') HTTP/1.1", Assert.Single(transport.Bodies)!);
+    }
+
+    [Fact]
+    public async Task AWriteOverTheBatchedLimit_FailsBeforeAnythingIsSent()
+    {
+        var transport = new FakeTransport();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, new string('k', RequestSender.MaxBatchedUrlLength))
+            .Set(x => x.Name, "x")
+            .UpsertAsync(ct: TestContext.Current.CancellationToken));
+
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task AFailureOfTheBatchItself_IsRethrownAsIs()
+    {
+        // A $batch that fails as a whole (401, 403, 429) answers with an ordinary error, not a multipart body.
+        var failure = DataverseException.FromErrorContent(
+            """{"error":{"code":"0x80072321","message":"Combined execution time of incoming requests exceeded limit."}}""",
+            HttpStatusCode.TooManyRequests);
+        var transport = new FakeTransport { Respond = _ => throw failure };
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Same(failure, ex);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task AFailureOfTheBatchItself_OverHttp_MatchesTheSameFailureOfADirectRequest(HttpStatusCode status)
+    {
+        // The same answer to a direct retrieve (key "ab") and to one sent inside $batch (key "a&b").
+        var direct = await FailOverHttpAsync(status, "ab");
+        var batched = await FailOverHttpAsync(status, "a&b");
+
+        Assert.Equal(status, batched.Exception.StatusCode);
+        Assert.Equal(direct.Exception.StatusCode, batched.Exception.StatusCode);
+        Assert.Equal(direct.Exception.ErrorCode, batched.Exception.ErrorCode);
+        Assert.Equal(direct.Exception.Message, batched.Exception.Message);
+        Assert.Equal(direct.Exception.ActivityId, batched.Exception.ActivityId);
+        Assert.EndsWith("/$batch", batched.Url.AbsolutePath);
+        Assert.DoesNotContain("$batch", direct.Url.AbsolutePath);
+    }
+
+    private static async Task<(DataverseException Exception, Uri Url)> FailOverHttpAsync(HttpStatusCode status, string key)
+    {
+        var handler = new TestHttpMessageHandler();
+        var response = new HttpResponseMessage(status)
+        {
+            Content = new StringContent("""{"error":{"code":"0x80040220","message":"Principal user is missing a privilege."}}""", Encoding.UTF8, "application/json")
+        };
+        response.Headers.Add("x-ms-service-request-id", "req-1");
+        handler.AddResponse(_ => true, response);
+        using var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, key)
+            .RetrieveAsync(TestContext.Current.CancellationToken));
+
+        return (ex, Assert.Single(handler.Requests).Uri);
+    }
+
     [Fact]
     public async Task AFailureInsideBatch_ThrowsTheSameExceptionAsADirectRequest()
     {

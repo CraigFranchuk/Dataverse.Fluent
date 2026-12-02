@@ -376,6 +376,31 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task RequestOptions_ApplyToEveryChunk_SentInParallel()
+    {
+        // Each chunk is a copy of its request with the headers added, so chunks in flight at once do not share one.
+        var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(20) };
+        var userId = Guid.NewGuid();
+
+        var result = await new DataverseClient(transport)
+            .WithOptions(o => { o.BypassBusinessLogic = BusinessLogicBypass.CustomSync; o.CallerObjectId = userId; })
+            .Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .MaxDegreeOfParallelism(4)
+            .CreateAsync(Accounts(12), TestContext.Current.CancellationToken);
+
+        Assert.True(transport.MaxConcurrency > 1, $"Expected chunks in flight at once; the most was {transport.MaxConcurrency}.");
+        Assert.Equal(12, transport.Requests.Count);
+        Assert.Equal(12, result.Ids.Count);
+        Assert.All(transport.Requests, r =>
+        {
+            Assert.Equal("CustomSync", r.Headers["MSCRM.BypassBusinessLogicExecution"]);
+            Assert.Equal(userId.ToString(), r.Headers["CallerObjectId"]);
+        });
+        Assert.Equal(12, transport.Requests.Select(r => r.Headers).Distinct().Count());
+    }
+
+    [Fact]
     public async Task OverHttp_TheRequestIsJson_AndTheIdsAreRead()
     {
         var handler = new TestHttpMessageHandler();
