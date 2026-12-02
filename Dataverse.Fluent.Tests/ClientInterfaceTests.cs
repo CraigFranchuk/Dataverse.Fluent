@@ -54,6 +54,18 @@ public class ClientInterfaceTests
     }
 
     [Fact]
+    public async Task WithOptions_ThroughAWrapper_StartsFromTheWrappedClientsOptions()
+    {
+        // The wrapper forwards the scoped client's transport, so the default WithOptions(o => ...) sees its options (#81).
+        var transport = new FakeTransport();
+        IDataverseClient client = new RecordingClient(new DataverseClient(transport).WithOptions(o => o.CallerObjectId = UserObjectId));
+
+        await client.WithOptions(o => o.CallerObjectId = null).Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(Assert.Single(transport.Requests).Headers);
+    }
+
+    [Fact]
     public void WithOptions_OnAClientWithNoTransport_SaysHowToTest()
     {
         // A mock of IDataverseClient returns null for Transport; WithOptions used to build a client that failed with

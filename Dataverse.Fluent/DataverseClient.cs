@@ -323,30 +323,35 @@ public class DataverseClient : IDataverseClient, IDisposable
     {
         ArgumentNullException.ThrowIfNull(configure);
 
-        var options = new DataverseRequestOptions();
+        var options = RequestOptionsTransport.CurrentOptions(_transport);
         configure(options);
         return WithOptions(options);
     }
 
     /// <summary>
     /// The default <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/>: a client over
-    /// <paramref name="client"/>'s transport that adds the options' headers, or <paramref name="client"/> itself when
-    /// they set none.
+    /// <paramref name="client"/>'s transport that sends exactly <paramref name="options"/>, replacing any it sent, or
+    /// <paramref name="client"/> itself when that changes nothing.
     /// </summary>
     internal static IDataverseClient WithOptions(IDataverseClient client, DataverseRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        var headers = options.BuildHeaders();
-        if (headers.Count == 0)
-            return client;
+        var transport = client.Transport;
+        if (transport is null)
+        {
+            // Validated either way; options that send nothing need no transport.
+            if (options.BuildHeaders().Count == 0)
+                return client;
 
-        var transport = client.Transport ?? throw new InvalidOperationException(
-            $"{client.GetType().Name} has no Transport, so WithOptions has nothing to send its headers through. " +
-            "A mock of IDataverseClient has none: to test code that uses WithOptions, fake IDataverseTransport and pass " +
-            "it to new DataverseClient(transport).");
+            throw new InvalidOperationException(
+                $"{client.GetType().Name} has no Transport, so WithOptions has nothing to send its headers through. " +
+                "A mock of IDataverseClient has none: to test code that uses WithOptions, fake IDataverseTransport and pass " +
+                "it to new DataverseClient(transport).");
+        }
 
-        return new DataverseClient(RequestOptionsTransport.Wrap(transport, headers));
+        var scoped = RequestOptionsTransport.WithOptions(transport, options);
+        return ReferenceEquals(scoped, transport) ? client : new DataverseClient(scoped);
     }
 
 

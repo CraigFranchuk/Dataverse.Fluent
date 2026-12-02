@@ -138,12 +138,13 @@ public interface IDataverseClient
         where T : class;
 
     /// <summary>
-    /// Returns a client that sends the headers of <paramref name="options"/> with every request, for example to bypass
-    /// custom business logic during a data load or to impersonate another user.
+    /// Returns a client that sends exactly the headers of <paramref name="options"/> with every request, for example to
+    /// bypass custom business logic during a data load or to impersonate another user. To add to the options this
+    /// client already sends, or to turn one off, use <see cref="WithOptions(Action{DataverseRequestOptions})"/>.
     /// </summary>
     /// <param name="options">The options. They are read once: changing them afterwards does not affect the returned client.</param>
     /// <returns>
-    /// A client over the same transport, or this client when the options set nothing. It is cheap to create, needs no
+    /// A client over the same transport, or this client when that changes nothing. It is cheap to create, needs no
     /// disposal, and must not be used after this client is disposed.
     /// </returns>
     /// <remarks>
@@ -153,8 +154,9 @@ public interface IDataverseClient
     /// itself takes precedence, except that <c>Prefer</c> values are joined, preference by preference.
     /// </para>
     /// <para>
-    /// Calling <c>WithOptions</c> on a client returned by <c>WithOptions</c> adds to its options; an option set by both
-    /// calls takes the newer value.
+    /// On a client returned by <c>WithOptions</c>, the options replace the ones it sends: an option left unset in
+    /// <paramref name="options"/> is not sent, impersonation included. Options set on a client behind a transport of your
+    /// own cannot be seen, so they cannot be replaced; the new headers are sent over them.
     /// </para>
     /// <para>
     /// The default implementation returns a <see cref="DataverseClient"/> over <see cref="Transport"/>, wrapped to add
@@ -162,30 +164,36 @@ public interface IDataverseClient
     /// method to return itself around the result, so that its behaviour applies to the returned client too.
     /// </para>
     /// </remarks>
-    /// <exception cref="ArgumentException">The options are invalid, for example both impersonation IDs are set.</exception>
+    /// <exception cref="ArgumentException">The options are invalid, for example a header that cannot be sent.</exception>
     /// <exception cref="InvalidOperationException">The client has no <see cref="Transport"/>, as a mock of this
     /// interface does not.</exception>
     IDataverseClient WithOptions(DataverseRequestOptions options)
         => DataverseClient.WithOptions(this, options);
 
     /// <summary>
-    /// Returns a client that sends the headers of the options that <paramref name="configure"/> sets with every request.
-    /// See <see cref="WithOptions(DataverseRequestOptions)"/>, which this calls.
+    /// Returns a client whose options are this client's, changed by <paramref name="configure"/>, and sends their
+    /// headers with every request. See <see cref="WithOptions(DataverseRequestOptions)"/>, which this calls.
     /// </summary>
-    /// <param name="configure">Sets the options.</param>
-    /// <returns>A client over the same transport, or this client when the options set nothing.</returns>
-    /// <exception cref="ArgumentException">The options are invalid, for example both impersonation IDs are set.</exception>
+    /// <param name="configure">Changes the options. It receives a copy of the options this client sends, so it can add to
+    /// them, change them, or turn them off (<c>o.CallerObjectId = null</c> stops impersonating); on a client without
+    /// options the copy is empty.</param>
+    /// <returns>A client over the same transport, or this client when that changes nothing.</returns>
+    /// <exception cref="ArgumentException">The options are invalid, for example a header that cannot be sent.</exception>
     /// <example>
     /// <code>
     /// var loader = client.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.CustomSync);
     /// await loader.Batch().AddCreate(account).AddCreate(contact).ExecuteAsync();
+    ///
+    /// // The same bypass, acting as another user; then without the bypass.
+    /// var loaderAsUser = loader.WithOptions(o => o.CallerObjectId = userObjectId);
+    /// var asUser = loaderAsUser.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.None);
     /// </code>
     /// </example>
     IDataverseClient WithOptions(Action<DataverseRequestOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
 
-        var options = new DataverseRequestOptions();
+        var options = RequestOptionsTransport.CurrentOptions(Transport);
         configure(options);
         return WithOptions(options);
     }

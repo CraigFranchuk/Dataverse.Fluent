@@ -15,9 +15,13 @@ internal sealed class RequestOptionsTransport : IDataverseTransport, ITransportL
 {
     private readonly IDataverseTransport _inner;
 
-    private RequestOptionsTransport(IDataverseTransport inner, IReadOnlyDictionary<string, string> headers)
+    // The options the headers were built from, kept so that a later WithOptions(o => ...) can start from them.
+    private readonly DataverseRequestOptions _options;
+
+    private RequestOptionsTransport(IDataverseTransport inner, DataverseRequestOptions options, IReadOnlyDictionary<string, string> headers)
     {
         _inner = inner;
+        _options = options;
         Headers = headers;
     }
 
@@ -30,13 +34,28 @@ internal sealed class RequestOptionsTransport : IDataverseTransport, ITransportL
     Microsoft.Extensions.Logging.ILogger ITransportLogging.Logger => TransportLogger.For(_inner);
 
     /// <summary>
-    /// Wraps <paramref name="inner"/>. When it is already a <see cref="RequestOptionsTransport"/> the two are merged
-    /// into one decorator, the new headers replacing existing ones with the same name.
+    /// A copy of the options a client over <paramref name="transport"/> sends, to change in a later <c>WithOptions</c>
+    /// call; empty options when it sends none. Options behind a transport of the caller's own cannot be seen, so they
+    /// are not included.
     /// </summary>
-    internal static RequestOptionsTransport Wrap(IDataverseTransport inner, IReadOnlyDictionary<string, string> headers)
-        => inner is RequestOptionsTransport scoped
-            ? new RequestOptionsTransport(scoped._inner, Combine(scoped.Headers, headers))
-            : new RequestOptionsTransport(inner, headers);
+    internal static DataverseRequestOptions CurrentOptions(IDataverseTransport? transport)
+        => transport is RequestOptionsTransport scoped ? scoped._options.Clone() : new DataverseRequestOptions();
+
+    /// <summary>
+    /// The transport for a client that sends exactly <paramref name="options"/>. When <paramref name="transport"/>
+    /// already sends options, they are replaced, not added to: the new transport wraps the one beneath them. Returns
+    /// that transport unwrapped when the options send nothing.
+    /// </summary>
+    /// <exception cref="ArgumentException">The options are invalid.</exception>
+    internal static IDataverseTransport WithOptions(IDataverseTransport transport, DataverseRequestOptions options)
+    {
+        // A snapshot, so that changing the caller's options afterwards does not change the client.
+        var snapshot = options.Clone();
+        var headers = snapshot.BuildHeaders();
+        var inner = transport is RequestOptionsTransport scoped ? scoped._inner : transport;
+
+        return headers.Count == 0 ? inner : new RequestOptionsTransport(inner, snapshot, headers);
+    }
 
     /// <summary>
     /// Returns <paramref name="headers"/> with <paramref name="overrides"/> written over them: a header in both takes
