@@ -115,9 +115,79 @@ public class RequestSenderTests
         // An encoded & in a query string (e.g. a filter value) is fine; only the path is checked.
         Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "testaccounts?$filter=name eq 'a%26b'")));
         Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "testaccounts(accountnumber='a%26b')?$select=name")));
-        // An absolute URL on the transport's base (a next link) is judged on its path too; another base is left alone.
+        // An absolute URL (a next link) is judged on its path too, whatever its host: the transport sends it to the base URL.
         Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, $"{BaseUrl}/testaccounts(accountnumber='a%26b')")));
-        Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "https://other.crm.dynamics.com/api/data/v9.2/x(k='a%26b')")));
+        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "https://other.crm.dynamics.com/api/data/v9.2/x(k='a%26b')")));
+        // So is a rooted URL that already holds the API path.
+        Assert.True(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "/api/data/v9.2/testaccounts(accountnumber='a%26b')")));
+    }
+
+    // ────────── Rooted and cross-host URLs (#79) ──────────
+
+    [Theory]
+    [InlineData("/api/data/v9.2/testaccounts?$skiptoken=")]                                  // rooted, holding the API path
+    [InlineData("https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=")]    // absolute, same host
+    [InlineData("https://other.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=")]   // absolute, another host
+    [InlineData("testaccounts?$skiptoken=")]                                                // relative
+    public async Task ALongUrl_InAnyForm_IsBatchedUnderTheBaseUrlOnce(string prefix)
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("200 OK", "", """{"value":[]}""") };
+        var url = prefix + new string('s', 30_000);
+
+        using var response = await RequestSender.SendAsync(transport, new DataverseRequest(HttpMethod.Get, url), TestContext.Current.CancellationToken);
+
+        Assert.Equal("$batch", Assert.Single(transport.Requests).Url);
+        Assert.Contains($"GET {BaseUrl}/testaccounts?$skiptoken=sss", transport.Bodies[0]);
+        Assert.DoesNotContain("v9.2/api/data", transport.Bodies[0]);
+        Assert.DoesNotContain("other.crm", transport.Bodies[0]);
+    }
+
+    [Fact]
+    public void AUrlOnAnotherHost_TooLongEvenForBatch_FailsBeforeSending()
+    {
+        // It used to skip the length check, and Dataverse would have rejected it.
+        var url = "https://other.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=" + new string('s', RequestSender.MaxBatchedUrlLength);
+
+        Assert.Throws<InvalidOperationException>(() => RequestSender.NeedsBatch(new FakeTransport(), new DataverseRequest(HttpMethod.Get, url)));
+    }
+
+    [Fact]
+    public void ALongUrl_IsMeasuredAsSent_NotAsWritten()
+    {
+        // The rooted form is longer as written, by the API path, but is sent as {BaseUrl}/testaccounts?...: the same
+        // length as the relative form, so the two are batched at the same point.
+        var transport = new FakeTransport();
+        var tail = "testaccounts?$filter=" + new string('x', RequestSender.MaxDirectUrlLength - BaseUrl.Length - 1 - "testaccounts?$filter=".Length);
+
+        Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, tail)));
+        Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "/api/data/v9.2/" + tail)));
+        Assert.False(RequestSender.NeedsBatch(transport, new DataverseRequest(HttpMethod.Get, "https://other.example.com/api/data/v9.2/" + tail)));
+    }
+
+    [Theory]
+    [InlineData("/api/data/v9.2/testaccounts?$top=1")]
+    [InlineData("testaccounts?$top=1")]
+    public async Task ABatchOperation_WithARootedUrl_HoldsTheApiPathOnce(string url)
+    {
+        var transport = new FakeTransport { Respond = _ => BatchResponse("200 OK", "", """{"value":[]}""") };
+
+        await new DataverseClient(transport).Batch()
+            .AddGet(url)
+            .Add(new DataverseRequest(HttpMethod.Delete, url.Replace("?$top=1", $"({Guid.Empty})", StringComparison.Ordinal)))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts?$top=1 HTTP/1.1", transport.Bodies[0]);
+        Assert.Contains($"DELETE {BaseUrl}/testaccounts({Guid.Empty}) HTTP/1.1", transport.Bodies[0]);
+    }
+
+    [Fact]
+    public async Task ABatch_OverABaseUrlEndingInASlash_WritesOneSlash()
+    {
+        var transport = new FakeTransport(BaseUrl + "/") { Respond = _ => BatchResponse("200 OK", "", """{"value":[]}""") };
+
+        await new DataverseClient(transport).Batch().AddGet("testaccounts").ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts HTTP/1.1", transport.Bodies[0]);
     }
 
     [Fact]
@@ -203,9 +273,9 @@ public class RequestSenderTests
         });
     }
 
-    private sealed class FakeTransport : IDataverseTransport
+    private sealed class FakeTransport(string baseUrl = BaseUrl) : IDataverseTransport
     {
-        public string BaseUrl => RequestSenderTests.BaseUrl;
+        public string BaseUrl => baseUrl;
         public List<DataverseRequest> Requests { get; } = [];
         public List<string?> Bodies { get; } = [];
         public Func<DataverseRequest, DataverseResponse> Respond { get; init; } = _ => DataverseResponse.Empty();
