@@ -148,6 +148,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   send `X`, and a filter that is always true sends no filter, so `Where(x => name == null || x.Name == name)` works as
   an optional filter. **A filter that is always false now throws `NotSupportedException`**, because Dataverse has no
   constant condition to express it; skip the query when the condition does not hold.
+- Fixed: a write through an alternate key could report the key's value as the record's ID
+  ([#49](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/49)). Dataverse identifies a record upserted through
+  an alternate key by that key (`accounts(new_externalid='...')`), and the ID was read as the first GUID in it. When
+  the key's text was a GUID, or the key held a lookup, `UpsertAsync(...).Id`, `DataverseResponse.EntityId` and a batch
+  result's `EntityId` returned that value, which is not the record's ID (checked 2026-12-01, for an upsert that
+  creates and one that updates). The ID is now read only from `accounts(<id>)` or from the one unquoted GUID among
+  named keys that is not a lookup (the elastic-table form, `accounts(accountid=<id>,partitionid='p1')`, including a
+  partition ID that holds parentheses or commas); otherwise it is `null`, as it already was for other key values.
+  **Code that used the returned `Id` after an upsert by a GUID-valued key now gets `null`**; request
+  `ReturnRepresentation()` to learn the ID.
 
 ### Dataverse.Fluent.Schema
 

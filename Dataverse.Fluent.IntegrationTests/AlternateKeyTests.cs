@@ -63,6 +63,23 @@ public class AlternateKeyTests : IClassFixture<DataverseTestFixture>
         Assert.Contains($"{column}=", created.EntityUrl);
     }
 
+    [Fact]
+    public async Task Upsert_ByAKeyThatHoldsAGuid_DoesNotReportTheKeyAsTheRecordId()
+    {
+        // Until 2.0 the GUID in the key was returned as the record's ID, for the create and for the update.
+        var column = RequireAlternateKeyColumn();
+        var ct = TestContext.Current.CancellationToken;
+        var key = Guid.NewGuid().ToString();
+
+        var created = await _fixture.Client.Entity<Account>().UsingAlternateKey(column, key).Set(a => a.Name, "AK guid").UpsertAsync(ct: ct);
+        var updated = await _fixture.Client.Entity<Account>().UsingAlternateKey(column, key).Set(a => a.Revenue, 5m).UpsertAsync(ct: ct);
+        await _fixture.Client.Entity<Account>().UsingAlternateKey(column, key).DeleteAsync(ct);
+
+        Assert.Null(created.Id);
+        Assert.Null(updated.Id);
+        Assert.Contains($"{column}='{key}'", created.EntityUrl);
+    }
+
     [Theory]
     [InlineData("a&b")]
     [InlineData("a b")]
