@@ -380,6 +380,48 @@ public class TranslationCorrectnessTests
         Assert.Equal(string.Empty, Fetch(x => on || x.StateCode == 1));
     }
 
+    // ───────── A condition compared with a constant ─────────
+
+    // FetchXML nested the condition inside an attribute name (attribute="<condition ... />"), which is not XML (#50).
+    // The comparison is now the condition or its negation, in both translators.
+    [Fact]
+    public void Filter_ConditionComparedWithAConstant_IsTheConditionOrItsNegation()
+    {
+        Assert.Equal("not (contains(name, 'a'))", Filter(x => x.Name.Contains("a") == false));
+        Assert.Equal("contains(name, 'a')", Filter(x => x.Name.Contains("a") == true));
+        Assert.Equal("contains(name, 'a')", Filter(x => x.Name.Contains("a") != false));
+        Assert.Equal("not (contains(name, 'a'))", Filter(x => false == x.Name.Contains("a")));
+        Assert.Equal("not (employees ne null)", Filter(x => x.Employees.HasValue == false));
+        Assert.Equal("statecode gt 5", Filter(x => (x.StateCode > 5) == true));
+        Assert.Equal("not (statecode gt 5 and revenue gt 1)", Filter(x => (x.StateCode > 5 && x.Revenue > 1) != true));
+    }
+
+    [Fact]
+    public void Fetch_ConditionComparedWithAConstant_IsTheConditionOrItsNegation()
+    {
+        Assert.Equal("<condition attribute=\"name\" operator=\"not-like\" value=\"%a%\" />", Fetch(x => x.Name.Contains("a") == false));
+        Assert.Equal("<condition attribute=\"name\" operator=\"like\" value=\"%a%\" />", Fetch(x => x.Name.Contains("a") != false));
+        Assert.Equal("<condition attribute=\"employees\" operator=\"null\" />", Fetch(x => x.Employees.HasValue == false));
+        Assert.Equal("<condition attribute=\"statecode\" operator=\"gt\" value=\"5\" />", Fetch(x => (x.StateCode > 5) == true));
+        Assert.Equal("<condition attribute=\"statecode\" operator=\"le\" value=\"5\" />", Fetch(x => true != (x.StateCode > 5)));
+    }
+
+    [Fact]
+    public void Filter_ConditionComparedWithACapturedFlag_IsFolded()
+    {
+        var wanted = false;
+
+        Assert.Equal("not (contains(name, 'a'))", Filter(x => x.Name.Contains("a") == wanted));
+    }
+
+    [Fact]
+    public void Fetch_TwoConditionsComparedWithEachOther_Throws()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() => Fetch(x => (x.StateCode > 5) == (x.Revenue > 1)));
+
+        Assert.Contains("not two conditions", ex.Message);
+    }
+
     // ───────── Telemetry ─────────
 
     [Theory]
