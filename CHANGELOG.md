@@ -457,6 +457,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     page holds only the rest. A FetchXML `top` above 5,000 is refused by Dataverse, so a `top` query is one page.
   - The documentation said an aggregate over no rows is `null`. Dataverse leaves it out of the row: a nullable property
     reads `null`, a non-nullable one `0`, even for a `max`.
+- Smaller read fixes ([#111](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/111)), each checked against
+  Dataverse and pinned by a contract test:
+  - **Breaking:** `FetchBuilder.Top` and `Page` throw `InvalidOperationException` when both are set, in either order.
+    Dataverse refuses the pair ("The top attribute can't be specified with paging attribute page"), so the request
+    failed. `Top` throws `ArgumentOutOfRangeException` above 5,000, which Dataverse refuses too.
+  - `CountAsync` with a filter reads only `@odata.count`. Dataverse returns one row with it (`$top=0` is refused), and the
+    row was read into the model, so a row that did not fit it, such as a `null` in a non-nullable property, failed the
+    count. A `Select` on the query now limits the row's columns.
+  - A FetchXML paging cookie that Dataverse hands back twice throws, as a repeated next link does, instead of paging
+    forever.
+  - A terminal call rejected for its input no longer uses up the builder, so it can be corrected and run: `Top` with
+    `PageSize`, a page size out of range, an aggregation with nothing to aggregate, or a retrieve with no ID or key. A
+    request that fails still uses it up.
+  - Not defects, now documented: `AddAllAttributes()` includes any attribute added before or after it, so their order
+    does not matter, and a FetchXML query with no attribute returns every populated column, as `<all-attributes/>` does.
 
 ### Dataverse.Fluent.Schema
 

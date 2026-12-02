@@ -237,8 +237,9 @@ public sealed class EntityReadBuilder<T>
     /// <exception cref="InvalidOperationException">Thrown when neither an ID nor an alternate key was specified.</exception>
     public async Task<T?> RetrieveAsync(CancellationToken ct = default)
     {
-        _request.ThrowIfAlreadyExecuted();
+        // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
         var url = BuildUrl();
+        _request.ThrowIfAlreadyExecuted();
 
         // Deserialized straight from the response stream (no intermediate JSON DOM), unless an expand needs checking.
         if (_expandClauses.Count == 0)
@@ -273,8 +274,9 @@ public sealed class EntityReadBuilder<T>
     /// </example>
     public async Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)
     {
-        _request.ThrowIfAlreadyExecuted();
+        // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
         var url = BuildUrl();
+        _request.ThrowIfAlreadyExecuted();
 
         var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
         return DataverseClient.DeserializeEntityResult<T>(json);

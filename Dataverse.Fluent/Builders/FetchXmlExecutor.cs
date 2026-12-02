@@ -86,6 +86,7 @@ internal class FetchXmlExecutor<T>
         }
 
         var page = 1;
+        var cookies = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -106,7 +107,16 @@ internal class FetchXmlExecutor<T>
 
             // Without a cookie Dataverse falls back to simple paging (page numbers only). An aggregate's cookie holds no
             // position, so an aggregate is always paged by number.
-            fetch.SetAttributeValue("paging-cookie", IsAggregate(fetch) ? null : ExtractPagingCookie(response.FetchXmlPagingCookie));
+            var cookie = IsAggregate(fetch) ? null : ExtractPagingCookie(response.FetchXmlPagingCookie);
+
+            // A server that hands back a cookie already used would otherwise page forever, as a repeated next link would.
+            if (cookie is not null && !cookies.Add(cookie))
+            {
+                throw new InvalidOperationException(
+                    $"Dataverse returned a FetchXML paging cookie that was already used, on page {page}; paging stopped to avoid an infinite loop.");
+            }
+
+            fetch.SetAttributeValue("paging-cookie", cookie);
             page++;
         }
     }

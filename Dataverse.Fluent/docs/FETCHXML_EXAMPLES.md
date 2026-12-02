@@ -211,6 +211,10 @@ var page2 = await client.FetchBuilder<Account>()
     .ExecuteAsync();
 ```
 
+`Top` takes 1 to 5,000, the most Dataverse accepts; leave it out to page through every row. `Top` and `Page` cannot be
+combined: Dataverse refuses the pair, so the builder throws when the second is set. Without any `AddAttribute`, the query
+returns every column that has a value, as `AddAllAttributes()` does.
+
 ### Stream All Results with Automatic Pagination
 
 ```csharp
