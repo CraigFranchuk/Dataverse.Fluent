@@ -263,7 +263,7 @@ public sealed class QueryBuilder<T>
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
         var url = BuildUrl(includeTop: true, includeCount: true);
-        var page = await ExecuteWithPreferences(url, _pageSize, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
 
         return await CollectUpToTopAsync(page, ct).ConfigureAwait(false);
     }
@@ -281,7 +281,7 @@ public sealed class QueryBuilder<T>
         while (items.Count < top && page.NextLink is { } nextLink)
         {
             ODataPaging.TrackNextLink(followed, nextLink);
-            page = await ExecuteWithPreferences(nextLink, _pageSize, ct).ConfigureAwait(false);
+            page = await ExecuteWithPreferences(nextLink, _pageSize, nextPage: true, ct).ConfigureAwait(false);
             items.AddRange(page.GetItems());
         }
 
@@ -315,7 +315,7 @@ public sealed class QueryBuilder<T>
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
         var url = BuildUrl(includeTop: true, includeCount: true);
-        var page = await ExecuteWithPreferences(url, _pageSize, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
 
         return ToPagedResult(page, _pageSize);
     }
@@ -336,7 +336,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nextLink);
 
-        var page = await ExecuteWithPreferences(nextLink, _pageSize, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(nextLink, _pageSize, nextPage: true, ct).ConfigureAwait(false);
 
         return ToPagedResult(page, _pageSize);
     }
@@ -355,7 +355,7 @@ public sealed class QueryBuilder<T>
             throw new InvalidOperationException("The previous page is the last page; there is no next page to fetch.");
 
         var pageSize = previousPage.PageSize ?? _pageSize;
-        var page = await ExecuteWithPreferences(previousPage.NextLink, pageSize, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(previousPage.NextLink, pageSize, nextPage: true, ct).ConfigureAwait(false);
 
         return ToPagedResult(page, pageSize);
     }
@@ -450,7 +450,7 @@ public sealed class QueryBuilder<T>
         _guard.Use();
         ThrowIfTopAndPageSizeCombined();
         var url = BuildUrl(includeTop: true, includeCount: true);
-        var page = await ExecuteWithPreferences(url, _pageSize, ct).ConfigureAwait(false);
+        var page = await ExecuteWithPreferences(url, _pageSize, nextPage: false, ct).ConfigureAwait(false);
         var count = page.Count;
         return (await CollectUpToTopAsync(page, ct).ConfigureAwait(false), count);
     }
@@ -473,8 +473,8 @@ public sealed class QueryBuilder<T>
 
         while (!string.IsNullOrEmpty(nextLink))
         {
-            // ExecuteRequestAsync handles relative or full absolute URLs seamlessly
-            var page = await ExecuteWithPreferences(nextLink, effectivePageSize, ct).ConfigureAwait(false);
+            // The first request is the query's own URL; every later one is a next link.
+            var page = await ExecuteWithPreferences(nextLink, effectivePageSize, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
 
             foreach (var entity in page.GetItems())
             {
@@ -536,11 +536,11 @@ public sealed class QueryBuilder<T>
     }
 
     // Executes one page with optional Prefer headers, deserializing the response stream straight into
-    // the typed envelope.
-    private async Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, CancellationToken ct)
+    // the typed envelope. A next link may be longer than the query's own URL (see RequestSender).
+    private async Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, bool nextPage, CancellationToken ct)
     {
         var headers = BuildPreferHeaders(pageSize);
-        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false)
+        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
             ?? new ODataCollectionResponse<T>();
     }
 

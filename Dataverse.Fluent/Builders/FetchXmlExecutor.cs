@@ -64,7 +64,7 @@ internal class FetchXmlExecutor<T>
 
         if (!SupportsAutoPaging(fetch))
         {
-            var single = await ExecuteSinglePageAsync(fetch, headers, ct).ConfigureAwait(false);
+            var single = await ExecuteSinglePageAsync(fetch, headers, nextPage: false, ct).ConfigureAwait(false);
             foreach (var entity in single.GetItems())
             {
                 yield return entity;
@@ -84,7 +84,7 @@ internal class FetchXmlExecutor<T>
             ct.ThrowIfCancellationRequested();
             fetch.SetAttributeValue("page", page);
 
-            var response = await ExecuteSinglePageAsync(fetch, headers, ct).ConfigureAwait(false);
+            var response = await ExecuteSinglePageAsync(fetch, headers, nextPage: page > 1, ct).ConfigureAwait(false);
             var entities = response.GetItems();
             foreach (var entity in entities)
             {
@@ -154,12 +154,13 @@ internal class FetchXmlExecutor<T>
         return text.ToString();
     }
 
-    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, CancellationToken ct)
+    // A page after the first holds the paging cookie, so it may be longer than the first (see RequestSender).
+    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, bool nextPage, CancellationToken ct)
     {
         var encodedFetchXml = Uri.EscapeDataString(Serialize(fetch));
         var url = $"{ODataPropertyNameCache.GetEntitySetName<T>()}?fetchXml={encodedFetchXml}";
 
-        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false)
+        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
             ?? new ODataCollectionResponse<T>();
     }
 }

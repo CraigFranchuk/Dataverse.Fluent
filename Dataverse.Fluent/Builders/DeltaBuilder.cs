@@ -131,7 +131,7 @@ public sealed class DeltaBuilder<T>
         {
             ct.ThrowIfCancellationRequested();
 
-            var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, nextLink, null, headers, ct).ConfigureAwait(false);
+            var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, nextLink, null, headers, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
             var deltaResults = DeserializeDeltaResults(json);
 
             yield return deltaResults;

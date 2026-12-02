@@ -222,8 +222,10 @@ Dataverse does not support arithmetic or the other OData string functions (`tolo
 comparisons are already case-insensitive, so `ToLower()` is not needed.
 
 A long query, such as an `In` filter with hundreds of IDs, can pass the URL length Dataverse accepts for a direct
-request (about 29,700 characters). The library then sends it, and its later pages, inside `$batch`, which accepts about
-64,000. Beyond that it throws `InvalidOperationException`; split the IDs into several queries.
+request (about 29,700 characters). The library then sends it, and its later pages, inside `$batch`, up to 64,000
+characters. Beyond that it throws `InvalidOperationException` before sending anything; split the IDs into several
+queries. The link to a later page is longer than the query, so it may run to 65,000, just under what Dataverse accepts.
+Ordering by a long text column can still push it over, since Dataverse puts the ordering values in the link.
 
 ### Selecting, ordering and expanding
 

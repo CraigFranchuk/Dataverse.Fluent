@@ -335,6 +335,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `GetListAsync` returned one page while Dataverse has more rows was lost. The property has a default implementation
   that writes nothing, so an existing transport compiles unchanged. `DataverseHttpTransport.Logger` returns the logger
   it was created with.
+- Fixed: a query whose URL was just under the 64,000-character limit could return its first page and then throw
+  `InvalidOperationException` ([#85](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/85)). The link to a next
+  page is longer than the query: Dataverse adds the first and last values of the page's ordering columns, which adds
+  320 characters to an OData query ordered by the primary key, and 279 to a FetchXML query. Dataverse accepts up to
+  65,219 characters inside `$batch` (measured live), so a next page, from `GetAllAsync`, `StreamAsync`,
+  `GetNextPageAsync` or FetchXML paging, may now be up to 65,000. A query's own URL is still held to 64,000, so a
+  query that is too long fails before any row is returned. A next page that is still too long, which ordering by a
+  long text column can cause (a 155-character name added about 3,500), throws with a message saying so.
 
 ### Dataverse.Fluent.Schema
 
