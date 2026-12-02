@@ -237,6 +237,10 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         var values = new List<string>();
         foreach (var val in enumerable)
         {
+            // A null would be written as the text "null" (<value>null</value>), which matches a column holding that text.
+            if (val is null)
+                throw new NotSupportedException("The collection used in Contains() cannot contain null; test the column for null separately.");
+
             values.Add(FormatValue(val).Text);
         }
 
