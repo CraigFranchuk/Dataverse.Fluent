@@ -8,8 +8,11 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - AggregateBuilder.ThrowIfLookup: a lookup cannot be grouped or aggregated by in $apply. "_ownerid_value" is refused
 //   with 400 0x80041103 ("doesn't contain attribute"), "ownerid" with 400 0x80060888 ("must evaluate to a property
 //   access value").
-// - Its message, and #124: groupby((primarycontactid/fullname)) works, and returns the grouped column flat, named
-//   contact_fullname (the related table and the column), not nested under the navigation property.
+// - AggregateBuilder.GroupBy through a navigation property (#124): groupby((primarycontactid/fullname)) works, and
+//   returns the grouped column flat, named {related table}_{column} (contact_fullname, transactioncurrency_currencyname),
+//   not nested under the navigation property. Records whose lookup is empty are left out of every group. A path to a
+//   user fails (0x80041103, "SystemUser doesn't contain attribute ownerid"), and so do a lookup of the related record
+//   (0x80041103), a collection (0x80060888) and two levels.
 // - AggregateBuilder.GetListAsync: a result over more than 5,000 groups comes 5,000 at a time with @odata.nextLink.
 // - AggregateBuilder.GetListAsync remarks: an aggregate over no rows is left out of the row, not sent as null, so a
 //   non-nullable property reads 0 and a nullable one null. A count over no rows is 0.
@@ -158,6 +161,59 @@ public class AggregateContractTests : IClassFixture<DataverseTestFixture>
         Report(row.ToJsonString());
         Assert.False(string.IsNullOrEmpty((string?)row["statecode@OData.Community.Display.V1.FormattedValue"]));
         Assert.False(string.IsNullOrEmpty((string?)row["n@OData.Community.Display.V1.FormattedValue"]));
+    }
+
+    [Fact]
+    public async Task ARelatedColumn_ComesBackFlat_NamedByItsTableAndColumn()
+    {
+        ContractTest.RequireOptIn();
+
+        var page = await GetAsync($"accounts?$apply={ApplyOverMany("groupby((statecode,transactioncurrencyid/currencyname),aggregate($count as n))")}");
+
+        var row = page["value"]!.AsArray()[0]!.AsObject();
+        Report(row.ToJsonString());
+        Assert.False(string.IsNullOrEmpty((string?)row["transactioncurrency_currencyname"]));
+        Assert.False(row.ContainsKey("transactioncurrencyid"));
+    }
+
+    [Fact]
+    public async Task RecordsWithAnEmptyLookup_AreLeftOutOfEveryGroup()
+    {
+        ContractTest.RequireOptIn();
+        static int Count(JsonObject page) => (int)page["value"]!.AsArray()[0]!["n"]!;
+
+        var all = Count(await GetAsync($"accounts?$apply={ApplyOverMany("aggregate($count as n)")}"));
+        var withParent = Count(await GetAsync($"accounts?$apply={Uri.EscapeDataString($"filter(startswith(name,'{ManyAccounts}') and _parentaccountid_value ne null)/aggregate($count as n)")}"));
+        var grouped = (await GetAsync($"accounts?$apply={ApplyOverMany("groupby((parentaccountid/name),aggregate($count as n))")}"))["value"]!.AsArray().Sum(r => (int)r!["n"]!);
+
+        Report($"{all} accounts, {withParent} with a parent account, {grouped} in the groups");
+        Assert.SkipWhen(withParent == all, "Every account has a parent account, so none can be left out.");
+        Assert.Equal(withParent, grouped);
+    }
+
+    [Theory]
+    [InlineData("groupby((createdby/fullname),aggregate($count as n))", "0x80041103")]
+    [InlineData("groupby((primarycontactid/_parentcustomerid_value),aggregate($count as n))", "0x80041103")]
+    [InlineData("groupby((contact_customer_accounts/fullname),aggregate($count as n))", "0x80060888")]
+    public async Task UnsupportedRelatedPaths_AreRefused(string transform, string errorCode)
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => GetAsync($"accounts?$apply={ApplyOverMany(transform)}"));
+
+        Report($"{transform}: {ex.ErrorCode} {ex.Message}");
+        Assert.Equal(errorCode, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task APathTwoLevelsDeep_Fails()
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() =>
+            GetAsync($"accounts?$apply={ApplyOverMany("groupby((primarycontactid/owninguser/fullname),aggregate($count as n))")}"));
+
+        Report($"{(int)ex.StatusCode} {ex.ErrorCode} {ex.Message}");
     }
 
     [Fact]

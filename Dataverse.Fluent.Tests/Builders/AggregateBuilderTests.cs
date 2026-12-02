@@ -52,9 +52,8 @@ public class AggregateBuilderTests
         Assert.Throws<NotSupportedException>(() => client.Aggregate<LookupAccount>().CountDistinct(a => a.OwnerId, "owners"));
 
         Assert.Contains("FetchXML aggregate", groupBy.Message);
-        // The builder cannot send a related column's path, so the message says how to (#108).
-        Assert.Contains("AggregateBuilder cannot group by a column of the related record", groupBy.Message);
-        Assert.Contains("client.Transport", groupBy.Message);
+        // Since #124 the builder groups by a related column's path, so the message points at it.
+        Assert.Contains("GroupBy(a => a.PrimaryContact!.FullName)", groupBy.Message);
         Assert.Equal("groupby((statecode),aggregate($count as total))",
             client.Aggregate<LookupAccount>().GroupBy(a => a.StateCode).Count("total").BuildApply());
     }
@@ -362,6 +361,127 @@ public class AggregateBuilderTests
         var rows = await client.Aggregate<TestAccount>().Sum(a => a.Revenue, "total").GetListAsync<NullableTotal>(TestContext.Current.CancellationToken);
 
         Assert.Null(Assert.Single(rows).Total);
+    }
+
+    // ────────── A column of a related record (#124) ──────────
+
+    [EntitySet("testaccounts")]
+    private sealed class RelatedAccount
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("statecode")]
+        public int StateCode { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("revenue")]
+        public decimal? Revenue { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("transactioncurrencyid")]
+        public RelatedCurrency? Currency { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("contact_customer_accounts")]
+        public List<RelatedContact>? Contacts { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("primarycontactid")]
+        public RelatedContact? PrimaryContact { get; set; }
+    }
+
+    [DataverseEntity("transactioncurrency", "transactioncurrencies")]
+    private sealed class RelatedCurrency
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("currencyname")]
+        public string? CurrencyName { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("exchangerate")]
+        public decimal? ExchangeRate { get; set; }
+    }
+
+    [DataverseEntity("contact", "contacts")]
+    private sealed class RelatedContact
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("fullname")]
+        public string? FullName { get; set; }
+
+        [DataverseLookup("parentcustomerid", "accounts")]
+        public Guid? ParentCustomerId { get; set; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("owninguser")]
+        public RelatedUser? Owner { get; set; }
+    }
+
+    [DataverseEntity("systemuser", "systemusers")]
+    private sealed class RelatedUser
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("fullname")]
+        public string? FullName { get; set; }
+    }
+
+    [Fact]
+    public void GroupBy_AColumnOfARelatedRecord_IsSentAsItsPath()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var apply = client.Aggregate<RelatedAccount>().GroupBy(a => a.Currency!.CurrencyName).Count("n").BuildApply();
+
+        Assert.Equal("groupby((transactioncurrencyid/currencyname),aggregate($count as n))", apply);
+    }
+
+    [Fact]
+    public void GroupBy_ColumnsAndRelatedColumns_Mix_AndEachIsSentOnce()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var apply = client.Aggregate<RelatedAccount>()
+            .GroupBy(a => new { a.StateCode, a.Currency!.CurrencyName, Rate = a.Currency.ExchangeRate!.Value })
+            .GroupBy(a => a.Currency!.CurrencyName)
+            .Sum(a => a.Revenue, "total")
+            .BuildApply();
+
+        Assert.Equal("groupby((statecode,transactioncurrencyid/currencyname,transactioncurrencyid/exchangerate),aggregate(revenue with sum as total))", apply);
+    }
+
+    [Fact]
+    public void GroupBy_ACollection_Throws()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.Aggregate<RelatedAccount>().GroupBy(a => a.Contacts!.Count));
+
+        Assert.Contains("holds a collection", ex.Message);
+    }
+
+    [Fact]
+    public void GroupBy_MoreThanOneRelatedRecordAway_Throws()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.Aggregate<RelatedAccount>().GroupBy(a => a.PrimaryContact!.Owner!.FullName));
+
+        Assert.Contains("more than one related record", ex.Message);
+    }
+
+    [Fact]
+    public void GroupBy_ALookupOfTheRelatedRecord_Throws()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        var ex = Assert.Throws<ArgumentException>(() => client.Aggregate<RelatedAccount>().GroupBy(a => a.PrimaryContact!.ParentCustomerId));
+
+        Assert.Contains("RelatedContact.ParentCustomerId is a lookup", ex.Message);
+    }
+
+    [Fact]
+    public void GroupBy_TheRelatedRecordItself_IsNotAColumn()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        Assert.Throws<ArgumentException>(() => client.Aggregate<RelatedAccount>().GroupBy(a => a.PrimaryContact));
+    }
+
+    [Fact]
+    public void GroupBy_AMemberOfAColumn_IsStillRejected()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+
+        Assert.Throws<ArgumentException>(() => client.Aggregate<TestAccount>().GroupBy(a => a.Name.Length));
     }
 
     // ────────── Formatted values (#123) ──────────

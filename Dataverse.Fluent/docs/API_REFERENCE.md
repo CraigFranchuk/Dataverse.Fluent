@@ -99,7 +99,9 @@ for use inside `Where`.
 
 ### `AggregateBuilder<T>`
 
-`Where`, `WhereAny`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias),
+`Where`, `WhereAny`, `GroupBy(selector)` (a column, or a column of a related record such as
+`a => a.Currency!.CurrencyName`, returned as `transactioncurrency_currencyname`; records with an empty lookup are left
+out), `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias),
 `Count(alias)`, `IncludeFormattedValues()` (the label of a grouped choice, the display form of an aggregate), then
 `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. There is no `OrderBy` or
 `Top`: Dataverse refuses `$orderby` with `$apply`, and `$top` alone limits the groups in no chosen order. For the top
