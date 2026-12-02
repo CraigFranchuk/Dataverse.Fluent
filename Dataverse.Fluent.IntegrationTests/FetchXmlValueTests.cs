@@ -251,6 +251,40 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([id], x => x.Name.EndsWith(suffix));
     }
 
+    // ───────── A char property ─────────
+
+    [Fact]
+    public async Task CharProperty_IsComparedWithTheCharacter()
+    {
+        // Until 2.0 x.Initial == 'Q' was sent as a comparison with the number 81.
+        var name = $"{_tag} Q";
+        var id = (await _fixture.Client.Entity<ValueAccount>().SetFrom(new ValueAccount { Name = name, Phone = "Q" })
+            .ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
+        var letters = new[] { 'Q', 'Z' };
+
+        async Task<Guid[]> BothAsync(Expression<Func<CharAccount, bool>> filter)
+        {
+            var odata = await _fixture.Client.Query<CharAccount>().Select(x => new { x.AccountId }).Where(x => x.Name == name).Where(filter).GetListAsync(Ct);
+            var fetch = await _fixture.Client.FetchBuilder<CharAccount>("account").AddAttribute(x => x.AccountId)
+                .AddFilter(x => x.Name == name).AddFilter(filter).ExecuteAsync(Ct);
+            Assert.Equal(odata.Select(r => r.AccountId), fetch.Select(r => r.AccountId));
+            return [.. odata.Select(r => r.AccountId)];
+        }
+
+        Assert.Equal([id], await BothAsync(x => x.Initial == 'Q'));
+        Assert.Equal([id], await BothAsync(x => letters.Contains(x.Initial!.Value)));
+        Assert.Empty(await BothAsync(x => x.Initial == 'Z'));
+        Assert.Empty(await BothAsync(x => x.Initial != 'Q'));
+    }
+
+    [EntitySet("accounts")]
+    public class CharAccount
+    {
+        [JsonPropertyName("accountid")] public Guid AccountId { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
+        [JsonPropertyName("telephone1")] public char? Initial { get; set; }
+    }
+
     // ───────── Empty columns under negation ─────────
 
     [Fact]

@@ -26,7 +26,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             return string.Empty;
 
         // Dataverse rejects not() around a query function, so such a negation is moved in to the function.
-        Visit(QueryFunctions.PushNegationInwards(BooleanPredicateNormalizer.Normalize(folded)));
+        Visit(QueryFunctions.PushNegationInwards(BooleanPredicateNormalizer.Normalize(ColumnComparisons.Rewrite(folded))));
         return _filter.ToString();
     }
 

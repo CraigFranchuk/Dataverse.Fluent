@@ -212,6 +212,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   FetchXML filters agree on: `!=`, `!(x == value)`, `!x.Name.Contains(...)` and `!list.Contains(...)` match a record
   whose column is empty, as in C#; `!(x.Column > value)` and the other negated ordering comparisons do not, where C#
   would.
+- Fixed: a filter on a `char` property compared the column with a number
+  ([#55](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/55)). C# compares characters as numbers, so
+  `Where(x => x.Grade == 'A')` was sent as `grade eq 65` (FetchXML `value="65"`). It is now sent as `grade eq 'A'`,
+  in OData and FetchXML filters, for `char` and `char?` properties.
 
 ### Dataverse.Fluent.Schema
 

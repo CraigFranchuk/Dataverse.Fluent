@@ -28,7 +28,7 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         if (ConstantConditionFolder.IsAlwaysTrue(folded))
             return string.Empty;
 
-        Visit(BooleanPredicateNormalizer.Normalize(folded));
+        Visit(BooleanPredicateNormalizer.Normalize(ColumnComparisons.Rewrite(folded)));
 
         return _operandStack.Count > 0 ? _operandStack.Pop().Text : string.Empty;
     }

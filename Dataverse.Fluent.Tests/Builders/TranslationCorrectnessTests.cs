@@ -517,6 +517,54 @@ public class TranslationCorrectnessTests
         Assert.Equal("in\r\nlist", sent.Descendants("value").Single().Value);
     }
 
+    // ───────── char columns ─────────
+
+    private class Coded
+    {
+        public char Grade { get; set; }
+        public char? Initial { get; set; }
+        public int Level { get; set; }
+    }
+
+    private static string CodedFilter(System.Linq.Expressions.Expression<Func<Coded, bool>> predicate)
+        => new ODataExpressionVisitor().ToODataFilter(predicate);
+
+    private static string CodedFetch(System.Linq.Expressions.Expression<Func<Coded, bool>> predicate)
+        => new FetchXmlFilterVisitor().ToFetchXmlFilter(predicate);
+
+    // C# compares characters as numbers, so x.Grade == 'A' was sent as grade eq 65 (#55).
+    [Fact]
+    public void Filter_CharColumn_IsComparedWithTheCharacter()
+    {
+        var grade = 'B';
+
+        Assert.Equal("grade eq 'A'", CodedFilter(x => x.Grade == 'A'));
+        Assert.Equal("grade ne 'A'", CodedFilter(x => x.Grade != 'A'));
+        Assert.Equal("grade eq 'B'", CodedFilter(x => x.Grade == grade));
+        Assert.Equal("grade eq 'A'", CodedFilter(x => 'A' == x.Grade));
+        Assert.Equal("initial eq 'A'", CodedFilter(x => x.Initial == 'A'));
+        Assert.Equal("initial eq null", CodedFilter(x => x.Initial == null));
+        Assert.Equal("grade eq ''''", CodedFilter(x => x.Grade == '\''));
+        Assert.Equal("level eq 65", CodedFilter(x => x.Level == 'A')); // an int column is still compared with the number
+    }
+
+    [Fact]
+    public void Fetch_CharColumn_IsComparedWithTheCharacter()
+    {
+        Assert.Equal("<condition attribute=\"grade\" operator=\"eq\" value=\"A\" />", CodedFetch(x => x.Grade == 'A'));
+        Assert.Equal("<condition attribute=\"initial\" operator=\"ne\" value=\"&amp;\" />", CodedFetch(x => x.Initial != '&'));
+        Assert.Equal("<condition attribute=\"initial\" operator=\"null\" />", CodedFetch(x => x.Initial == null));
+    }
+
+    [Fact]
+    public void Filter_CharColumnInAList_UsesTheCharacters()
+    {
+        var grades = new[] { 'A', 'B' };
+
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='grade',PropertyValues=[\"A\",\"B\"])", CodedFilter(x => grades.Contains(x.Grade)));
+        Assert.Equal("<condition attribute=\"grade\" operator=\"in\"><value>A</value><value>B</value></condition>", CodedFetch(x => grades.Contains(x.Grade)));
+    }
+
     // ───────── Telemetry ─────────
 
     [Theory]
