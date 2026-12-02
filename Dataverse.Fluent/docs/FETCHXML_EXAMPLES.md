@@ -2,7 +2,8 @@
 
 FetchXML queries with the fluent builder and as raw XML. The POCO type needs an entity set mapping
 (`[DataverseEntity]` or `[EntitySet]`), which the query URL uses; `[DataverseEntity]` also supplies the table's
-logical name for the `<entity>` element. Queries without `top`, `page` or `aggregate` are paged automatically.
+logical name for the `<entity>` element. Queries without `top` or `page` are paged automatically, aggregates
+included.
 
 ## Table of Contents
 - [Basic Queries](#basic-queries)
@@ -304,6 +305,10 @@ var totals = await client.Fetch<AccountTotals>("""
     </fetch>
     """).ExecuteAsync();
 ```
+
+An aggregate with more than 5,000 groups is read page by page, like any other query. Dataverse refuses an aggregate over
+more than 50,000 rows (error `0x8004e023`): filter the rows first. It leaves an aggregate over rows with no value out of
+the row, so give such properties nullable types, or a non-nullable one reads `0`.
 
 ### With Options
 

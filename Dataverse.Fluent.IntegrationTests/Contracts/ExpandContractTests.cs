@@ -1,0 +1,108 @@
+using System.Text.Json.Nodes;
+
+namespace Dataverse.Fluent.IntegrationTests.Contracts;
+
+// What Dataverse does with an expanded collection that has more related rows than a page, as established on 2026-12-02
+// (#110). ExpandedCollections, which warns when an expanded collection was cut short, depends on each of these:
+// - In a query for several records, every record carries {navigation}@odata.nextLink, whether or not its rows were cut
+//   off: following it returns the related rows already inline.
+// - In a query for several records, a record holds at most 5,000 related rows (ExpandedCollections.QueryLimit).
+// - In a retrieve of one record, the link appears only when related rows were left out, and odata.maxpagesize cuts the
+//   expanded rows at that size.
+// Needs an account with a contact, and a currency with more than 5,000 accounts (the reference environment's US Dollar).
+[Collection("Dataverse Integration Tests")]
+[Trait("Category", "Contract")]
+public class ExpandContractTests : IClassFixture<DataverseTestFixture>
+{
+    private const string Contacts = "contact_customer_accounts";
+    private const string CurrencyAccounts = "transactioncurrency_account";
+
+    private readonly DataverseTestFixture _fixture;
+
+    public ExpandContractTests(DataverseTestFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    private Task<JsonObject> GetAsync(string url, string? prefer = null)
+        => _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, url,
+            headers: prefer is null ? null : new Dictionary<string, string> { ["Prefer"] = prefer },
+            ct: TestContext.Current.CancellationToken);
+
+    private async Task<string> AnAccountWithAContactAsync()
+    {
+        var contact = await GetAsync("contacts?$select=_parentcustomerid_value&$filter=_parentcustomerid_value ne null&$top=1");
+        return (string)contact["value"]!.AsArray()[0]!["_parentcustomerid_value"]!;
+    }
+
+    // The currency with the most accounts, and its account count from the first page of a grouped query.
+    private async Task<JsonObject> TheLargestCurrencyAsync()
+    {
+        var currencies = await GetAsync($"transactioncurrencies?$select=transactioncurrencyid&$expand={CurrencyAccounts}($select=accountid)");
+        return currencies["value"]!.AsArray().Select(c => c!.AsObject()).MaxBy(c => c[CurrencyAccounts]!.AsArray().Count)!;
+    }
+
+    [Fact]
+    public async Task InAQuery_EveryRecordCarriesTheNestedLink_EvenWithAllItsRows()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAContactAsync();
+
+        var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Contacts}($select=fullname)");
+        var record = page["value"]!.AsArray()[0]!.AsObject();
+        var rest = await GetAsync((string)record[Contacts + "@odata.nextLink"]!);
+
+        Assert.Equal(record[Contacts]!.AsArray().Count, rest["value"]!.AsArray().Count);
+        Assert.Null(rest["@odata.nextLink"]);
+    }
+
+    [Fact]
+    public async Task InAQuery_ARecordHoldsAtMost5000RelatedRows()
+    {
+        ContractTest.RequireOptIn();
+
+        var largest = await TheLargestCurrencyAsync();
+
+        Assert.Equal(5000, largest[CurrencyAccounts]!.AsArray().Count);
+        Assert.NotNull(largest[CurrencyAccounts + "@odata.nextLink"]);
+    }
+
+    [Fact]
+    public async Task InAQuery_APageSizeDoesNotCutTheRelatedRows()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAContactAsync();
+        var all = await GetAsync($"accounts({id})/{Contacts}?$select=fullname");
+
+        var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Contacts}($select=fullname)", "odata.maxpagesize=1");
+
+        Assert.Equal(all["value"]!.AsArray().Count, page["value"]!.AsArray()[0]![Contacts]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task InARetrieve_TheLinkComesOnlyWhenRowsWereLeftOut()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAContactAsync();
+        var currencyId = (string)(await TheLargestCurrencyAsync())["transactioncurrencyid"]!;
+
+        var few = await GetAsync($"accounts({id})?$select=name&$expand={Contacts}($select=fullname)");
+        var many = await GetAsync($"transactioncurrencies({currencyId})?$select=currencyname&$expand={CurrencyAccounts}($select=accountid)");
+
+        Assert.Null(few[Contacts + "@odata.nextLink"]);
+        Assert.Equal(5000, many[CurrencyAccounts]!.AsArray().Count);
+        Assert.NotNull(many[CurrencyAccounts + "@odata.nextLink"]);
+    }
+
+    [Fact]
+    public async Task InARetrieve_APageSizeCutsTheRelatedRows()
+    {
+        ContractTest.RequireOptIn();
+        var currencyId = (string)(await TheLargestCurrencyAsync())["transactioncurrencyid"]!;
+
+        var record = await GetAsync($"transactioncurrencies({currencyId})?$select=currencyname&$expand={CurrencyAccounts}($select=accountid)", "odata.maxpagesize=10");
+
+        Assert.Equal(10, record[CurrencyAccounts]!.AsArray().Count);
+        Assert.NotNull(record[CurrencyAccounts + "@odata.nextLink"]);
+    }
+}

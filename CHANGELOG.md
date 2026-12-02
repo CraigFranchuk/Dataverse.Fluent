@@ -440,6 +440,23 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   until the first row was read: in between, the builder could be changed, which changed the request, or run again, and
   an out-of-range page size threw far from the call. `FetchBuilder.StreamAsync` already worked this way. A token passed
   with `WithCancellation` is still honoured.
+- Fixed: reads that returned fewer rows than exist without saying so
+  ([#110](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/110)). Each was checked against Dataverse first;
+  contract tests now pin what it does.
+  - A FetchXML aggregate was read as one request, so one with more than 5,000 groups returned the first 5,000 and dropped
+    the rest. Dataverse pages it with `morerecords`, and page 2 by number returns the rest (7,552 groups as 5,000 and
+    2,552, all distinct). Aggregates are now paged by page number, without the paging cookie, which holds no position
+    for an aggregate.
+  - An expanded collection holds at most 5,000 related rows per record in a query; in a retrieve, at most 5,000 or the
+    page size asked for. Rows left out are behind a `{navigation}@odata.nextLink` the model cannot hold, so the
+    collection looked complete. The client now logs a warning when this happens: in a retrieve, whenever the link is
+    there (Dataverse adds it only when rows were left out); in a query, when a record holds 5,000 related rows and the
+    link (Dataverse adds the link to every record of a query). A query or retrieve with an expand now reads the response
+    as a JSON document to check it.
+  - Not a defect: `Top` above 5,000 with `GetPagedAsync` and `GetNextPageAsync`. The next link keeps `$top`, so the last
+    page holds only the rest. A FetchXML `top` above 5,000 is refused by Dataverse, so a `top` query is one page.
+  - The documentation said an aggregate over no rows is `null`. Dataverse leaves it out of the row: a nullable property
+    reads `null`, a non-nullable one `0`, even for a `max`.
 
 ### Dataverse.Fluent.Schema
 

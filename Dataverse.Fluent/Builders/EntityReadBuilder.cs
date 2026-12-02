@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
@@ -239,8 +240,12 @@ public sealed class EntityReadBuilder<T>
         _request.ThrowIfAlreadyExecuted();
         var url = BuildUrl();
 
-        // Deserialized straight from the response stream (no intermediate JSON DOM).
-        return await RequestSender.ExecuteAsync<T>(_request.Client, HttpMethod.Get, url, BuildHeaders(), ct).ConfigureAwait(false);
+        // Deserialized straight from the response stream (no intermediate JSON DOM), unless an expand needs checking.
+        if (_expandClauses.Count == 0)
+            return await RequestSender.ExecuteAsync<T>(_request.Client, HttpMethod.Get, url, BuildHeaders(), ct).ConfigureAwait(false);
+
+        var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
+        return DataverseClient.DeserializeEntity<T>(json);
     }
 
     /// <summary>
@@ -271,8 +276,17 @@ public sealed class EntityReadBuilder<T>
         _request.ThrowIfAlreadyExecuted();
         var url = BuildUrl();
 
-        var json = await RequestSender.ExecuteJsonAsync(_request.Client, HttpMethod.Get, url, null, BuildHeaders(), ct).ConfigureAwait(false);
+        var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
         return DataverseClient.DeserializeEntityResult<T>(json);
+    }
+
+    // Reads the record as JSON, warning when Dataverse cut an expanded collection short (see ExpandedCollections).
+    private async Task<JsonObject> ReadRecordAsync(string url, CancellationToken ct)
+    {
+        var json = await RequestSender.ExecuteJsonAsync(_request.Client, HttpMethod.Get, url, null, BuildHeaders(), ct).ConfigureAwait(false);
+        if (_expandClauses.Count > 0)
+            ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, json);
+        return json;
     }
 
     private string BuildUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);

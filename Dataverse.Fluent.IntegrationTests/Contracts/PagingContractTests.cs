@@ -7,6 +7,8 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - QueryBuilder/DeltaBuilder re-send odata.maxpagesize on every page: a next link alone falls back to 5,000.
 // - ODataPaging.MaxPageSize (5,000): a larger page size is capped, not rejected.
 // - QueryBuilder.CollectUpToTopAsync: a $top above 5,000 comes back as 5,000 rows and a next link.
+// - GetPagedAsync/GetNextPageAsync: the next link keeps $top (2026-12-02, #110).
+// - FetchXmlExecutor: a FetchXML top above 5,000 is refused, so it is one request (2026-12-02, #110).
 // Needs a table with more than 5,000 rows (Account in the reference environment).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
@@ -70,5 +72,31 @@ public class PagingContractTests : IClassFixture<DataverseTestFixture>
 
         Assert.Equal(5000, Rows(page));
         Assert.NotNull(page["@odata.nextLink"]);
+    }
+
+    // Established 2026-12-02 (#110): the next link keeps $top, so GetPagedAsync and GetNextPageAsync never pass Top.
+    [Fact]
+    public async Task ATopAbove5000_TheNextPageHoldsOnlyTheRest()
+    {
+        ContractTest.RequireOptIn();
+        var first = await GetAsync("accounts?$select=accountid&$top=5500");
+
+        var second = await GetAsync((string)first["@odata.nextLink"]!);
+
+        Assert.Equal(5000, Rows(first));
+        Assert.Equal(500, Rows(second));
+        Assert.Null(second["@odata.nextLink"]);
+    }
+
+    // Established 2026-12-02 (#110): a FetchXML top above 5,000 is refused, so a top query is always one page.
+    [Fact]
+    public async Task AFetchXmlTopAbove5000_IsRejected()
+    {
+        ContractTest.RequireOptIn();
+        var fetch = Uri.EscapeDataString("<fetch top='6000'><entity name='account'><attribute name='accountid'/></entity></fetch>");
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync($"accounts?fetchXml={fetch}"));
+
+        Assert.Contains("between 0 and 5000", ex.Message);
     }
 }

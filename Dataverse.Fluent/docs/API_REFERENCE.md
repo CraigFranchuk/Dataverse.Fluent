@@ -100,7 +100,8 @@ for use inside `Where`.
 `Where`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias), `Count(alias)`,
 then `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. An alias is an
 identifier (a letter or underscore, then letters, digits or underscores), used once, and not the name of a grouped
-column. Give the result properties nullable types: an aggregate over rows with no value is `null`. When Dataverse pages
+column. Give the result properties nullable types: Dataverse leaves an aggregate over rows with no value out of the row, which
+a non-nullable property reads as `0`. When Dataverse pages
 the rows, every page is read.
 
 ## Single records
@@ -172,8 +173,8 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddOrder`, `Top`, `Page(page, pageSize)`, `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
 | `FetchQueryExecutor<T>` | `WithOptions(...)`, `ExecuteAsync()`, `StreamAsync()` |
 
-`FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top`, `page` or
-`aggregate` are paged automatically with Dataverse paging cookies.
+`FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top` or `page` are paged
+automatically: with Dataverse paging cookies, or by page number for an aggregate.
 
 ## Delta queries
 

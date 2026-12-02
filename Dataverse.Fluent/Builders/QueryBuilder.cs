@@ -555,8 +555,17 @@ public sealed class QueryBuilder<T>
     private async Task<ODataCollectionResponse<T>> ExecuteWithPreferences(string url, int? pageSize, bool formattedValues, bool nextPage, CancellationToken ct)
     {
         var headers = BuildPreferHeaders(pageSize, formattedValues);
-        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
-            ?? new ODataCollectionResponse<T>();
+        if (_options.Expand.Count == 0)
+        {
+            return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
+                ?? new ODataCollectionResponse<T>();
+        }
+
+        // With an expand the page is read as JSON first, to see whether Dataverse cut an expanded collection short: the
+        // link to the rest has nowhere to go in the model (see ExpandedCollections).
+        var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, url, null, headers, nextPage, ct).ConfigureAwait(false);
+        ExpandedCollections.WarnIfCutShortInQuery(_client.Logger, _entitySet, json);
+        return json.Deserialize<ODataCollectionResponse<T>>(JsonDefaults.CaseInsensitive) ?? new ODataCollectionResponse<T>();
     }
 
     private static Dictionary<string, string>? BuildPreferHeaders(int? pageSize, bool formattedValues)
