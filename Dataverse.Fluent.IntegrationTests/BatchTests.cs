@@ -107,6 +107,47 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
     }
 
     [Fact]
+    public async Task Batch_AChangesetFailingAtItsSecondOperation_ReportsThatOperation_AndRollsBackTheFirst()
+    {
+        // Dataverse tags the changeset's single error part with the failing operation's Content-ID (#159).
+        var name = $"Batch Changeset Rollback {Guid.NewGuid()}";
+
+        var result = await _fixture.Client.Batch()
+            .AddCreate(new { name }, "accounts")
+            .AddUpdate(Guid.NewGuid(), new { name = "missing" }, "accounts") // the record does not exist
+            .ExecuteAsync();
+
+        var created = await _fixture.Client.Query<Account>().Where($"name eq '{name}'").GetListAsync();
+        _createdAccountIds.AddRange(created.Select(a => a.AccountId));
+
+        Assert.Equal([1, 2], result.Results.Select(r => r.ContentId));
+        Assert.Equal(Dataverse.Fluent.Models.BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
+        Assert.Equal(Dataverse.Fluent.Models.BatchOperationOutcome.Failed, result.Results[1].Outcome);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, result.Results[1].StatusCode);
+        Assert.Contains("Does Not Exist", result.Results[1].Body);
+        Assert.Empty(created);
+    }
+
+    [Fact]
+    public async Task Batch_Gets_AreMatchedToTheirOperationsInOrder()
+    {
+        // The response part of a top-level GET has no Content-ID, so its position identifies it (#159).
+        var result = await _fixture.Client.Batch()
+            .ContinueOnError()
+            .AddGet("WhoAmI")
+            .AddRetrieve<Account>(Guid.NewGuid(), "accounts", "name") // the record does not exist
+            .AddGet("accounts?$top=1&$select=name")
+            .ExecuteAsync();
+
+        Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
+        Assert.Contains("UserId", result.Results[0].Body);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, result.Results[1].StatusCode);
+        Assert.Equal(Dataverse.Fluent.Models.BatchOperationOutcome.Failed, result.Results[1].Outcome);
+        Assert.True(result.Results[2].IsSuccess);
+        Assert.Contains("\"value\"", result.Results[2].Body);
+    }
+
+    [Fact]
     public async Task Batch_UpdateWithTheModel_ChangesOnlyWritableColumns()
     {
         // The Account model marks accountid/statecode/statuscode [DataverseReadOnly(Create)]; an update

@@ -71,9 +71,11 @@ public class BatchResponseParsingTests
     }
 
     [Fact]
-    public async Task MissingContentIds_AfterAFailedChangeset_StayAlignedWithLaterOperations()
+    public async Task AChangesetErrorThatNamesNoOperation_IsReportedForEveryOperation_AndLaterOperationsStayAligned()
     {
-        // The failed changeset returns ONE part for two operations, so positional numbering would drift.
+        // Dataverse tags the error with the failing operation's Content-ID (see the live-shape tests below). Without
+        // one nothing says which operation failed, so none is singled out (#159). The failed changeset returns ONE
+        // part for two operations, and the next changeset still gets its own response.
         var result = await ExecuteAsync(
             b => b.AddCreate(new TestAccount { Name = "A" })
                   .AddCreate(new TestAccount { Name = "B" })
@@ -85,9 +87,143 @@ public class BatchResponseParsingTests
                 Changeset("changesetresponse_2", Part("204 No Content"))));
 
         Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
-        Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
-        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[1].Outcome);
+        Assert.Equal(
+            [BatchOperationOutcome.ChangesetFailed, BatchOperationOutcome.ChangesetFailed, BatchOperationOutcome.Succeeded],
+            result.Results.Select(r => r.Outcome));
+        Assert.All(result.Results.Take(2), r =>
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            Assert.Equal(ErrorBody, r.Body);
+        });
         Assert.Equal(HttpStatusCode.NoContent, result.Results[2].StatusCode);
+
+        // One error for the changeset, not one for each of its operations.
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        Assert.Equal("0x80040265", Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions)).ErrorCode);
+        Assert.Equal([1, 2], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.Equal(
+            "2 of 3 batch operation(s) did not succeed. The changeset of Content-ID 1, 2 failed with 400 BadRequest, and the " +
+            "response does not say which operation caused it: validation failed (ErrorCode: 0x80040265).",
+            ex.Message);
+    }
+
+    [Fact]
+    public async Task AChangesetErrorThatNamesAnOperationOutsideTheChangeset_IsReportedForEveryOperation()
+    {
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" }).AddCreate(new TestAccount { Name = "B" }),
+            Batch(Changeset("changesetresponse_1", Part("400 Bad Request", contentId: 9, body: ErrorBody))),
+            status: HttpStatusCode.BadRequest);
+
+        Assert.Equal([1, 2], result.Results.Select(r => r.ContentId));
+        Assert.All(result.Results, r => Assert.Equal(BatchOperationOutcome.ChangesetFailed, r.Outcome));
+    }
+
+    // ────────── Responses in the shape Dataverse sends them (checked 2026-12-02, #159) ──────────
+
+    [Fact]
+    public async Task LiveShape_AChangesetFailingAtItsSecondOperation_BlamesThatOperation()
+    {
+        // The failed changeset is still a nested multipart body, holding one part with the failing Content-ID.
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "ok" }).AddUpdate(Guid.NewGuid(), new TestAccount { Name = "missing" }),
+            Batch(Changeset("changesetresponse_1", Part("404 Not Found", contentId: 2, body: ErrorBody))),
+            status: HttpStatusCode.NotFound);
+
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[1].Outcome);
+        Assert.Equal(HttpStatusCode.NotFound, result.Results[1].StatusCode);
+    }
+
+    [Fact]
+    public async Task LiveShape_ContinueOnError_AFailedChangesetThenAGetWithoutAContentId()
+    {
+        // The part of a top-level GET never has a Content-ID, so its position identifies it.
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .AddUpdate(Guid.NewGuid(), new TestAccount { Name = "missing" })
+                  .AddCreate(new TestAccount { Name = "C" })
+                  .AddGet("WhoAmI")
+                  .ContinueOnError(),
+            Batch(
+                Changeset("changesetresponse_1", Part("404 Not Found", contentId: 2, body: ErrorBody)),
+                Part("200 OK", body: "{\"UserId\":\"x\"}")));
+
+        Assert.Equal([1, 2, 3, 4], result.Results.Select(r => r.ContentId));
+        Assert.Equal(
+            [BatchOperationOutcome.RolledBack, BatchOperationOutcome.Failed, BatchOperationOutcome.RolledBack, BatchOperationOutcome.Succeeded],
+            result.Results.Select(r => r.Outcome));
+        Assert.Equal("{\"UserId\":\"x\"}", result.Results[3].Body);
+    }
+
+    // ────────── Parts that are missing or cannot be read ──────────
+
+    [Fact]
+    public async Task AnUnreadablePart_KeepsItsPlace_SoLaterResponsesStayWithTheirOperations()
+    {
+        // Dropping the part would give the second operation the third one's response (#159).
+        var result = await ExecuteAsync(
+            b => b.AddGet("a").AddGet("b").AddGet("c").ContinueOnError(),
+            Batch(
+                Part("200 OK", body: "{\"name\":\"A\"}"),
+                "Content-Type: application/http\r\n\r\nnot an http response\r\n",
+                Part("200 OK", body: "{\"name\":\"C\"}")));
+
+        Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
+        Assert.Equal("{\"name\":\"A\"}", result.Results[0].Body);
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[1].Outcome);
+        Assert.Contains("could not be parsed", result.Results[1].Body);
+        Assert.Equal("{\"name\":\"C\"}", result.Results[2].Body);
+    }
+
+    [Fact]
+    public async Task AnUnreadablePartInAChangeset_DoesNotMoveTheOtherParts()
+    {
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .AddCreate(new TestAccount { Name = "B" })
+                  .AddRetrieve<TestAccount>(Guid.NewGuid()),
+            Batch(
+                Changeset("changesetresponse_1",
+                    "Content-Type: application/http\r\nContent-ID: 1\r\n\r\ngarbage\r\n",
+                    Created(Id2, contentId: 2)),
+                Part("200 OK", body: "{\"name\":\"Existing\"}")));
+
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[0].Outcome);
+        Assert.Equal(Id2, result.Results[1].EntityId);
+        Assert.Equal("{\"name\":\"Existing\"}", result.Results[2].Body);
+    }
+
+    [Fact]
+    public async Task AChangesetMissingOnePart_MatchesTheOthersByContentId()
+    {
+        // In order, the second operation would be given the third one's response.
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .AddCreate(new TestAccount { Name = "B" })
+                  .AddCreate(new TestAccount { Name = "C" }),
+            Batch(Changeset("changesetresponse_1", Created(Id1, contentId: 1), Created(Id2, contentId: 3))));
+
+        Assert.Equal([Id1, null, Id2], result.Results.Select(r => r.EntityId));
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[1].Outcome);
+    }
+
+    [Fact]
+    public async Task AChangesetWithFewerPartsThanOperations_DoesNotTakeTheNextItemsResponse()
+    {
+        // The changeset's item holds one part; the GET's response is the next top-level item, not the changeset's.
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .AddCreate(new TestAccount { Name = "B" })
+                  .AddRetrieve<TestAccount>(Guid.NewGuid()),
+            Batch(
+                Changeset("changesetresponse_1", Created(Id1)),
+                Part("200 OK", body: "{\"name\":\"Existing\"}")));
+
+        Assert.Equal(Id1, result.Results[0].EntityId);
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[1].Outcome);
+        Assert.Equal(HttpStatusCode.OK, result.Results[2].StatusCode);
+        Assert.Equal("{\"name\":\"Existing\"}", result.Results[2].Body);
     }
 
     [Fact]

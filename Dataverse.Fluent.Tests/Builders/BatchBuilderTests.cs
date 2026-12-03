@@ -937,6 +937,26 @@ public class BatchBuilderTests
         Assert.Equal("1 of 1 batch operation(s) did not succeed. 1 operation(s) have no response: the batch response could not be read.", ex.Message);
     }
 
+    [Fact]
+    public void ThrowIfAnyFailed_TwoChangesetsThatFailedWithoutNamingAnOperation_AreTwoErrors()
+    {
+        const string first = "{\"error\":{\"code\":\"0x1\",\"message\":\"first\"}}";
+        const string second = "{\"error\":{\"code\":\"0x2\",\"message\":\"second\"}}";
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.BadRequest, first, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(2, HttpStatusCode.BadRequest, first, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(3, HttpStatusCode.BadRequest, second, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(4, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x3\",\"message\":\"missing\"}}")
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        Assert.Equal(["0x1", "0x2", "0x3"], ex.InnerExceptions.Cast<DataverseException>().Select(e => e.ErrorCode));
+        Assert.Equal([1, 2, 3, 4], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.False(result.Results[0].IsSuccess);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, BatchOperationOutcome.Succeeded)]
     [InlineData(HttpStatusCode.NoContent, BatchOperationOutcome.Succeeded)]

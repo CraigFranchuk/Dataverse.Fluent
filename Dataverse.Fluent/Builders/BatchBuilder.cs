@@ -456,108 +456,124 @@ public sealed partial class BatchBuilder
     [GeneratedRegex(@"HTTP/1\.1\s+(\d{3})\s+")]
     private static partial Regex HttpStatusLineRegex();
 
-    private static List<BatchOperationResult> ParseBatchResponse(string responseBody, string? boundary)
+    // The response as Dataverse structures it: one item for each top-level part, in the order of the request. An item
+    // holds the response parts of one changeset (a nested multipart body), or the single part of a standalone GET.
+    //
+    // Checked on 2026-12-02 (#159) with raw $batch requests:
+    // - The response has one top-level item for each changeset and each GET up to and including the first failure
+    //   (every one with continue-on-error), in request order.
+    // - A changeset that succeeded holds one part for each operation, each with the operation's Content-ID.
+    // - A changeset that failed is still a nested multipart body. It holds ONE part, the failing operation's error,
+    //   with that operation's Content-ID, wherever the operation is in the changeset.
+    // - The part of a top-level GET never has a Content-ID, even when the request part had one.
+    private static List<List<BatchOperationResult>> ParseBatchResponse(string responseBody, string? boundary)
     {
-        var results = new List<BatchOperationResult>();
+        var items = new List<List<BatchOperationResult>>();
         if (string.IsNullOrWhiteSpace(responseBody) || string.IsNullOrEmpty(boundary))
-            return results;
+            return items;
 
-        ParseMultipartParts(responseBody, boundary, results);
-
-        // Assign sequential Content-IDs where the header was missing
-        for (int i = 0; i < results.Count; i++)
+        foreach (var (headers, partBody) in SplitParts(responseBody, boundary))
         {
-            if (results[i].ContentId == 0)
-                results[i] = new BatchOperationResult(i + 1, results[i].StatusCode, results[i].Body, results[i].EntityId, results[i].Location) { RequestId = results[i].RequestId, Headers = results[i].Headers };
+            items.Add(TryExtractBoundary(headers, out var nestedBoundary)
+                ? [.. SplitParts(partBody, nestedBoundary).Select(part => ParseHttpResponsePart(part.Headers, part.Body))]
+                : [ParseHttpResponsePart(headers, partBody)]);
         }
 
-        return results;
+        return items;
     }
 
-    // Reconciles the flat list of parsed response parts against the structural layout of the batch.
+    // Reconciles the response with the structural layout of the batch: the response's top-level items are matched to
+    // the batch's changesets and GETs in order, so a part that is missing or unreadable inside one item cannot move
+    // another operation's response onto it (#159). Every queued operation gets exactly one result, in batch order.
     //
-    // A transactional changeset is atomic: on success Dataverse returns one response part per
-    // operation; on failure it returns a SINGLE error part tagged with the failing Content-ID, and
-    // every other operation in that changeset is rolled back. This method correlates the error to
-    // its operation and synthesizes rolled-back (HTTP 424) results for the siblings
-    // so callers get one result per queued operation, correctly ordered and correlated.
+    // A transactional changeset is atomic: on success Dataverse returns one response part per operation; on failure
+    // it returns a SINGLE error part tagged with the failing Content-ID, and every other operation in that changeset
+    // is rolled back.
     private static List<BatchOperationResult> ReconcileResults(
         IReadOnlyList<BatchGroup> layout,
-        List<BatchOperationResult> parsed)
+        List<List<BatchOperationResult>> items)
     {
-        // No structural information (or nothing parsed): fall back to the raw parsed results.
-        if (layout.Count == 0)
-            return parsed;
-
         var reconciled = new List<BatchOperationResult>();
-        int idx = 0;
 
-        foreach (var group in layout)
+        for (var g = 0; g < layout.Count; g++)
         {
+            var group = layout[g];
+            var parts = g < items.Count ? items[g] : [];
+
             if (!group.IsChangeSet)
             {
-                // Standalone GET: consume a single response part if present.
-                reconciled.Add(idx < parsed.Count
-                    ? WithContentId(parsed[idx++], group.ContentIds[0])
-                    : NotExecuted(group.ContentIds[0]));
-                continue;
+                // A GET's part has no Content-ID of its own; its position identifies it.
+                reconciled.Add(parts.Count > 0 ? WithContentId(parts[0], group.ContentIds[0]) : NotExecuted(group.ContentIds[0]));
             }
-
-            // Changeset. If the next part is a failure, the whole changeset was rolled back and
-            // Dataverse emitted exactly one error part for it.
-            if (idx < parsed.Count && !parsed[idx].IsSuccess)
+            else if (parts.Find(p => p.Outcome == BatchOperationOutcome.Failed) is { } error)
             {
-                var error = parsed[idx++];
-                var failingId = group.ContentIds.Contains(error.ContentId)
-                    ? error.ContentId
-                    : group.ContentIds[0];
-
-                foreach (var opId in group.ContentIds)
-                {
-                    if (opId == failingId)
-                    {
-                        reconciled.Add(WithContentId(error, opId));
-                    }
-                    else
-                    {
-                        // Sibling operation that never took effect due to the changeset rollback.
-                        reconciled.Add(new BatchOperationResult(
-                            opId,
-                            HttpStatusCode.FailedDependency,
-                            string.Empty,
-                            entityId: null,
-                            location: null,
-                            outcome: BatchOperationOutcome.RolledBack));
-                    }
-                }
+                ReconcileFailedChangeSet(group, error, reconciled);
             }
             else
             {
-                // Changeset succeeded: consume one response part per operation. When the parts carry
-                // exactly this changeset's Content-IDs they are matched by ID (in any order); otherwise
-                // (e.g. the headers were missing) they are matched in order.
-                var parts = parsed.GetRange(idx, Math.Min(group.ContentIds.Count, parsed.Count - idx));
-                idx += parts.Count;
-
-                var byId = parts.Count == group.ContentIds.Count
-                           && parts.Select(p => p.ContentId).Order().SequenceEqual(group.ContentIds.Order())
-                    ? parts.ToDictionary(p => p.ContentId)
-                    : null;
-
-                for (int i = 0; i < group.ContentIds.Count; i++)
-                {
-                    var opId = group.ContentIds[i];
-                    if (byId != null)
-                        reconciled.Add(byId[opId]);
-                    else if (i < parts.Count)
-                        reconciled.Add(WithContentId(parts[i], opId));
-                    else
-                        reconciled.Add(NotExecuted(opId));
-                }
+                ReconcileChangeSet(group, parts, reconciled);
             }
         }
 
         return reconciled;
+    }
+
+    private static void ReconcileFailedChangeSet(BatchGroup group, BatchOperationResult error, List<BatchOperationResult> reconciled)
+    {
+        var culpritKnown = group.ContentIds.Contains(error.ContentId);
+
+        foreach (var opId in group.ContentIds)
+        {
+            if (culpritKnown && opId == error.ContentId)
+            {
+                reconciled.Add(error);
+            }
+            else if (culpritKnown)
+            {
+                // Sibling operation that never took effect due to the changeset rollback.
+                reconciled.Add(new BatchOperationResult(
+                    opId,
+                    HttpStatusCode.FailedDependency,
+                    string.Empty,
+                    entityId: null,
+                    location: null,
+                    outcome: BatchOperationOutcome.RolledBack));
+            }
+            else
+            {
+                // The error names no operation of this changeset, which Dataverse does not do (see
+                // ParseBatchResponse). Nothing says which operation failed, so none is singled out: every operation
+                // reports the changeset's error.
+                reconciled.Add(new BatchOperationResult(
+                    opId,
+                    error.StatusCode,
+                    error.Body,
+                    entityId: null,
+                    location: null,
+                    outcome: BatchOperationOutcome.ChangesetFailed) { RequestId = error.RequestId, Headers = error.Headers });
+            }
+        }
+    }
+
+    // A changeset without an error part: one response part per operation. Parts that carry this changeset's
+    // Content-IDs are matched by ID, in any order; otherwise (the headers are missing) they are matched in order.
+    // An operation without a part is reported as not executed.
+    private static void ReconcileChangeSet(BatchGroup group, List<BatchOperationResult> parts, List<BatchOperationResult> reconciled)
+    {
+        var byId = parts.Count > 0
+                   && parts.All(p => group.ContentIds.Contains(p.ContentId))
+                   && parts.Select(p => p.ContentId).Distinct().Count() == parts.Count
+            ? parts.ToDictionary(p => p.ContentId)
+            : null;
+
+        for (var i = 0; i < group.ContentIds.Count; i++)
+        {
+            var opId = group.ContentIds[i];
+            if (byId != null)
+                reconciled.Add(byId.TryGetValue(opId, out var part) ? part : NotExecuted(opId));
+            else
+                reconciled.Add(i < parts.Count ? WithContentId(parts[i], opId) : NotExecuted(opId));
+        }
     }
 
     // The result for an operation that has no response part: the batch stopped at an earlier failure
@@ -570,8 +586,17 @@ public sealed partial class BatchBuilder
             "No response was returned for this operation: the batch stopped at an earlier failure, or the response could not be parsed.",
             outcome: BatchOperationOutcome.NotExecuted);
 
-    // Returns the result with its Content-ID forced to the authoritative layout value when the
-    // parsed value is missing (0) or does not match; otherwise returns it unchanged.
+    // The result for a response part that is not an HTTP response. It keeps the part's place, so the parts after it
+    // stay matched to their own operations, and it is never a success.
+    private static BatchOperationResult Unreadable(int contentId)
+        => new(
+            contentId,
+            HttpStatusCode.FailedDependency,
+            "The response part for this operation could not be parsed, so whether the operation was applied is unknown.",
+            outcome: BatchOperationOutcome.NotExecuted);
+
+    // Returns the result under the Content-ID the batch's layout gives its operation, for a part that has none (0)
+    // or is matched by position.
     private static BatchOperationResult WithContentId(BatchOperationResult result, int contentId)
     {
         if (result.ContentId == contentId)
@@ -586,47 +611,32 @@ public sealed partial class BatchBuilder
             result.Outcome) { RequestId = result.RequestId, Headers = result.Headers };
     }
 
-    private static void ParseMultipartParts(string body, string boundary, List<BatchOperationResult> results)
+    // The parts between the delimiters of a multipart body, each split into its MIME headers and its content.
+    private static IEnumerable<(string Headers, string Body)> SplitParts(string body, string boundary)
     {
-        var delimiter = $"--{boundary}";
-        var segments = body.Split(delimiter);
+        var segments = body.Split($"--{boundary}");
 
         for (int i = 1; i < segments.Length; i++)
         {
-            var segment = segments[i];
-            var trimmedSegment = segment.TrimStart('\r', '\n');
+            var trimmedSegment = segments[i].TrimStart('\r', '\n');
 
             // Skip the closing delimiter (starts with "--") and empty segments
             if (string.IsNullOrWhiteSpace(trimmedSegment) || trimmedSegment.StartsWith("--", StringComparison.Ordinal))
                 continue;
 
-            var (headers, partBody) = SplitHeadersAndBody(segment);
-
-            // Nested changeset — recurse with the inner boundary
-            if (TryExtractBoundary(headers, out var nestedBoundary))
-            {
-                ParseMultipartParts(partBody, nestedBoundary, results);
-            }
-            else
-            {
-                var result = ParseHttpResponsePart(headers, partBody);
-                if (result != null)
-                    results.Add(result);
-            }
+            yield return SplitHeadersAndBody(segments[i]);
         }
     }
 
-    private static BatchOperationResult? ParseHttpResponsePart(string partHeaders, string partBody)
+    private static BatchOperationResult ParseHttpResponsePart(string partHeaders, string partBody)
     {
-        if (string.IsNullOrWhiteSpace(partBody))
-            return null;
+        var contentId = ExtractContentId(partHeaders);
 
         var statusMatch = HttpStatusLineRegex().Match(partBody);
         if (!statusMatch.Success)
-            return null;
+            return Unreadable(contentId);
 
         var statusCode = (HttpStatusCode)int.Parse(statusMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var contentId = ExtractContentId(partHeaders);
 
         // The body starts after the first blank line following the HTTP status line and headers.
         // The text between the status line and that blank line holds the inner HTTP response

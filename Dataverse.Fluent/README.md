@@ -440,9 +440,10 @@ Each result has an `Outcome`:
 | `Failed` | Dataverse rejected the operation. `StatusCode` and `Body` are its response. |
 | `RolledBack` | Another operation in the same changeset failed, so this one was undone. It has no response of its own and reports HTTP 424. |
 | `NotExecuted` | The batch stopped at an earlier failure (without `ContinueOnError()`), so this one never ran. It reports HTTP 424. |
+| `ChangesetFailed` | The operation's changeset failed and the response does not say which operation caused it. Each operation of the changeset carries the changeset's error. Dataverse names the failing operation, so expect this only from a test double or another service. |
 
 `ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold one `DataverseException` for each
-operation Dataverse rejected, so the first is the cause; `FailedOperations` also lists the operations rolled back or
+error Dataverse returned, so the first is the cause; `FailedOperations` also lists the operations rolled back or
 not executed as a consequence.
 
 ```csharp
