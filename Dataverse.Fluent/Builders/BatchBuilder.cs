@@ -304,14 +304,38 @@ public sealed partial class BatchBuilder
     /// are emitted at the top level of the batch (outside any changeset), as required by Dataverse.
     /// Adding a retrieve closes the current changeset.
     /// </summary>
-    /// <typeparam name="T">The POCO type used to infer the entity set name.</typeparam>
+    /// <typeparam name="T">The POCO type, whose entity set the record is read from.</typeparam>
     /// <param name="id">The primary key ID of the entity to retrieve.</param>
-    /// <param name="entitySet">Optional entity set name (inferred from <typeparamref name="T"/> if not provided).</param>
-    /// <param name="select">Optional property logical names to include via $select.</param>
-    public BatchBuilder AddRetrieve<T>(Guid id, string? entitySet = null, params string[] select)
+    /// <param name="select">The logical names of the columns to return via $select, e.g.
+    /// <c>AddRetrieve&lt;Account&gt;(id, "name", "revenue")</c>. With none, every column is returned.</param>
+    /// <exception cref="ArgumentException">A column name is <see langword="null"/> or blank.</exception>
+    public BatchBuilder AddRetrieve<T>(Guid id, params string[] select)
+        => AddRetrieveCore<T>(InferEntitySet<T>(), id, select);
+
+    /// <summary>
+    /// Adds a standalone retrieve (GET) operation for a single entity by ID, read from an explicit entity set. See
+    /// <see cref="AddRetrieve{T}(Guid, string[])"/>.
+    /// </summary>
+    /// <typeparam name="T">The POCO type the record is read into.</typeparam>
+    /// <param name="entitySet">The entity set name (e.g., "accounts").</param>
+    /// <param name="id">The primary key ID of the entity to retrieve.</param>
+    /// <param name="select">The logical names of the columns to return via $select. With none, every column is
+    /// returned.</param>
+    /// <exception cref="ArgumentException">The entity set or a column name is <see langword="null"/> or blank.</exception>
+    public BatchBuilder AddRetrieve<T>(string entitySet, Guid id, params string[] select)
     {
-        var url = $"{entitySet ?? InferEntitySet<T>()}({id})";
-        if (select is { Length: > 0 })
+        ArgumentException.ThrowIfNullOrWhiteSpace(entitySet);
+        return AddRetrieveCore<T>(entitySet, id, select);
+    }
+
+    private BatchBuilder AddRetrieveCore<T>(string entitySet, Guid id, string[] select)
+    {
+        ArgumentNullException.ThrowIfNull(select);
+        foreach (var column in select)
+            ArgumentException.ThrowIfNullOrWhiteSpace(column, nameof(select));
+
+        var url = $"{entitySet}({id})";
+        if (select.Length > 0)
         {
             url += "?$select=" + Uri.EscapeDataString(string.Join(",", select));
         }

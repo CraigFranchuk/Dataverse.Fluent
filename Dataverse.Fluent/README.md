@@ -423,7 +423,7 @@ var result = await client.Batch()
         new Dictionary<string, BatchReference> { ["parentcustomerid_account"] = parent }) // binds to the new parent
     .NewChangeset()                                                                       // an independent transaction
     .AddUpdate(existingId, new Account { Revenue = 3_000_000 })
-    .AddRetrieve<Account>(otherId, select: ["name", "revenue"])
+    .AddRetrieve<Account>(otherId, "name", "revenue")
     .ExecuteAsync();
 
 foreach (var op in result.Results)

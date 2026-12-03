@@ -679,6 +679,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     changeset. Dataverse does name the operation (checked 2026-12-02), so this affects only a response another
     service or a test double produces.
 
+- Fixed (**breaking**): `BatchBuilder.AddRetrieve<T>(id, "name", "revenue")` read its first column as the entity set
+  ([#160](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/160)). The signature was
+  `AddRetrieve<T>(Guid id, string? entitySet = null, params string[] select)`, so the call compiled, sent
+  `GET name(<id>)?$select=revenue` and failed at the server. It is now `AddRetrieve<T>(Guid id, params string[] select)`,
+  and the entity set, when it is not the type's own, comes first: `AddRetrieve<T>(string entitySet, Guid id, params
+  string[] select)`, as in `AddDelete(entitySet, id)`. A blank entity set or column name throws `ArgumentException`.
+  **A call that passed the entity set second, `AddRetrieve<T>(id, "accounts", "name")`, still compiles and now selects
+  a column named `accounts`: move the entity set in front of the ID.** A call that named the
+  `entitySet:` argument no longer compiles; one that named `select:` is unaffected.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
