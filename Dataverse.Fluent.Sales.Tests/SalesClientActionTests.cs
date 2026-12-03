@@ -39,6 +39,149 @@ public class SalesClientActionTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+
+    // ───────────────────────── What each short form sends (#187) ─────────────────────────
+
+    // The integration tests run these against a live environment, but CI does not, and comparing a short form with a
+    // request built from the same classes cannot catch a misspelt [JsonPropertyName]. These pin the wire format.
+    private static readonly DateTime CloseDate = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+
+    private static readonly Dictionary<string, Func<SalesClient, Task>> ShortForms = new()
+    {
+        ["QualifyLead"] = s => s.QualifyLeadAsync(Id, ct: Ct),
+        ["WinOpportunity"] = s => s.WinOpportunityAsync(Id, 100m, "s", CloseDate, "d", ct: Ct),
+        ["LoseOpportunity"] = s => s.LoseOpportunityAsync(Id, "s", CloseDate, "d", ct: Ct),
+        ["CloseIncident"] = s => s.CloseIncidentAsync(Id, "s", "d", 30, ct: Ct),
+        ["WinQuote"] = s => s.WinQuoteAsync(Id, "s", "d", ct: Ct),
+        ["CloseQuote"] = s => s.CloseQuoteAsync(Id, "s", "d", ct: Ct),
+        ["ConvertQuoteToSalesOrder"] = s => s.ConvertQuoteToSalesOrderAsync(Id, ct: Ct),
+        ["FulfillSalesOrder"] = s => s.FulfillSalesOrderAsync(Id, "s", "d", ct: Ct),
+        ["CancelSalesOrder"] = s => s.CancelSalesOrderAsync(Id, "s", "d", ct: Ct),
+        ["ConvertSalesOrderToInvoice"] = s => s.ConvertSalesOrderToInvoiceAsync(Id, ct: Ct),
+        ["CalculateOpportunityPrice"] = s => s.CalculateOpportunityPriceAsync(Id, Ct),
+        ["CalculateQuotePrice"] = s => s.CalculateQuotePriceAsync(Id, Ct),
+    };
+
+    private static JsonObject Converted => new() { ["salesorderid"] = OtherId, ["invoiceid"] = OtherId };
+
+    [Theory]
+    [InlineData("QualifyLead", "leads({0})/Microsoft.Dynamics.CRM.QualifyLead",
+        """{"CreateAccount":true,"CreateContact":true,"CreateOpportunity":true,"Status":3}""")]
+    [InlineData("WinOpportunity", "WinOpportunity",
+        """{"OpportunityClose":{"subject":"s","actualrevenue":100,"actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":3}""")]
+    [InlineData("LoseOpportunity", "LoseOpportunity",
+        """{"OpportunityClose":{"subject":"s","actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":4}""")]
+    [InlineData("CloseIncident", "CloseIncident",
+        """{"IncidentResolution":{"subject":"s","description":"d","timespent":30,"incidentid@odata.bind":"/incidents({0})"},"Status":5}""")]
+    [InlineData("WinQuote", "WinQuote",
+        """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":4}""")]
+    [InlineData("CloseQuote", "CloseQuote",
+        """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":6}""")]
+    [InlineData("ConvertQuoteToSalesOrder", "ConvertQuoteToSalesOrder",
+        """{"QuoteId":"{0}","ColumnSet":{"AllColumns":true}}""")]
+    [InlineData("FulfillSalesOrder", "salesorders/Microsoft.Dynamics.CRM.FulfillSalesOrder",
+        """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":100001}""")]
+    [InlineData("CancelSalesOrder", "CancelSalesOrder",
+        """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":4}""")]
+    [InlineData("ConvertSalesOrderToInvoice", "ConvertSalesOrderToInvoice",
+        """{"SalesOrderId":"{0}","ColumnSet":{"AllColumns":true}}""")]
+    [InlineData("CalculateOpportunityPrice", "CalculatePrice",
+        """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.opportunity","opportunityid":"{0}"}}""")]
+    [InlineData("CalculateQuotePrice", "CalculatePrice",
+        """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.quote","quoteid":"{0}"}}""")]
+    public async Task EachShortForm_PostsTheActionAndParametersDataverseReads(string action, string url, string payload)
+    {
+        var (sales, transport) = Create(Converted);
+
+        await ShortForms[action](sales);
+
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(url.Replace("{0}", Id.ToString()), request.Url);
+        Assert.Equal(payload.Replace("{0}", Id.ToString()), request.Payload!.ToJsonString());
+    }
+
+    private sealed class RecordingSalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
+    {
+        public List<string> Calls { get; } = [];
+
+        private T Record<T>(string name, T result) { Calls.Add(name); return result; }
+
+        public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
+            => Record("QualifyLead", base.QualifyLeadAsync(leadId, request, ct));
+        public override Task WinOpportunityAsync(WinOpportunityRequest request, CancellationToken ct = default)
+            => Record("WinOpportunity", base.WinOpportunityAsync(request, ct));
+        public override Task LoseOpportunityAsync(LoseOpportunityRequest request, CancellationToken ct = default)
+            => Record("LoseOpportunity", base.LoseOpportunityAsync(request, ct));
+        public override Task CloseIncidentAsync(CloseIncidentRequest request, CancellationToken ct = default)
+            => Record("CloseIncident", base.CloseIncidentAsync(request, ct));
+        public override Task WinQuoteAsync(WinQuoteRequest request, CancellationToken ct = default)
+            => Record("WinQuote", base.WinQuoteAsync(request, ct));
+        public override Task CloseQuoteAsync(CloseQuoteRequest request, CancellationToken ct = default)
+            => Record("CloseQuote", base.CloseQuoteAsync(request, ct));
+        public override Task<SalesOrder> ConvertQuoteToSalesOrderAsync(ConvertQuoteToSalesOrderRequest request, CancellationToken ct = default)
+            => Record("ConvertQuoteToSalesOrder", base.ConvertQuoteToSalesOrderAsync(request, ct));
+        public override Task FulfillSalesOrderAsync(FulfillSalesOrderRequest request, CancellationToken ct = default)
+            => Record("FulfillSalesOrder", base.FulfillSalesOrderAsync(request, ct));
+        public override Task CancelSalesOrderAsync(CancelSalesOrderRequest request, CancellationToken ct = default)
+            => Record("CancelSalesOrder", base.CancelSalesOrderAsync(request, ct));
+        public override Task<Invoice> ConvertSalesOrderToInvoiceAsync(ConvertSalesOrderToInvoiceRequest request, CancellationToken ct = default)
+            => Record("ConvertSalesOrderToInvoice", base.ConvertSalesOrderToInvoiceAsync(request, ct));
+        public override Task CalculatePriceAsync(CalculatePriceRequest request, CancellationToken ct = default)
+            => Record("CalculatePrice", base.CalculatePriceAsync(request, ct));
+    }
+
+    [Theory]
+    [InlineData("QualifyLead", "QualifyLead")]
+    [InlineData("WinOpportunity", "WinOpportunity")]
+    [InlineData("LoseOpportunity", "LoseOpportunity")]
+    [InlineData("CloseIncident", "CloseIncident")]
+    [InlineData("WinQuote", "WinQuote")]
+    [InlineData("CloseQuote", "CloseQuote")]
+    [InlineData("ConvertQuoteToSalesOrder", "ConvertQuoteToSalesOrder")]
+    [InlineData("FulfillSalesOrder", "FulfillSalesOrder")]
+    [InlineData("CancelSalesOrder", "CancelSalesOrder")]
+    [InlineData("ConvertSalesOrderToInvoice", "ConvertSalesOrderToInvoice")]
+    [InlineData("CalculateOpportunityPrice", "CalculatePrice")]
+    [InlineData("CalculateQuotePrice", "CalculatePrice")]
+    public async Task EachShortForm_CallsTheRequestOverload_SoAnOverrideChangesBoth(string action, string overload)
+    {
+        var transport = new FakeTransport { Response = Converted };
+        var sales = new RecordingSalesClient(new DataverseClient(transport));
+
+        await ShortForms[action](sales);
+
+        Assert.Equal([overload], sales.Calls);
+        Assert.Single(transport.Requests);
+    }
+
+    [Fact]
+    public async Task ShortForms_DefaultTheSubject_AndAnOpportunityCloseDateToNow()
+    {
+        var (sales, transport) = Create(Converted);
+        var before = DateTime.UtcNow;
+
+        await sales.WinOpportunityAsync(Id, 100m, ct: Ct);
+        await sales.LoseOpportunityAsync(Id, ct: Ct);
+        await sales.CloseIncidentAsync(Id, ct: Ct);
+        await sales.WinQuoteAsync(Id, ct: Ct);
+        await sales.CloseQuoteAsync(Id, ct: Ct);
+        await sales.FulfillSalesOrderAsync(Id, ct: Ct);
+        await sales.CancelSalesOrderAsync(Id, ct: Ct);
+        var after = DateTime.UtcNow;
+
+        var closes = transport.Requests.Select(r => r.Payload!.Single(p => p.Key != "Status").Value!.AsObject()).ToList();
+        Assert.Equal(
+            ["Opportunity Won", "Opportunity Lost", "Case Resolved", "Quote Won", "Quote Closed", "Order Fulfilled", "Order Canceled"],
+            closes.Select(c => (string?)c["subject"]));
+        Assert.All(closes, c => Assert.False(c.ContainsKey("description")));
+        foreach (var opportunityClose in closes.Take(2))
+        {
+            var actualEnd = opportunityClose["actualend"]!.GetValue<DateTime>().ToUniversalTime();
+            Assert.InRange(actualEnd, before.AddSeconds(-1), after.AddSeconds(1));
+        }
+    }
+
     // ───────────────────────── Quotes ─────────────────────────
 
     [Fact]
