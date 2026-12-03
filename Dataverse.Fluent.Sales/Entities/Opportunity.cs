@@ -15,7 +15,7 @@ public class Opportunity
     public virtual Guid OpportunityId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }

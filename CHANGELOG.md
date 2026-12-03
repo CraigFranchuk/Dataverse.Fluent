@@ -751,6 +751,18 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(client.Function<T>(name).WithParameter(...).ToRequest())`. It is a GET, so it is added
   at the top level of the batch.
 
+### Dataverse.Fluent.Sales
+
+- Fixed (**breaking**): a record read without its name columns and written back with `SetFrom` sent `""` over the
+  stored names ([#177](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/177)). `Account.Name`,
+  `Contact.FirstName` and `LastName`, `Lead.Subject` and `LastName`, `Opportunity.Name`, `Incident.Title`,
+  `Quote.Name`, `SalesOrder.Name`, `Invoice.Name`, `Product.Name` and `ProductNumber`, and `PriceLevel.Name` were
+  `string` with a `string.Empty` default, so a `$select` that left one out, or a conversion with a partial `columns`
+  list, wrote it back as an empty string: `{"firstname":"","lastname":"","jobtitle":"CEO"}`. They are now `string?`
+  with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
+  `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
+  gets nullable warnings.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an

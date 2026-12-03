@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.Sales.Entities;
@@ -16,12 +17,75 @@ public class SalesMappingTests
     {
         public string BaseUrl => "https://org.crm.dynamics.com/api/data/v9.2";
         public List<DataverseRequest> Requests { get; } = [];
+        public JsonObject Response { get; init; } = new() { ["value"] = new JsonArray() };
 
         public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
         {
             Requests.Add(request);
-            return Task.FromResult(DataverseResponse.FromJson(new JsonObject { ["value"] = new JsonArray() }));
+            return Task.FromResult(DataverseResponse.FromJson(Response.DeepClone().AsObject()));
         }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // Every Sales model, so that one added later is checked without being listed here.
+    public static TheoryData<Type> Models
+        => new(typeof(Account).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<DataverseEntityAttribute>() is not null)
+            .OrderBy(t => t.Name));
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void ANewModel_WritesNothing(Type model)
+    {
+        // A property that holds a value before anything sets it is written by SetFrom whenever a record is read without
+        // its column, over the value Dataverse stores. Until #177 the names were string.Empty, so a partial select
+        // written back sent "name":"" or "firstname":"","lastname":"".
+        var (create, update) = ((JsonObject, JsonObject))typeof(SalesMappingTests)
+            .GetMethod(nameof(PayloadsOfANew), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(model)
+            .Invoke(null, null)!;
+
+        Assert.Equal("{}", create.ToJsonString());
+        Assert.Equal("{}", update.ToJsonString());
+    }
+
+    private static (JsonObject Create, JsonObject Update) PayloadsOfANew<T>() where T : class, new()
+    {
+        var client = new DataverseClient(new FakeTransport());
+        return (client.Entity<T>().SetFrom(new T()).ToCreateRequest().Payload!,
+            client.Entity<T>(Guid.NewGuid()).SetFrom(new T()).ToUpdateRequest().Payload!);
+    }
+
+    [Fact]
+    public async Task SetFrom_ARecordReadWithoutItsNames_WritesBackOnlyWhatChanged()
+    {
+        var id = Guid.NewGuid();
+        var transport = new FakeTransport { Response = new JsonObject { ["contactid"] = id, ["jobtitle"] = "CTO" } };
+        var client = new DataverseClient(transport);
+
+        var contact = (await client.Entity<Contact>(id).Select(c => new { c.ContactId, c.JobTitle }).RetrieveAsync(Ct))!;
+        contact.JobTitle = "CEO";
+        var payload = client.Entity<Contact>(id).SetFrom(contact).ToUpdateRequest().Payload!;
+
+        Assert.Null(contact.FirstName);
+        Assert.Null(contact.LastName);
+        Assert.Equal("""{"jobtitle":"CEO"}""", payload.ToJsonString());
+    }
+
+    [Fact]
+    public async Task AnEmptyName_IsReadAsNull()
+    {
+        // Dataverse returns an empty column as null; the properties are nullable so that the model says so.
+        var id = Guid.NewGuid();
+        var transport = new FakeTransport { Response = new JsonObject { ["contactid"] = id, ["firstname"] = null, ["lastname"] = "Smith" } };
+
+        var contact = await new DataverseClient(transport).Entity<Contact>(id).RetrieveAsync(Ct);
+
+        Assert.Null(contact!.FirstName);
+        Assert.Equal("Smith", contact.LastName);
+        Assert.Equal(NullabilityState.Nullable,
+            new NullabilityInfoContext().Create(typeof(Contact).GetProperty(nameof(Contact.FirstName))!).ReadState);
     }
 
     [Fact]

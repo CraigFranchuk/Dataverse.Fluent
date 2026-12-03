@@ -15,7 +15,7 @@ public class SalesOrder
     public virtual Guid SalesOrderId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     /// <summary>The order number. Dataverse generates it when none is given, and it cannot be changed afterwards.</summary>
     [DataverseReadOnly(DataverseOperation.Update)]

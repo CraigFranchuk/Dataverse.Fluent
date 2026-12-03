@@ -15,13 +15,13 @@ public class Lead
     public virtual Guid LeadId { get; set; }
 
     [JsonPropertyName("subject")]
-    public virtual string Subject { get; set; } = string.Empty;
+    public virtual string? Subject { get; set; }
 
     [JsonPropertyName("firstname")]
     public virtual string? FirstName { get; set; }
 
     [JsonPropertyName("lastname")]
-    public virtual string LastName { get; set; } = string.Empty;
+    public virtual string? LastName { get; set; }
 
     /// <summary>The full name, composed by Dataverse from the first and last names.</summary>
     [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]

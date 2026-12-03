@@ -15,10 +15,10 @@ public class Product
     public virtual Guid ProductId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     [JsonPropertyName("productnumber")]
-    public virtual string ProductNumber { get; set; } = string.Empty;
+    public virtual string? ProductNumber { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }

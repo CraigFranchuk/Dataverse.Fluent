@@ -15,7 +15,7 @@ public class Incident
     public virtual Guid IncidentId { get; set; }
 
     [JsonPropertyName("title")]
-    public virtual string Title { get; set; } = string.Empty;
+    public virtual string? Title { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }

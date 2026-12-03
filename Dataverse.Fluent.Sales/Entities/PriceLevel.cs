@@ -15,7 +15,7 @@ public class PriceLevel
     public virtual Guid PriceLevelId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }

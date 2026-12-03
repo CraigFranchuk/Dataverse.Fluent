@@ -91,6 +91,29 @@ public class SalesModelMappingTests(DataverseTestFixture fixture)
         Assert.Equal(new DataverseReference("account", account.Id.Value), linked!.ParentCustomerId);
     }
 
+    // ───────── A partial read written back ─────────
+
+    [Fact]
+    public async Task ARecordReadWithoutItsNames_WrittenBack_KeepsThem()
+    {
+        // Until #177 the names were string.Empty by default, so SetFrom wrote "firstname":"","lastname":"" over the
+        // stored names of a contact read with a $select that left them out. Created records are deleted by the fixture.
+        var lastName = $"Partial {Guid.NewGuid():N}";
+        var created = await fixture.Client.Entity<Contact>()
+            .SetFrom(new Contact { FirstName = "Read", LastName = lastName, JobTitle = "CTO" })
+            .CreateAsync(Ct);
+        var id = created.Id!.Value;
+
+        var contact = (await fixture.Client.Entity<Contact>(id).Select(c => new { c.ContactId, c.JobTitle }).RetrieveAsync(Ct))!;
+        contact.JobTitle = "CEO";
+        await fixture.Client.Entity<Contact>(id).SetFrom(contact).UpdateAsync(Ct);
+
+        var stored = (await fixture.Client.Entity<Contact>(id).Select(c => new { c.FirstName, c.LastName, c.JobTitle }).RetrieveAsync(Ct))!;
+        Assert.Equal("Read", stored.FirstName);
+        Assert.Equal(lastName, stored.LastName);
+        Assert.Equal("CEO", stored.JobTitle);
+    }
+
     // ───────── Date-only columns ─────────
 
     [Fact]

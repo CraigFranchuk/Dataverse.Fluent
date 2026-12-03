@@ -15,7 +15,7 @@ public class Account
     public virtual Guid AccountId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     [JsonPropertyName("accountnumber")]
     public virtual string? AccountNumber { get; set; }

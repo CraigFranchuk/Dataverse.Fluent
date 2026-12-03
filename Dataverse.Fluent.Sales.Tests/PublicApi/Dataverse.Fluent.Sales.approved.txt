@@ -232,7 +232,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("numberofemployees")]
         public virtual int? NumberOfEmployees { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("opportunity_customer_accounts")]
@@ -318,7 +318,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("fax")]
         public virtual string? Fax { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("firstname")]
-        public virtual string FirstName { get; set; }
+        public virtual string? FirstName { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("fullname")]
         public virtual string? FullName { get; set; }
@@ -327,7 +327,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("jobtitle")]
         public virtual string? JobTitle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("lastname")]
-        public virtual string LastName { get; set; }
+        public virtual string? LastName { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("mobilephone")]
         public virtual string? MobilePhone { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
@@ -438,7 +438,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("ticketnumber")]
         public virtual string? TicketNumber { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("title")]
-        public virtual string Title { get; set; }
+        public virtual string? Title { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -539,7 +539,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseLookup("ownerid")]
@@ -697,7 +697,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("jobtitle")]
         public virtual string? JobTitle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("lastname")]
-        public virtual string LastName { get; set; }
+        public virtual string? LastName { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("leadid")]
         public virtual System.Guid LeadId { get; set; }
@@ -726,7 +726,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
         public virtual Dataverse.Fluent.Sales.Entities.LeadStatus StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
-        public virtual string Subject { get; set; }
+        public virtual string? Subject { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -799,7 +799,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("opportunityid")]
         public virtual System.Guid OpportunityId { get; set; }
@@ -930,7 +930,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("pricelevelid")]
         public virtual System.Guid PriceLevelId { get; set; }
@@ -976,7 +976,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("parentproductid", "products")]
         public virtual System.Guid? ParentProductId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("price")]
@@ -988,7 +988,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("productid")]
         public virtual System.Guid ProductId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("productnumber")]
-        public virtual string ProductNumber { get; set; }
+        public virtual string? ProductNumber { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
         [System.Text.Json.Serialization.JsonPropertyName("productstructure")]
         public virtual Dataverse.Fluent.Sales.Entities.ProductStructure? ProductStructure { get; set; }
@@ -1090,7 +1090,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseLookup("ownerid")]
@@ -1219,7 +1219,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
