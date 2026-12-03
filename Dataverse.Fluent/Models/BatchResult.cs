@@ -117,7 +117,8 @@ public class BatchOperationResult
     /// <param name="entityId">The ID of the record a create or upsert addressed.</param>
     /// <param name="location">The raw <c>OData-EntityId</c> or <c>Location</c> header.</param>
     /// <param name="outcome">What happened to the operation. When <see langword="null"/>, it follows from
-    /// <paramref name="statusCode"/>: <see cref="BatchOperationOutcome.Succeeded"/> for 2xx, otherwise
+    /// <paramref name="statusCode"/>: <see cref="BatchOperationOutcome.Succeeded"/> for 2xx and for 304 Not Modified,
+    /// the answer to a conditional GET whose record has not changed; otherwise
     /// <see cref="BatchOperationOutcome.Failed"/>.</param>
     public BatchOperationResult(int contentId, HttpStatusCode statusCode, string body, Guid? entityId = null, string? location = null, BatchOperationOutcome? outcome = null)
     {
@@ -127,7 +128,7 @@ public class BatchOperationResult
         EntityId = entityId;
         Location = location;
         Outcome = outcome
-            ?? ((int)statusCode is >= 200 and < 300 ? BatchOperationOutcome.Succeeded : BatchOperationOutcome.Failed);
+            ?? ((int)statusCode is (>= 200 and < 300) or 304 ? BatchOperationOutcome.Succeeded : BatchOperationOutcome.Failed);
     }
 }
 

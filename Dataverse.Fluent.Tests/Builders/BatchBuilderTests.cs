@@ -1388,6 +1388,98 @@ public class BatchBuilderTests
         Assert.Contains($"GET {BaseUrl}/accounts?$filter=name%20eq%20'Caf%C3%A9' HTTP/1.1\r\n", body);
     }
 
+    // ────────── Smaller defects (#165) ──────────
+
+    [Fact]
+    public void ANullEntity_IsRejected_NotSentAsABlankRecord()
+    {
+        // null serialized to {}, so AddCreate posted an empty record.
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.Throws<ArgumentNullException>(() => batch.AddCreate<TestAccount>(null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddCreate<TestAccount>(null!, out _));
+        Assert.Throws<ArgumentNullException>(() => batch.AddUpdate<TestAccount>(Guid.NewGuid(), null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddUpsert<TestAccount>(Guid.NewGuid(), null!));
+    }
+
+    [Theory]
+    [InlineData(null, "nav", "contacts")]
+    [InlineData(" ", "nav", "contacts")]
+    [InlineData("accounts", null, "contacts")]
+    [InlineData("accounts", "", "contacts")]
+    [InlineData("accounts", "nav", null)]
+    [InlineData("accounts", "nav", " ")]
+    public void AddAssociate_ABlankEntitySetOrNavigationProperty_IsRejected(string? entitySet1, string? navigationProperty, string? entitySet2)
+    {
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddAssociate(entitySet1!, Guid.NewGuid(), navigationProperty!, entitySet2!, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task ABatchOverTheOperationLimit_IsRejectedBeforeSending_AndTheLimitItselfIsSent()
+    {
+        // Dataverse answers 400 for the whole batch (checked live, #165), counting operations inside changesets.
+        var handler = new TestHttpMessageHandler();
+        var over = CreateTestClient(handler).Batch();
+        for (var i = 0; i < 600; i++)
+            over.AddDelete("accounts", Guid.NewGuid());
+        over.NewChangeset();
+        for (var i = 0; i < 400; i++)
+            over.AddDelete("accounts", Guid.NewGuid());
+        over.AddGet("WhoAmI");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => over.ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("holds 1001 operations", ex.Message);
+        Assert.Contains("at most 1000", ex.Message);
+        Assert.Empty(handler.Requests);
+
+        var atLimit = CreateTestClient(handler).Batch();
+        for (var i = 0; i < 1000; i++)
+            atLimit.AddGet("WhoAmI");
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        await atLimit.ExecuteAsync(TestContext.Current.CancellationToken);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task AnOperationAddedAfterExecute_IsRejected()
+    {
+        // It was accepted silently, and could never be sent.
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        var batch = CreateTestClient(handler).Batch().AddGet("WhoAmI");
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Throws<InvalidOperationException>(() => batch.AddGet("WhoAmI"));
+        Assert.Throws<InvalidOperationException>(() => batch.AddCreate(new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddUpdate(Guid.NewGuid(), new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddUpsert(Guid.NewGuid(), new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDelete("accounts", Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDelete<TestAccount>(Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddAssociate("accounts", Guid.NewGuid(), "nav", "contacts", Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDeepInsert(new TestAccount(), "nav"));
+        Assert.Throws<InvalidOperationException>(() => batch.Add(new DataverseRequest(HttpMethod.Get, "WhoAmI")));
+    }
+
+    [Fact]
+    public async Task AFunction_IsQueuedFromItsBuilder_AsATopLevelGet()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+        var function = client.Function<object>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" });
+        var request = function.ToRequest();
+
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("RetrieveTotalRecordCount(EntityNames=@p1)?@p1=" + Uri.EscapeDataString("[\"account\"]"), request.Url);
+        Assert.Throws<InvalidOperationException>(() => function.ToRequest());
+
+        var body = await CaptureBatchBodyAsync(b => b.Add(request));
+        Assert.Contains($"GET {BaseUrl}/{request.Url} HTTP/1.1", body);
+        Assert.DoesNotContain("changeset_", body);
+    }
+
     // ────────── Impersonation inside a batch (#86) ──────────
 
     [Theory]

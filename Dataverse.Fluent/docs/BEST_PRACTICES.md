@@ -73,7 +73,8 @@ environment's web servers, as Microsoft recommends. An `HttpClient` you supply, 
   overwriting or deleting.
 - **Use `UpdateAsync` to update and `UpsertAsync` to create-or-update.** `UpdateAsync` never creates a record.
 - **Batch related writes.** A changeset applies its operations atomically, and a batch saves round trips. Keep
-  batches to a few hundred operations; Dataverse limits a batch to 1,000.
+  batches to a few hundred operations; Dataverse limits a batch to 1,000, counting those inside changesets, and
+  `ExecuteAsync` throws `InvalidOperationException` for a larger one before sending it.
 - **Use bulk operations for volume.** To write many records of one table, `client.Bulk<T>()` sends `CreateMultiple`,
   `UpdateMultiple` or `UpsertMultiple`, which are much faster than a batch of single writes. See
   [Bulk Operations](BULK_OPERATIONS.md).

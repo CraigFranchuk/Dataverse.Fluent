@@ -54,6 +54,66 @@ public class BatchResponseParsingTests
     private const string ErrorBody = "{\"error\":{\"code\":\"0x80040265\",\"message\":\"validation failed\"}}";
 
     [Fact]
+    public async Task ANotModifiedResponse_ToAConditionalGet_IsASuccess()
+    {
+        // 304 is the answer If-None-Match asks for; it made ThrowIfAnyFailed throw (#165).
+        var request = new DataverseRequest(HttpMethod.Get, $"testaccounts({Id1})");
+        request.Headers["If-None-Match"] = "W/\"1\"";
+
+        var result = await ExecuteAsync(b => b.Add(request), Batch(Part("304 Not Modified")));
+
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(HttpStatusCode.NotModified, operation.StatusCode);
+        Assert.Equal(BatchOperationOutcome.Succeeded, operation.Outcome);
+        Assert.True(result.AllSucceeded);
+        result.ThrowIfAnyFailed();
+    }
+
+    [Fact]
+    public async Task ABatchOfOneConditionalGet_AnsweredWith304AsAWhole_IsThatOperationsResult()
+    {
+        // Without continue-on-error Dataverse answers the whole batch with 304 and no body (checked live, #165).
+        var request = new DataverseRequest(HttpMethod.Get, $"testaccounts({Id1})");
+        request.Headers["if-none-match"] = "W/\"1\"";
+
+        var result = await ExecuteAsync(b => b.Add(request), string.Empty, HttpStatusCode.NotModified);
+
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(1, operation.ContentId);
+        Assert.Equal(HttpStatusCode.NotModified, operation.StatusCode);
+        Assert.True(result.AllSucceeded);
+    }
+
+    [Fact]
+    public async Task AConditionalGet_BesideOtherOperations_NeedsContinueOnError()
+    {
+        // Dataverse would stop at the 304 and return no body, losing the other operations' results.
+        var handler = new TestHttpMessageHandler();
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+        var request = new DataverseRequest(HttpMethod.Get, $"testaccounts({Id1})");
+        request.Headers["If-None-Match"] = "W/\"1\"";
+        var batch = client.Batch().AddCreate(new TestAccount { Name = "A" }).Add(request);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => batch.ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("ContinueOnError()", ex.Message);
+        Assert.Empty(handler.Requests);
+
+        // The builder is still usable, and a create-only upsert (If-None-Match: * on a write) is not a conditional GET.
+        var content = new StringContent(Batch(Changeset("cs", Created(Id1, 1)), Part("304 Not Modified")), Encoding.UTF8);
+        content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/mixed");
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        var result = await batch.ContinueOnError().ExecuteAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.NotModified], result.Results.Select(r => r.StatusCode));
+        Assert.True(result.AllSucceeded);
+
+        var write = new DataverseRequest(HttpMethod.Patch, $"testaccounts({Id2})") { Payload = [] };
+        write.Headers["If-None-Match"] = "*";
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        await client.Batch().AddGet("WhoAmI").Add(write).ExecuteAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task MissingContentIds_InMultipleChangesets_AreAssignedInOperationOrder()
     {
         var result = await ExecuteAsync(

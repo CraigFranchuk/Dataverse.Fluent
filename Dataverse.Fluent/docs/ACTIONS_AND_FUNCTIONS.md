@@ -179,11 +179,13 @@ collection of the created records.
 
 ## In a batch
 
-`ToRequest()` builds an action's request without sending it, so it can run inside a batch changeset:
+`ToRequest()` builds an action's or a function's request without sending it, so it can run inside a batch. An
+action joins the current changeset; a function is a GET, so it is added at the top level of the batch:
 
 ```csharp
-await client.Batch()
+var result = await client.Batch()
     .Add(client.Action<WinOpportunityRequest>("WinOpportunity").WithRequest(request).ToRequest())
+    .Add(client.Function<JsonObject>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" }).ToRequest())
     .ExecuteAsync();
 ```
 

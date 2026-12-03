@@ -15,7 +15,7 @@ namespace Dataverse.Fluent.Builders;
 /// </typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// Terminal methods (e.g., <see cref="ExecuteAsync"/>) mark the builder as consumed; subsequent calls will throw
+/// <see cref="ExecuteAsync"/> and <see cref="ToRequest"/> mark the builder as consumed; subsequent calls will throw
 /// <see cref="InvalidOperationException"/>.
 /// </remarks>
 public sealed class FunctionBuilder<TResponse>
@@ -68,6 +68,20 @@ public sealed class FunctionBuilder<TResponse>
         _guard.Use();
         using var response = await RequestSender.SendAsync(_client, new DataverseRequest(HttpMethod.Get, url), ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResponse>(response, _functionName, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the request <see cref="ExecuteAsync"/> would send, without sending it, so the function can be queued
+    /// in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. It is a GET, so it is added at the top
+    /// level of the batch. The builder is consumed.
+    /// </summary>
+    /// <exception cref="NotSupportedException">A parameter is NaN or an infinity.</exception>
+    public DataverseRequest ToRequest()
+    {
+        _guard.ThrowIfUsed();
+        var url = BuildFunctionUrl();
+        _guard.Use();
+        return new DataverseRequest(HttpMethod.Get, url);
     }
 
     // Parameters are passed as OData parameter aliases: Func(Name=@p1,Amount=@p2)?@p1='a b'&@p2=1.5.

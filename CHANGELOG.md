@@ -730,6 +730,27 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `WithRequest` honours ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). Both now send the
   same value.
 
+- Fixed (**breaking**): `Batch().AddCreate<T>(null)` posted `{}` and created a blank record ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)).
+  `AddCreate`, `AddUpdate` and `AddUpsert` now throw `ArgumentNullException` for a `null` entity, as `AddDeepInsert`
+  does.
+- Fixed: `Batch().AddAssociate` wrote a `null` or blank entity set or navigation property into the URL ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). It throws
+  `ArgumentException`.
+- Changed: `Batch().ExecuteAsync()` throws `InvalidOperationException` for a batch of more than 1,000 operations,
+  counting those inside changesets, without sending it ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). Dataverse rejects such a batch as a whole (400,
+  0x80060888), so nothing was applied before either.
+- Fixed: a `304 Not Modified` response to a conditional GET in a batch was reported as a failure, so
+  `ThrowIfAnyFailed` threw for a record that had not changed
+  ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). Its outcome is now `Succeeded`.
+  Without `ContinueOnError()` Dataverse stops the batch at such a GET and answers all of it with 304 and no body: a
+  batch of that one GET now returns its 304 result where it threw `DataverseException`, and a batch that holds other
+  operations too throws `InvalidOperationException` before it is sent, asking for `ContinueOnError()`, because their
+  results would be lost.
+- Fixed (**breaking**): an operation added to a `BatchBuilder` after `ExecuteAsync` was accepted and never sent ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)).
+  Every `Add*` method now throws `InvalidOperationException` on a consumed builder.
+- Added: `FunctionBuilder<TResponse>.ToRequest()`, so a function can be queued in a batch from its builder, as an
+  action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(client.Function<T>(name).WithParameter(...).ToRequest())`. It is a GET, so it is added
+  at the top level of the batch.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
