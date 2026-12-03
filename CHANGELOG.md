@@ -550,6 +550,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
     `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
     `ViaSingleValued(string)`, as before.
+- Fixed (**breaking**): a value set explicitly before `SetFrom` could be lost
+  ([#142](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/142)). `SetFrom` copied over it, and for a
+  `[DataverseReadOnly]` property then left it out of the request, so `Set("createdon", x).SetFrom(account)` sent no
+  `createdon` when `account` held one, and sent `x` when it did not. **`SetFrom` no longer copies over a property set
+  with `Set`, `SetLookup` or `SetLookupByAlternateKey`**, whichever call comes first; before, the later call won.
+  Setting one target of a polymorphic lookup also replaces another target's binding that `SetFrom` copied, so only one
+  value for the column is sent. Between two `SetFrom` calls the later copy still wins.
 - Fixed: a delete could not be made conditional on an ETag, although a comment in `EntityBuilder` said the
   `If-Match` set on the builder applied to it ([#141](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/141)).
   `WithETag` moves to the write stage, which has no delete, so nothing could set one. New `DeleteAsync(etag)` and

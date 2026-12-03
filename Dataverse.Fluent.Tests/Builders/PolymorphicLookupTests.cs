@@ -43,6 +43,46 @@ public class PolymorphicLookupTests
 
     // ────────── Writing ──────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Set_AndSetFrom_InEitherOrder_SendOnlyTheExplicitTarget(bool setFirst)
+    {
+        // The explicit reference points at a contact and the copied one at an account: one column, so only the
+        // explicit binding is sent (#142).
+        var transport = new FakeTransport();
+        var contact = Guid.NewGuid();
+        var copied = new PolyContact { LastName = "Smith", ParentCustomerId = DataverseReference.To<PolyAccount>(AccountId) };
+        var explicitTarget = new DataverseReference("contact", contact);
+        var builder = new DataverseClient(transport).Entity<PolyContact>();
+
+        var write = setFirst
+            ? builder.Set(c => c.ParentCustomerId, explicitTarget).SetFrom(copied)
+            : builder.SetFrom(copied).Set(c => c.ParentCustomerId, explicitTarget);
+        await write.CreateAsync(TestContext.Current.CancellationToken);
+
+        var payload = Assert.Single(transport.Requests).Payload!;
+        Assert.Equal($"/contacts({contact})", (string?)payload["parentcustomerid_contact@odata.bind"]);
+        Assert.False(payload.ContainsKey("parentcustomerid_account@odata.bind"));
+        Assert.Equal("Smith", (string?)payload["lastname"]);
+    }
+
+    [Fact]
+    public async Task SetByName_AfterSetFrom_ReplacesTheCopiedBindOfAnotherTarget()
+    {
+        var transport = new FakeTransport();
+        var contact = Guid.NewGuid();
+
+        await new DataverseClient(transport).Entity<PolyContact>()
+            .SetFrom(new PolyContact { LastName = "Smith", ParentCustomerId = DataverseReference.To<PolyAccount>(AccountId) })
+            .SetLookup("parentcustomerid_contact", "contacts", contact)
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        var payload = Assert.Single(transport.Requests).Payload!;
+        Assert.Equal($"/contacts({contact})", (string?)payload["parentcustomerid_contact@odata.bind"]);
+        Assert.False(payload.ContainsKey("parentcustomerid_account@odata.bind"));
+    }
+
     [Fact]
     public async Task SetFrom_WritesTheBindOfTheTargetTheReferencePointsAt()
     {

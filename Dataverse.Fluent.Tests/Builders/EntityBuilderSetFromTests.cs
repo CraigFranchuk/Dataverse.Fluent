@@ -202,6 +202,101 @@ public class EntityBuilderSetFromTests
         Assert.Equal(["accountnumber", "createdon", "name", "revenue"], sent);
     }
 
+    // ────────── An explicit value wins whatever the order (#142) ──────────
+
+    private static async Task<JsonElement> SentBodyAsync<T>(Func<EntityBuilder<T>, Task> execute)
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(handler));
+        var body = string.Empty;
+        handler.AddResponse(
+            req => { body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult(); return true; },
+            new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await execute(client.Entity<T>());
+
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Set_BeforeSetFrom_SendsTheExplicitValue_ForAReadOnlyProperty(bool entityHoldsAValue)
+    {
+        // The explicit value was lost when the entity held one: SetFrom copied it over and marked it read-only.
+        var entity = Sample();
+        if (!entityHoldsAValue)
+            entity.CreatedOn = null;
+
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b.WithId(Guid.NewGuid())
+            .Set("createdon", "2020-01-01T00:00:00Z").SetFrom(entity).UpdateAsync());
+
+        Assert.Equal("2020-01-01T00:00:00Z", body.GetProperty("createdon").GetString());
+        Assert.Equal("Contoso", body.GetProperty("name").GetString());
+        Assert.False(body.TryGetProperty("accountnumber", out _)); // still filtered: only the explicit name is kept
+    }
+
+    [Fact]
+    public async Task Set_BeforeSetFrom_KeepsTheExplicitValue_OfAColumn()
+    {
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b
+            .Set(x => x.Name, "Explicit").SetFrom(Sample()).CreateAsync());
+
+        Assert.Equal("Explicit", body.GetProperty("name").GetString());
+        Assert.Equal(1000m, body.GetProperty("revenue").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Set_ToNull_BeforeSetFrom_StillClearsTheColumn()
+    {
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b.WithId(Guid.NewGuid())
+            .Set(x => x.Revenue, null).SetFrom(Sample()).UpdateAsync());
+
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("revenue").ValueKind);
+    }
+
+    [Fact]
+    public async Task SetLookup_BeforeSetFrom_KeepsTheExplicitBinding()
+    {
+        var contact = Guid.NewGuid();
+
+        var body = await SentBodyAsync<LookupAccount>(b => b
+            .SetLookup("primarycontactid", "contacts", contact).SetFrom(LookupSample()).CreateAsync());
+
+        Assert.Equal($"/contacts({contact})", body.GetProperty("primarycontactid@odata.bind").GetString());
+        Assert.True(body.TryGetProperty("parentaccountid@odata.bind", out _));
+    }
+
+    [Fact]
+    public async Task SetFrom_BeforeSetFrom_TheLaterCopyWins()
+    {
+        // Copies are not explicit: between two SetFrom calls the last still wins.
+        var second = Sample();
+        second.Name = "Second";
+
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b.SetFrom(Sample()).SetFrom(second).CreateAsync());
+
+        Assert.Equal("Second", body.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task SetFrom_WithReadOnlyFilteringOff_DoesNotCopyOverAnExplicitValue()
+    {
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b
+            .Set(x => x.AccountNumber, "EXPLICIT").SetFrom(Sample(), excludeReadOnly: false).CreateAsync());
+
+        Assert.Equal("EXPLICIT", body.GetProperty("accountnumber").GetString());
+    }
+
+    [Fact]
+    public async Task SetFrom_BeforeSet_StillSendsTheExplicitValue()
+    {
+        var body = await SentBodyAsync<ReadOnlyRulesAccount>(b => b
+            .SetFrom(Sample()).Set(x => x.Name, "Explicit").CreateAsync());
+
+        Assert.Equal("Explicit", body.GetProperty("name").GetString());
+    }
+
     [Fact]
     public async Task SetFrom_WithExcludedNames_AlsoExcludesReadOnlyProperties()
     {
