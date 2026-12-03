@@ -351,6 +351,41 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task AFailure_WithChunksInParallel_StopsNewChunks_AndReportsEveryChunk()
+    {
+        // The chunk in flight beside the failing one completes; which later chunks were already sent depends on
+        // timing, so the test holds what must be true whatever the order.
+        var transport = new FakeTransport { FailOnRequest = 1, Delay = TimeSpan.FromMilliseconds(30) };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(1).MaxDegreeOfParallelism(2)
+            .CreateAsync(Accounts(8), TestContext.Current.CancellationToken);
+
+        Assert.Equal(8, result.Chunks.Count);
+        Assert.Equal(Enumerable.Range(0, 8), result.Chunks.Select(c => c.StartIndex));
+        Assert.Single(result.Failures);
+        var sent = transport.Requests.Count;
+        Assert.InRange(sent, 2, 7);
+        Assert.Equal(sent - 1, result.Chunks.Count(c => c.Status == BulkChunkStatus.Succeeded));
+        Assert.Equal(8 - sent, result.Chunks.Count(c => c.Status == BulkChunkStatus.NotSent));
+        Assert.Equal(sent - 1, result.Ids.Count);
+        Assert.Equal(transport.CreatedIds.Order(), result.Ids.Order());
+    }
+
+    [Fact]
+    public async Task AFailure_WithChunksInParallel_AndContinueOnError_SendsEveryChunk()
+    {
+        var transport = new FakeTransport { FailOnRequest = 2, Delay = TimeSpan.FromMilliseconds(10) };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(1).MaxDegreeOfParallelism(3).ContinueOnError()
+            .CreateAsync(Accounts(8), TestContext.Current.CancellationToken);
+
+        Assert.Equal(8, transport.Requests.Count);
+        Assert.Single(result.Failures);
+        Assert.Equal(7, result.Chunks.Count(c => c.Status == BulkChunkStatus.Succeeded));
+        Assert.DoesNotContain(result.Chunks, c => c.Status == BulkChunkStatus.NotSent);
+    }
+
+    [Fact]
     public async Task ByDefault_ChunksAreSentOneAtATime()
     {
         var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(5) };
