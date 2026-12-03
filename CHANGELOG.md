@@ -550,6 +550,31 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
     `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
     `ViaSingleValued(string)`, as before.
+- Fixed (**breaking**): `Annotation()` dropped attachments and changes it was given, could not clear a field, and held
+  a streamed file in memory more than once ([#140](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/140)). Each
+  Dataverse behaviour below was checked on 2026-12-02.
+  - `WithFile` throws `ArgumentException` for an empty or whitespace file name. Before, it accepted one and the file was
+    silently not sent. A directory in the name is dropped, so `C:\docs\report.pdf` is sent as `report.pdf`; Dataverse
+    stored it as `Cdocsreport.pdf`. An empty file is sent, and Dataverse keeps it with a size of 0.
+  - Only what was set is sent. `WithSubject(null)` and `WithNoteText(null)` send null, which on an update clears the
+    field; before, a null or empty value was left out, so neither could be cleared. `WithSubject` now takes a `string?`.
+  - New `WithoutFile()` removes a note's attachment on update. It clears the content, file name and MIME type: clearing
+    the content alone leaves the name. `CreateAsync` throws when it was called.
+  - `UpdateAsync` sends `Regarding(...)`, which moves the note to another record; before, it was silently ignored.
+    `UpdateAsync` throws `InvalidOperationException` when `ReturnRepresentation()` was requested, since it returns
+    nothing, and when nothing was set; before, it sent an empty `PATCH`.
+  - `CreateAsync` creates the note with the ID given to `WithId` or `Annotation(id)`; before, it was ignored.
+  - **`DownloadFileAsync` returns null for a note without an attachment.** Its result is now nullable, so
+    `var (name, mime, content) = await ...DownloadFileAsync()` needs a null check first. Before, it returned
+    `("unknown", "application/octet-stream", [])`, which a caller could not tell from an empty file named `unknown`.
+  - **Removed** `DeleteAsync(Guid)`, `RetrieveAsync(Guid)` and `DownloadFileAsync(Guid)`. They ignored the builder,
+    including its single-use guard, and duplicated `Annotation(id).DeleteAsync()` and the like. Replace
+    `client.Annotation().RetrieveAsync(id)` with `client.Annotation(id).RetrieveAsync()`.
+  - **Removed** `WithFileAsync`, which returned `Task<AnnotationBuilder>` and broke the chain. `WithFile(name, stream)`
+    now keeps the stream and reads it asynchronously when `CreateAsync` or `UpdateAsync` sends the request, from its
+    current position, without disposing it. A seekable stream is read into one array of its length, rather than copied
+    into a `MemoryStream` and then into an array. The stream parameter is renamed `content`, as in the byte-array
+    overload.
 - Fixed: associating to a record given by alternate key failed when the key held a space, `%`, `&` or `+`
   ([#136](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/136)). Each case was checked against Dataverse on
   2026-12-02.

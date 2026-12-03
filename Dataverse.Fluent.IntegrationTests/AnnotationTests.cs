@@ -143,12 +143,10 @@ public class AnnotationTests : IAsyncLifetime
 
         // Act: Create annotation using async stream
         using var stream = new MemoryStream(fileContent);
-        var builder = await _fixture.Client.Annotation()
+        var annotation = await _fixture.Client.Annotation()
             .Regarding<Account>(account.AccountId)
             .WithSubject("Async Stream Test")
-            .WithFileAsync(fileName, stream);
-
-        var annotation = await builder
+            .WithFile(fileName, stream)
             .ReturnRepresentation()
             .CreateAsync();
 
@@ -177,8 +175,8 @@ public class AnnotationTests : IAsyncLifetime
         _createdAnnotationIds.Add(created.AnnotationId);
 
         // Act: Retrieve annotation
-        var retrieved = await _fixture.Client.Annotation()
-            .RetrieveAsync(created.AnnotationId);
+        var retrieved = await _fixture.Client.Annotation(created.AnnotationId)
+            .RetrieveAsync();
 
         // Assert
         Assert.NotNull(retrieved);
@@ -237,8 +235,8 @@ public class AnnotationTests : IAsyncLifetime
             .UpdateAsync();
 
         // Assert: Retrieve and verify
-        var updated = await _fixture.Client.Annotation()
-            .RetrieveAsync(created.AnnotationId);
+        var updated = await _fixture.Client.Annotation(created.AnnotationId)
+            .RetrieveAsync();
 
         Assert.Equal("Updated Subject", updated.Subject);
         Assert.Equal("Updated text", updated.NoteText);
@@ -273,8 +271,8 @@ public class AnnotationTests : IAsyncLifetime
             .UpdateAsync();
 
         // Assert: Retrieve and verify
-        var updated = await _fixture.Client.Annotation()
-            .RetrieveAsync(created.AnnotationId);
+        var updated = await _fixture.Client.Annotation(created.AnnotationId)
+            .RetrieveAsync();
 
         Assert.Equal(updatedFileName, updated.FileName);
         Assert.True(updated.FileSize > originalContent.Length);
@@ -294,14 +292,14 @@ public class AnnotationTests : IAsyncLifetime
             .CreateAsync();
 
         // Act: Delete annotation
-        await _fixture.Client.Annotation()
-            .DeleteAsync(created.AnnotationId);
+        await _fixture.Client.Annotation(created.AnnotationId)
+            .DeleteAsync();
 
         // Assert: Verify it's deleted
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
-            await _fixture.Client.Annotation()
-                .RetrieveAsync(created.AnnotationId);
+            await _fixture.Client.Annotation(created.AnnotationId)
+                .RetrieveAsync();
         });
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);
@@ -328,8 +326,8 @@ public class AnnotationTests : IAsyncLifetime
         // Assert: Verify it's deleted
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
-            await _fixture.Client.Annotation()
-                .RetrieveAsync(created.AnnotationId);
+            await _fixture.Client.Annotation(created.AnnotationId)
+                .RetrieveAsync();
         });
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);
@@ -359,8 +357,8 @@ public class AnnotationTests : IAsyncLifetime
         _createdAnnotationIds.Add(created.AnnotationId);
 
         // Act: Download file
-        var (downloadedFileName, mimeType, content) = await _fixture.Client.Annotation()
-            .DownloadFileAsync(created.AnnotationId);
+        var (downloadedFileName, mimeType, content) = Assert.NotNull(await _fixture.Client.Annotation(created.AnnotationId)
+            .DownloadFileAsync());
 
         // Assert
         Assert.Equal(fileName, downloadedFileName);
@@ -388,9 +386,9 @@ public class AnnotationTests : IAsyncLifetime
         _createdAnnotationIds.Add(created.AnnotationId);
 
         // Act: Download using WithId
-        var (downloadedFileName, mimeType, content) = await _fixture.Client.Annotation()
+        var (downloadedFileName, mimeType, content) = Assert.NotNull(await _fixture.Client.Annotation()
             .WithId(created.AnnotationId)
-            .DownloadFileAsync();
+            .DownloadFileAsync());
 
         // Assert
         Assert.Equal(fileName, downloadedFileName);
@@ -421,8 +419,8 @@ public class AnnotationTests : IAsyncLifetime
         _createdAnnotationIds.Add(created.AnnotationId);
 
         // Act: Download file
-        var (downloadedFileName, mimeType, content) = await _fixture.Client.Annotation()
-            .DownloadFileAsync(created.AnnotationId);
+        var (downloadedFileName, mimeType, content) = Assert.NotNull(await _fixture.Client.Annotation(created.AnnotationId)
+            .DownloadFileAsync());
 
         // Assert
         Assert.Equal(fileName, downloadedFileName);
@@ -611,8 +609,8 @@ public class AnnotationTests : IAsyncLifetime
         // Act & Assert
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
-            await _fixture.Client.Annotation()
-                .RetrieveAsync(nonExistentId);
+            await _fixture.Client.Annotation(nonExistentId)
+                .RetrieveAsync();
         });
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);
@@ -960,6 +958,132 @@ public class AnnotationTests : IAsyncLifetime
 
     #endregion
 
+    #region Sending What Was Set (#140)
+
+    private async Task<Annotation> CreateNoteAsync(Func<Dataverse.Fluent.Builders.AnnotationBuilder, Dataverse.Fluent.Builders.AnnotationBuilder> configure)
+    {
+        var account = await CreateTestAccountAsync();
+        _createdAccountIds.Add(account.AccountId);
+        var note = await configure(_fixture.Client.Annotation().Regarding<Account>(account.AccountId)).CreateAsync(TestContext.Current.CancellationToken);
+        _createdAnnotationIds.Add(note.AnnotationId);
+        return note;
+    }
+
+    [Fact]
+    public async Task Update_WithNull_ClearsTheSubjectAndNoteText()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var note = await CreateNoteAsync(a => a.WithSubject("subject").WithNoteText("text"));
+
+        await _fixture.Client.Annotation(note.AnnotationId).WithSubject(null).WithNoteText(null).UpdateAsync(ct);
+
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(ct);
+        Assert.Null(read.Subject);
+        Assert.Null(read.NoteText);
+    }
+
+    [Fact]
+    public async Task Update_LeavesWhatWasNotSet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var note = await CreateNoteAsync(a => a.WithSubject("kept").WithNoteText("old").WithFile("kept.txt", [1, 2]));
+
+        await _fixture.Client.Annotation(note.AnnotationId).WithNoteText("new").UpdateAsync(ct);
+
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(ct);
+        Assert.Equal("kept", read.Subject);
+        Assert.Equal("new", read.NoteText);
+        Assert.Equal("kept.txt", read.FileName);
+    }
+
+    [Fact]
+    public async Task WithoutFile_RemovesTheAttachment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var note = await CreateNoteAsync(a => a.WithSubject("has a file").WithFile("gone.bin", [1, 2, 3]));
+
+        await _fixture.Client.Annotation(note.AnnotationId).WithoutFile().UpdateAsync(ct);
+
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(ct);
+        Assert.Null(read.FileName);
+        Assert.Null(read.DocumentBody);
+        Assert.False(read.IsDocument);
+        Assert.Equal("has a file", read.Subject);
+        Assert.Null(await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(ct));
+    }
+
+    [Fact]
+    public async Task DownloadFile_WithoutAnAttachment_ReturnsNull()
+    {
+        var note = await CreateNoteAsync(a => a.WithSubject("no file"));
+
+        Assert.Null(await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AnEmptyFile_RoundTrips()
+    {
+        var note = await CreateNoteAsync(a => a.WithFile("empty.txt", []));
+
+        var (name, mime, content) = Assert.NotNull(
+            await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("empty.txt", name);
+        Assert.Equal("text/plain", mime);
+        Assert.Empty(content);
+    }
+
+    [Fact]
+    public async Task AFileNameWithADirectory_IsStoredWithoutIt()
+    {
+        var note = await CreateNoteAsync(a => a.WithFile(@"C:\temp\dir\report.txt", [1]));
+
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("report.txt", read.FileName);
+    }
+
+    [Fact]
+    public async Task Update_WithRegarding_MovesTheNote()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var note = await CreateNoteAsync(a => a.WithSubject("moving"));
+        var other = await CreateTestAccountAsync();
+        _createdAccountIds.Add(other.AccountId);
+
+        await _fixture.Client.Annotation(note.AnnotationId).Regarding<Account>(other.AccountId).UpdateAsync(ct);
+
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(ct);
+        Assert.Equal(other.AccountId, read.ObjectId);
+    }
+
+    [Fact]
+    public async Task Create_WithAnId_UsesIt()
+    {
+        var id = Guid.NewGuid();
+
+        var note = await CreateNoteAsync(a => a.WithId(id).WithSubject("chosen id"));
+
+        Assert.Equal(id, note.AnnotationId);
+        Assert.Equal("chosen id", (await _fixture.Client.Annotation(id).RetrieveAsync(TestContext.Current.CancellationToken)).Subject);
+    }
+
+    [Fact]
+    public async Task AStreamThatCannotSeek_IsSentWhole()
+    {
+        var content = Enumerable.Range(0, 50_000).Select(i => (byte)(i * 7)).ToArray();
+        using var pipe = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
+        using var reader = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, pipe.ClientSafePipeHandle);
+        var writing = Task.Run(async () => { await pipe.WriteAsync(content); pipe.Dispose(); });
+
+        var note = await CreateNoteAsync(a => a.WithFile("piped.bin", reader));
+        await writing;
+
+        var (_, _, downloaded) = Assert.NotNull(
+            await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(content, downloaded);
+    }
+
+    #endregion
+
     #region Helper Methods
 
     private async Task<Account> CreateTestAccountAsync()
@@ -986,8 +1110,8 @@ public class AnnotationTests : IAsyncLifetime
         {
             try
             {
-                await _fixture.Client.Annotation()
-                    .DeleteAsync(annotationId);
+                await _fixture.Client.Annotation(annotationId)
+                    .DeleteAsync();
             }
             catch
             {

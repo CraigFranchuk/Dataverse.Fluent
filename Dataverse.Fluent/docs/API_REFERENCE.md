@@ -206,9 +206,10 @@ are `DeltaResults<T>`: `Value`, `Deleted` (`EntityReference` with `GetEntityId()
 ## Notes and attachments
 
 `AnnotationBuilder`: `Regarding(...)` (by ID or alternate key), `WithId`, `WithAlternateKey`, `WithSubject`,
-`WithNoteText`, `WithFile(name, bytes or stream, mimeType?)`, `WithFileAsync`, `ReturnRepresentation`, then
-`CreateAsync()`, `RetrieveAsync()`, `UpdateAsync()`, `DeleteAsync()` or `DownloadFileAsync()`. The `Annotation` model
-maps the note's columns.
+`WithNoteText`, `WithFile(name, bytes or stream, mimeType?)`, `WithoutFile`, `ReturnRepresentation`, then
+`CreateAsync()`, `RetrieveAsync()`, `UpdateAsync()`, `DeleteAsync()` or `DownloadFileAsync()` (null for a note without
+an attachment). Only what was set is sent, so a field set to null is cleared on update. The `Annotation` model maps the
+note's columns.
 
 ## Mapping
 

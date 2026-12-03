@@ -120,34 +120,6 @@ public class AnnotationBuilderTests
     }
 
     [Fact]
-    public async Task WithFileAsync_WithStream_SendsStreamContent()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Stream content"));
-
-        var annotation = await client.Annotation().Regarding<TestAccount>(AccountId).WithFileAsync("test.txt", stream);
-        await annotation.CreateAsync();
-
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal(Convert.ToBase64String(Encoding.UTF8.GetBytes("Stream content")), Property(request, "documentbody"));
-        Assert.Equal("test.txt", Property(request, "filename"));
-    }
-
-    [Fact]
-    public async Task WithFileAsync_WithNullStream_ThrowsArgumentNullException()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-
-        var annotation = client.Annotation();
-
-        await Assert.ThrowsAsync<ArgumentNullException>(
-            async () => await annotation.WithFileAsync("test.txt", null!));
-    }
-
-    [Fact]
     public async Task ReturnRepresentation_False_SendsNoPreferHeader()
     {
         var request = await SendCreateAsync(a => a.Regarding<TestAccount>(AccountId)
@@ -283,22 +255,6 @@ public class AnnotationBuilderTests
     }
 
     [Fact]
-    public async Task DeleteAsync_WithAnnotationIdParameter_SendsDeleteRequest()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-        var annotationId = Guid.NewGuid();
-        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
-
-        await client.Annotation().DeleteAsync(annotationId);
-
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal(HttpMethod.Delete, request.Method);
-        Assert.Equal($"/api/data/v9.2/annotations({annotationId})", request.Uri.AbsolutePath);
-        Assert.Null(request.Body);
-    }
-
-    [Fact]
     public async Task DeleteAsync_WithoutAnnotationId_ThrowsInvalidOperationException()
     {
         var handler = new TestHttpMessageHandler();
@@ -322,30 +278,6 @@ public class AnnotationBuilderTests
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
         Assert.Equal($"/api/data/v9.2/annotations({annotationId})", request.Uri.AbsolutePath);
-    }
-
-    [Fact]
-    public async Task RetrieveAsync_WithAnnotationIdParameter_ReturnsAnnotation()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-        var annotationId = Guid.NewGuid();
-
-        handler.AddResponse(
-            req => req.Method == HttpMethod.Get &&
-                   req.RequestUri!.ToString().Contains($"/annotations({annotationId})"),
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    $"{{\"annotationid\":\"{annotationId}\",\"subject\":\"Test\",\"notetext\":\"Note\"}}", 
-                    Encoding.UTF8, "application/json")
-            }
-        );
-
-        var annotation = await client.Annotation().RetrieveAsync(annotationId);
-
-        Assert.NotNull(annotation);
-        Assert.Equal(annotationId, annotation.AnnotationId);
     }
 
     [Fact]
@@ -386,34 +318,6 @@ public class AnnotationBuilderTests
     }
 
     [Fact]
-    public async Task DownloadFileAsync_WithAnnotationIdParameter_ReturnsFileContent()
-    {
-        var handler = new TestHttpMessageHandler();
-        var client = CreateTestClient(handler);
-        var annotationId = Guid.NewGuid();
-        var fileContent = Encoding.UTF8.GetBytes("Test file content");
-        var base64Content = Convert.ToBase64String(fileContent);
-
-        handler.AddResponse(
-            req => req.Method == HttpMethod.Get &&
-                   req.RequestUri!.ToString().Contains($"/annotations({annotationId})") &&
-                   req.RequestUri.ToString().Contains("$select=filename,mimetype,documentbody"),
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    $"{{\"filename\":\"test.txt\",\"mimetype\":\"text/plain\",\"documentbody\":\"{base64Content}\"}}", 
-                    Encoding.UTF8, "application/json")
-            }
-        );
-
-        var (fileName, mimeType, content) = await client.Annotation().DownloadFileAsync(annotationId);
-
-        Assert.Equal("test.txt", fileName);
-        Assert.Equal("text/plain", mimeType);
-        Assert.Equal(fileContent, content);
-    }
-
-    [Fact]
     public async Task DownloadFileAsync_WithoutAnnotationId_ThrowsInvalidOperationException()
     {
         var handler = new TestHttpMessageHandler();
@@ -444,9 +348,9 @@ public class AnnotationBuilderTests
             }
         );
 
-        var (fileName, mimeType, content) = await client.Annotation()
+        var (fileName, mimeType, content) = Assert.NotNull(await client.Annotation()
             .WithId(annotationId)
-            .DownloadFileAsync();
+            .DownloadFileAsync());
 
         Assert.Equal("doc.pdf", fileName);
         Assert.Equal("application/pdf", mimeType);
@@ -797,5 +701,308 @@ public class AnnotationBuilderTests
         var note = await client.Annotation().Regarding("account", AccountId).WithSubject("s").CreateAsync();
 
         Assert.Equal(noteId, note.AnnotationId);
+    }
+
+    // ───────── #140: files ─────────
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(@"C:\docs\")]
+    [InlineData("folder/")]
+    public void WithFile_WithoutAName_Throws(string fileName)
+    {
+        var annotation = CreateTestClient(new TestHttpMessageHandler()).Annotation();
+
+        Assert.Throws<ArgumentException>(() => annotation.WithFile(fileName, [1]));
+        Assert.Throws<ArgumentException>(() => annotation.WithFile(fileName, new MemoryStream([1])));
+    }
+
+    [Theory]
+    [InlineData(@"C:\docs\report.pdf")]
+    [InlineData("/home/me/report.pdf")]
+    [InlineData(@"..\up/report.pdf")]
+    [InlineData("report.pdf")]
+    public async Task WithFile_DropsTheDirectory(string fileName)
+    {
+        // Dataverse does not reject a path: it drops the separators, keeping "Cdocsreport.pdf".
+        var request = await SendCreateAsync(a => a.Regarding<TestAccount>(AccountId).WithFile(fileName, [1]));
+
+        Assert.Equal("report.pdf", Property(request, "filename"));
+        Assert.Equal("application/pdf", Property(request, "mimetype"));
+    }
+
+    [Fact]
+    public async Task WithFile_WithEmptyContent_SendsAnEmptyFile()
+    {
+        // Dataverse keeps an empty attachment: the name, a size of 0 and no body (checked live, #140).
+        var request = await SendCreateAsync(a => a.Regarding<TestAccount>(AccountId).WithFile("empty.txt", []));
+
+        Assert.Equal("", Property(request, "documentbody"));
+        Assert.Equal("empty.txt", Property(request, "filename"));
+    }
+
+    [Fact]
+    public async Task WithFile_WithStream_ReadsItWhenTheRequestIsSent()
+    {
+        using var stream = new MemoryStream();
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+        var annotation = CreateTestClient(handler).Annotation().Regarding<TestAccount>(AccountId).WithFile("late.txt", stream);
+
+        stream.Write("written later"u8);
+        stream.Position = 0;
+        await annotation.CreateAsync();
+
+        Assert.Equal(Convert.ToBase64String("written later"u8.ToArray()), Property(Assert.Single(handler.Requests), "documentbody"));
+        Assert.True(stream.CanRead); // not disposed: the stream belongs to the caller
+    }
+
+    [Fact]
+    public async Task WithFile_WithStream_ReadsFromTheCurrentPosition()
+    {
+        using var stream = new MemoryStream("skip:keep"u8.ToArray()) { Position = 5 };
+
+        var request = await SendCreateAsync(a => a.Regarding<TestAccount>(AccountId).WithFile("part.txt", stream));
+
+        Assert.Equal(Convert.ToBase64String("keep"u8.ToArray()), Property(request, "documentbody"));
+    }
+
+    [Fact]
+    public async Task WithFile_WithAStreamThatCannotSeek_SendsItAll()
+    {
+        var content = Enumerable.Range(0, 100_000).Select(i => (byte)i).ToArray();
+        using var stream = new ForwardOnlyStream(content);
+
+        var request = await SendCreateAsync(a => a.Regarding<TestAccount>(AccountId).WithFile("big.bin", stream));
+
+        Assert.Equal(Convert.ToBase64String(content), Property(request, "documentbody"));
+    }
+
+    [Fact]
+    public void WithFile_WithAStreamThatCannotBeRead_Throws()
+    {
+        var stream = new MemoryStream();
+        stream.Dispose();
+
+        Assert.Throws<ArgumentException>(() => CreateTestClient(new TestHttpMessageHandler()).Annotation().WithFile("x.txt", stream));
+    }
+
+    [Fact]
+    public async Task WithFile_ThenWithoutFile_RemovesTheAttachment()
+    {
+        var request = await SendUpdateAsync(a => a.WithFile("a.txt", [1]).WithoutFile());
+
+        Assert.Equal(["documentbody", "filename", "isdocument", "mimetype"], request.Json.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.False(request.Json.GetProperty("isdocument").GetBoolean());
+    }
+
+    [Fact]
+    public async Task WithoutFile_ThenWithFile_AttachesTheFile()
+    {
+        var request = await SendUpdateAsync(a => a.WithoutFile().WithFile("a.txt", [1]));
+
+        Assert.Equal("a.txt", Property(request, "filename"));
+        Assert.True(request.Json.GetProperty("isdocument").GetBoolean());
+    }
+
+    [Fact]
+    public async Task WithoutFile_ClearsTheContentNameAndMimeType()
+    {
+        // Clearing documentbody alone leaves the name, and isdocument alone leaves the content (checked live, #140).
+        var request = await SendUpdateAsync(a => a.WithoutFile());
+
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, request.Json.GetProperty("documentbody").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, request.Json.GetProperty("filename").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, request.Json.GetProperty("mimetype").ValueKind);
+        Assert.False(request.Json.GetProperty("isdocument").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithoutFile_Throws()
+    {
+        var handler = new TestHttpMessageHandler();
+        var annotation = CreateTestClient(handler).Annotation().Regarding<TestAccount>(AccountId).WithoutFile();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync());
+
+        Assert.Contains("WithoutFile", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    // ───────── #140: download ─────────
+
+    private async Task<(string FileName, string MimeType, byte[] Content)?> DownloadAsync(string body)
+    {
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+
+        return await CreateTestClient(handler).Annotation(Guid.NewGuid()).DownloadFileAsync();
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_WithoutAnAttachment_ReturnsNull()
+    {
+        Assert.Null(await DownloadAsync("""{"filename":null,"mimetype":null,"documentbody":null}"""));
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_OfAnEmptyFile_ReturnsEmptyContent()
+    {
+        // As Dataverse stores a zero-byte attachment: the name and MIME type, but no body.
+        var file = Assert.NotNull(await DownloadAsync("""{"filename":"empty.txt","mimetype":"text/plain","documentbody":null}"""));
+
+        Assert.Equal("empty.txt", file.FileName);
+        Assert.Equal("text/plain", file.MimeType);
+        Assert.Empty(file.Content);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_WithoutAMimeType_ReportsOctetStream()
+    {
+        var file = Assert.NotNull(await DownloadAsync("""{"filename":"x.bin","mimetype":null,"documentbody":"AQ=="}"""));
+
+        Assert.Equal("application/octet-stream", file.MimeType);
+        Assert.Equal([1], file.Content);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_MatchesThePositionalPatternTheGuideShows()
+    {
+        var file = await DownloadAsync("""{"filename":"a.txt","mimetype":"text/plain","documentbody":"AQ=="}""");
+        var none = await DownloadAsync("""{"filename":null,"mimetype":null,"documentbody":null}""");
+
+        Assert.True(file is (var name, var mime, var content) && name == "a.txt" && mime == "text/plain" && content.Length == 1);
+        Assert.False(none is (var _, var _, var _));
+    }
+
+    // ───────── #140: update sends what was set ─────────
+
+    private async Task<CapturedRequest> SendUpdateAsync(Func<AnnotationBuilder, AnnotationBuilder> configure)
+    {
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await configure(CreateTestClient(handler).Annotation(Guid.NewGuid())).UpdateAsync();
+
+        return Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithNull_ClearsTheField()
+    {
+        var request = await SendUpdateAsync(a => a.WithSubject(null).WithNoteText(null));
+
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, request.Json.GetProperty("subject").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, request.Json.GetProperty("notetext").ValueKind);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithAnEmptyString_SendsIt()
+    {
+        var request = await SendUpdateAsync(a => a.WithSubject("").WithNoteText(""));
+
+        Assert.Equal("", Property(request, "subject"));
+        Assert.Equal("", Property(request, "notetext"));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_LeavesOutWhatWasNotSet()
+    {
+        var request = await SendUpdateAsync(a => a.WithNoteText("only this"));
+
+        Assert.Equal(["notetext"], request.Json.EnumerateObject().Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithRegarding_MovesTheNote()
+    {
+        // Dataverse moves a note to another record on a PATCH of the regarding binding (checked live, #140).
+        var request = await SendUpdateAsync(a => a.Regarding("contact", AccountId));
+
+        Assert.Equal(["objectid_contact@odata.bind"], request.Json.EnumerateObject().Select(p => p.Name));
+        Assert.Equal($"/contacts({AccountId})", Property(request, "objectid_contact@odata.bind"));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithNothingSet_Throws()
+    {
+        var handler = new TestHttpMessageHandler();
+        var annotation = CreateTestClient(handler).Annotation(Guid.NewGuid());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync());
+
+        Assert.Contains("Nothing to update", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithReturnRepresentation_Throws()
+    {
+        var handler = new TestHttpMessageHandler();
+        var annotation = CreateTestClient(handler).Annotation(Guid.NewGuid()).WithSubject("s").ReturnRepresentation();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync());
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithReturnRepresentationTurnedOff_Sends()
+    {
+        var request = await SendUpdateAsync(a => a.WithSubject("s").ReturnRepresentation(false));
+
+        Assert.Equal("s", Property(request, "subject"));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithAnId_CreatesTheNoteWithIt()
+    {
+        // Dataverse creates the note with the ID given in the body (checked live, #140).
+        var noteId = Guid.NewGuid();
+
+        var request = await SendCreateAsync(a => a.WithId(noteId).Regarding<TestAccount>(AccountId).WithSubject("s"));
+
+        Assert.Equal(noteId.ToString(), Property(request, "annotationid"));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithABadRegardingKey_DoesNotUseTheBuilder()
+    {
+        // A key Dataverse cannot take in a JSON body is rejected before the builder is used, so it can be corrected.
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+        var annotation = CreateTestClient(handler).Annotation().Regarding("account", "accountnumber", "A#1").WithSubject("s");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => annotation.CreateAsync());
+        annotation.Regarding("account", "accountnumber", "A-1");
+        await annotation.CreateAsync();
+
+        Assert.Single(handler.Requests);
+    }
+
+    // Reads like a network stream: no length, no seeking, and a few bytes at a time.
+    private sealed class ForwardOnlyStream(byte[] content) : Stream
+    {
+        private int _position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = Math.Min(Math.Min(count, 1000), content.Length - _position);
+            Array.Copy(content, _position, buffer, offset, n);
+            _position += n;
+            return n;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
