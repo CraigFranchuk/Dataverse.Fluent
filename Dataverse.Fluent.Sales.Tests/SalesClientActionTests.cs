@@ -176,6 +176,44 @@ public class SalesClientActionTests
         Assert.Equal(Id, invoice.SalesOrderId);
     }
 
+    // ───────────────────────── Prices ─────────────────────────
+
+    [Fact]
+    public async Task CalculatePrice_ShortForms_PostTheRecordToTheUnboundAction()
+    {
+        // The shape Dataverse accepted on 2026-12-03 (#180).
+        var (sales, transport) = Create();
+
+        await sales.CalculateOpportunityPriceAsync(Id, Ct);
+        await sales.CalculateQuotePriceAsync(OtherId, Ct);
+
+        Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Post, r.Method));
+        Assert.Equal(["CalculatePrice", "CalculatePrice"], transport.Requests.Select(r => r.Url));
+        Assert.Equal(
+            $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.opportunity","opportunityid":"{{{Id}}}"}}""",
+            transport.Requests[0].Payload!.ToJsonString());
+        Assert.Equal(
+            $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.quote","quoteid":"{{{OtherId}}}"}}""",
+            transport.Requests[1].Payload!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task CalculatePriceAsync_NamesAnyRecord_AndTheParentOfALine()
+    {
+        var (sales, transport) = Create();
+
+        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<Invoice>(Id) }, Ct);
+        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<SalesOrderDetail>(OtherId), ParentId = Id }, Ct);
+
+        Assert.Equal(
+            $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.invoice","invoiceid":"{{{Id}}}"}}""",
+            transport.Requests[0].Payload!.ToJsonString());
+        Assert.Equal(
+            $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.salesorderdetail","salesorderdetailid":"{{{OtherId}}}"},"ParentId":"{{{Id}}}"}""",
+            transport.Requests[1].Payload!.ToJsonString());
+        await Assert.ThrowsAsync<ArgumentNullException>(() => sales.CalculatePriceAsync(null!, Ct));
+    }
+
     // ───────────────────────── Request overloads ─────────────────────────
 
     [Fact]

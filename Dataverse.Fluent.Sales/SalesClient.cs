@@ -207,12 +207,13 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = new CalculatePriceTarget { ODataType = "Microsoft.Dynamics.CRM.opportunity", OpportunityId = opportunityId }
+                Target = ActionRecord.Reference<Opportunity>(opportunityId)
             },
             ct);
 
     /// <summary>
-    /// Recalculates the price of a record with the CalculatePrice action, sending <paramref name="request"/> as its parameters.
+    /// Recalculates the price of a record with the CalculatePrice action, sending <paramref name="request"/> as its parameters:
+    /// an opportunity, a quote, a sales order, an invoice, or one of their product lines.
     /// </summary>
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
@@ -388,7 +389,7 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = new CalculatePriceTarget { ODataType = "Microsoft.Dynamics.CRM.quote", QuoteId = quoteId }
+                Target = ActionRecord.Reference<Quote>(quoteId)
             },
             ct);
 

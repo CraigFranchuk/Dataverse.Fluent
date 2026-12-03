@@ -384,6 +384,69 @@ public class SalesClientTests : IAsyncDisposable
         Assert.Equal(SalesOrderStatus.NoMoney, canceled.StatusCode);
     }
 
+    // ───────────────────────── Prices ─────────────────────────
+
+    [Fact]
+    public async Task CalculatePrice_IsAcceptedForEachPricedTable()
+    {
+        // CalculatePrice runs the custom pricing an organisation registers; with the system pricing calculation
+        // Dataverse has already totalled a record's lines, so the totals are checked as they stand (checked 2026-12-03,
+        // #180). Without a price list the system calculation prices every line at 0. Records the test does not track
+        // (the price list and the lines) are deleted by the fixture.
+        var account = await CreateAccountAsync("Price Customer");
+        var customer = DataverseReference.To<Account>(account.AccountId);
+
+        var opportunity = (await _fixture.Client.Entity<Opportunity>()
+            .Set(o => o.Name, $"Price Opportunity {Guid.NewGuid():N}")
+            .Set(o => o.CustomerId, customer)
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdOpportunityIds.Add(opportunity.OpportunityId);
+        var priceList = (await _fixture.Client.Entity<PriceLevel>()
+            .Set(p => p.Name, $"Price List {Guid.NewGuid():N}")
+            .Set(p => p.TransactionCurrencyId, opportunity.TransactionCurrencyId)
+            .CreateAsync()).Id!.Value;
+        await _fixture.Client.Entity<Opportunity>(opportunity.OpportunityId).Set(o => o.PriceLevelId, priceList).UpdateAsync();
+        await _fixture.Client.Entity<OpportunityProduct>()
+            .SetFrom(new OpportunityProduct { OpportunityId = opportunity.OpportunityId, IsProductOverridden = true, IsPriceOverridden = true, ProductDescription = "Write-in", PricePerUnit = 100m, Quantity = 2m })
+            .CreateAsync();
+
+        var quote = (await _fixture.Client.Entity<Quote>()
+            .SetFrom(new Quote { Name = $"Price Quote {Guid.NewGuid():N}", CustomerId = customer, PriceLevelId = priceList })
+            .CreateAsync()).Id!.Value;
+        _createdQuoteIds.Add(quote);
+        var quoteLine = (await _fixture.Client.Entity<QuoteDetail>()
+            .SetFrom(new QuoteDetail { QuoteId = quote, IsProductOverridden = true, IsPriceOverridden = true, ProductDescription = "Write-in", PricePerUnit = 100m, Quantity = 2m })
+            .CreateAsync()).Id!.Value;
+
+        var order = (await _fixture.Client.Entity<SalesOrder>()
+            .SetFrom(new SalesOrder { Name = $"Price Order {Guid.NewGuid():N}", CustomerId = customer, PriceLevelId = priceList })
+            .CreateAsync()).Id!.Value;
+        _createdOrderIds.Add(order);
+        await _fixture.Client.Entity<SalesOrderDetail>()
+            .SetFrom(new SalesOrderDetail { SalesOrderId = order, IsProductOverridden = true, IsPriceOverridden = true, ProductDescription = "Write-in", PricePerUnit = 100m, Quantity = 2m })
+            .CreateAsync();
+
+        var invoice = (await _fixture.Client.Entity<Invoice>()
+            .SetFrom(new Invoice { Name = $"Price Invoice {Guid.NewGuid():N}", CustomerId = customer, PriceLevelId = priceList })
+            .CreateAsync()).Id!.Value;
+        _createdInvoiceIds.Add(invoice);
+        await _fixture.Client.Entity<InvoiceDetail>()
+            .SetFrom(new InvoiceDetail { InvoiceId = invoice, IsProductOverridden = true, IsPriceOverridden = true, ProductDescription = "Write-in", PricePerUnit = 100m, Quantity = 2m })
+            .CreateAsync();
+
+        await _sales.CalculateOpportunityPriceAsync(opportunity.OpportunityId);
+        await _sales.CalculateQuotePriceAsync(quote);
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<QuoteDetail>(quoteLine), ParentId = quote });
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<SalesOrder>(order) });
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<Invoice>(invoice) });
+
+        Assert.Equal(200m, (await _fixture.Client.Entity<Opportunity>(opportunity.OpportunityId).Select(o => o.TotalAmount).RetrieveAsync())!.TotalAmount);
+        Assert.Equal(200m, (await _fixture.Client.Entity<Quote>(quote).Select(q => q.TotalAmount).RetrieveAsync())!.TotalAmount);
+        Assert.Equal(200m, (await _fixture.Client.Entity<SalesOrder>(order).Select(o => o.TotalAmount).RetrieveAsync())!.TotalAmount);
+        Assert.Equal(200m, (await _fixture.Client.Entity<Invoice>(invoice).Select(i => i.TotalAmount).RetrieveAsync())!.TotalAmount);
+    }
+
     private async Task<Account> CreateAccountAsync(string name)
     {
         var account = (await _fixture.Client.Entity<Account>()
