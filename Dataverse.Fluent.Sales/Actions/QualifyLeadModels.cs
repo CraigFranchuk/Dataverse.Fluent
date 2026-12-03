@@ -20,7 +20,7 @@ public class QualifyLeadRequest
 
     /// <summary>The status reason of the qualified lead: a <c>LeadStatus</c> value of the Qualified state.</summary>
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 
     /// <summary>
     /// An existing account or contact to make the customer of the created opportunity, instead of the account or

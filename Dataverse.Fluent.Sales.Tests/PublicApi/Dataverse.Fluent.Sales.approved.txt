@@ -17,25 +17,25 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public CancelSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OrderClose")]
-        public Dataverse.Fluent.Sales.Actions.OrderCloseRecord? OrderClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OrderCloseRecord OrderClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class CloseIncidentRequest
     {
         public CloseIncidentRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("IncidentResolution")]
-        public Dataverse.Fluent.Sales.Actions.IncidentResolutionRecord? IncidentResolution { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.IncidentResolutionRecord IncidentResolution { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class CloseQuoteRequest
     {
         public CloseQuoteRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteClose")]
-        public Dataverse.Fluent.Sales.Actions.QuoteCloseRecord? QuoteClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.QuoteCloseRecord QuoteClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class ColumnSetPayload
     {
@@ -59,7 +59,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseSubject")]
         public string? QuoteCloseSubject { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteId")]
-        public System.Guid QuoteId { get; set; }
+        public required System.Guid QuoteId { get; set; }
     }
     public class ConvertSalesOrderToInvoiceRequest
     {
@@ -67,7 +67,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("ColumnSet")]
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SalesOrderId")]
-        public System.Guid SalesOrderId { get; set; }
+        public required System.Guid SalesOrderId { get; set; }
     }
     public class CreatedEntityReference
     {
@@ -80,9 +80,9 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public FulfillSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OrderClose")]
-        public Dataverse.Fluent.Sales.Actions.OrderCloseRecord? OrderClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OrderCloseRecord OrderClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class IncidentResolutionRecord
     {
@@ -90,7 +90,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("incidentid@odata.bind")]
-        public string? IncidentODataBind { get; set; }
+        public required string IncidentODataBind { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string Subject { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("timespent")]
@@ -100,9 +100,9 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public LoseOpportunityRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityClose")]
-        public Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord? OpportunityClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord OpportunityClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class OpportunityCloseRecord
     {
@@ -114,7 +114,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("opportunityid@odata.bind")]
-        public string? OpportunityODataBind { get; set; }
+        public required string OpportunityODataBind { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -128,7 +128,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("@odata.type")]
         public string ODataType { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("salesorderid@odata.bind")]
-        public string? SalesOrderODataBind { get; set; }
+        public required string SalesOrderODataBind { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -148,7 +148,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("SourceCampaignId")]
         public System.Text.Json.Nodes.JsonObject? SourceCampaignId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class QualifyLeadResponse
     {
@@ -163,7 +163,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("quoteid@odata.bind")]
-        public string? QuoteODataBind { get; set; }
+        public required string QuoteODataBind { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -171,17 +171,17 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public WinOpportunityRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityClose")]
-        public Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord? OpportunityClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord OpportunityClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class WinQuoteRequest
     {
         public WinQuoteRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteClose")]
-        public Dataverse.Fluent.Sales.Actions.QuoteCloseRecord? QuoteClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.QuoteCloseRecord QuoteClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
 }
 namespace Dataverse.Fluent.Sales.Entities

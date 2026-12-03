@@ -771,6 +771,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
   `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
   gets nullable warnings.
+- Changed (**breaking**): the parameters an action needs are `required` members of its request class
+  ([#183](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/183)), so a request that leaves one out does not
+  compile. Before, it sent a zero or omitted the parameter: `new WinQuoteRequest()` posted `{"Status":0}`, and
+  `new ConvertSalesOrderToInvoiceRequest()` posted an empty `SalesOrderId`. The members are `Status` on
+  `QualifyLeadRequest`, `WinOpportunityRequest`, `LoseOpportunityRequest`, `CloseIncidentRequest`, `WinQuoteRequest`,
+  `CloseQuoteRequest`, `FulfillSalesOrderRequest` and `CancelSalesOrderRequest`; `QuoteId` and `SalesOrderId` on the
+  two convert requests; the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`),
+  which is no longer nullable; and its bind (`OpportunityODataBind`, `QuoteODataBind`, `SalesOrderODataBind`,
+  `IncidentODataBind`), now a non-nullable `string`. The short overloads already set all of them.
 - Fixed (**breaking**): `StateCode` and `StatusCode` on every model are nullable enums, and `SetFrom` writes a status
   reason that is set ([#182](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/182)). Both were non-nullable and
   marked `[DataverseReadOnly(DataverseOperation.Create)]`, which leaves a property out of creates and updates alike:

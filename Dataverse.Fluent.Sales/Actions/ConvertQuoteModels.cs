@@ -8,7 +8,7 @@ namespace Dataverse.Fluent.Sales.Actions;
 public class ConvertQuoteToSalesOrderRequest
 {
     [JsonPropertyName("QuoteId")]
-    public Guid QuoteId { get; set; }
+    public required Guid QuoteId { get; set; }
 
     /// <summary>The columns of the created order to return.</summary>
     [JsonPropertyName("ColumnSet")]

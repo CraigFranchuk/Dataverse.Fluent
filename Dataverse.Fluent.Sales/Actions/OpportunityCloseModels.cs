@@ -20,7 +20,7 @@ public class OpportunityCloseRecord
     public string? Description { get; set; }
 
     [JsonPropertyName("opportunityid@odata.bind")]
-    public string? OpportunityODataBind { get; set; }
+    public required string OpportunityODataBind { get; set; }
 }
 
 /// <summary>
@@ -29,10 +29,10 @@ public class OpportunityCloseRecord
 public class WinOpportunityRequest
 {
     [JsonPropertyName("OpportunityClose")]
-    public OpportunityCloseRecord? OpportunityClose { get; set; }
+    public required OpportunityCloseRecord OpportunityClose { get; set; }
 
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }
 
 /// <summary>
@@ -41,8 +41,8 @@ public class WinOpportunityRequest
 public class LoseOpportunityRequest
 {
     [JsonPropertyName("OpportunityClose")]
-    public OpportunityCloseRecord? OpportunityClose { get; set; }
+    public required OpportunityCloseRecord OpportunityClose { get; set; }
 
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }

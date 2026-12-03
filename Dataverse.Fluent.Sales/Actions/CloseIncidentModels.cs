@@ -17,7 +17,7 @@ public class IncidentResolutionRecord
     public int? TimeSpent { get; set; }
 
     [JsonPropertyName("incidentid@odata.bind")]
-    public string? IncidentODataBind { get; set; }
+    public required string IncidentODataBind { get; set; }
 }
 
 /// <summary>
@@ -26,8 +26,8 @@ public class IncidentResolutionRecord
 public class CloseIncidentRequest
 {
     [JsonPropertyName("IncidentResolution")]
-    public IncidentResolutionRecord? IncidentResolution { get; set; }
+    public required IncidentResolutionRecord IncidentResolution { get; set; }
 
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }

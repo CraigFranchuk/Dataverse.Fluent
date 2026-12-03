@@ -18,7 +18,7 @@ public class QuoteCloseRecord
 
     /// <summary>The quote to close, as <c>/quotes(&lt;id&gt;)</c>.</summary>
     [JsonPropertyName("quoteid@odata.bind")]
-    public string? QuoteODataBind { get; set; }
+    public required string QuoteODataBind { get; set; }
 }
 
 /// <summary>
@@ -27,11 +27,11 @@ public class QuoteCloseRecord
 public class WinQuoteRequest
 {
     [JsonPropertyName("QuoteClose")]
-    public QuoteCloseRecord? QuoteClose { get; set; }
+    public required QuoteCloseRecord QuoteClose { get; set; }
 
     /// <summary>The status reason of the won quote: a <c>QuoteStatus</c> value of the Won state.</summary>
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }
 
 /// <summary>
@@ -40,11 +40,11 @@ public class WinQuoteRequest
 public class CloseQuoteRequest
 {
     [JsonPropertyName("QuoteClose")]
-    public QuoteCloseRecord? QuoteClose { get; set; }
+    public required QuoteCloseRecord QuoteClose { get; set; }
 
     /// <summary>The status reason of the closed quote: a <c>QuoteStatus</c> value of the Closed state.</summary>
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }
 
 /// <summary>
@@ -67,7 +67,7 @@ public class OrderCloseRecord
 
     /// <summary>The order to close, as <c>/salesorders(&lt;id&gt;)</c>.</summary>
     [JsonPropertyName("salesorderid@odata.bind")]
-    public string? SalesOrderODataBind { get; set; }
+    public required string SalesOrderODataBind { get; set; }
 }
 
 /// <summary>
@@ -76,11 +76,11 @@ public class OrderCloseRecord
 public class FulfillSalesOrderRequest
 {
     [JsonPropertyName("OrderClose")]
-    public OrderCloseRecord? OrderClose { get; set; }
+    public required OrderCloseRecord OrderClose { get; set; }
 
     /// <summary>The status reason of the fulfilled order: a <c>SalesOrderStatus</c> value of the Fulfilled state.</summary>
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }
 
 /// <summary>
@@ -89,11 +89,11 @@ public class FulfillSalesOrderRequest
 public class CancelSalesOrderRequest
 {
     [JsonPropertyName("OrderClose")]
-    public OrderCloseRecord? OrderClose { get; set; }
+    public required OrderCloseRecord OrderClose { get; set; }
 
     /// <summary>The status reason of the canceled order: a <c>SalesOrderStatus</c> value of the Canceled state.</summary>
     [JsonPropertyName("Status")]
-    public int Status { get; set; }
+    public required int Status { get; set; }
 }
 
 /// <summary>
@@ -102,7 +102,7 @@ public class CancelSalesOrderRequest
 public class ConvertSalesOrderToInvoiceRequest
 {
     [JsonPropertyName("SalesOrderId")]
-    public Guid SalesOrderId { get; set; }
+    public required Guid SalesOrderId { get; set; }
 
     /// <summary>The columns of the created invoice to return.</summary>
     [JsonPropertyName("ColumnSet")]
