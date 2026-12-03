@@ -871,6 +871,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: the URL of an operation inside a `$batch` was read only up to its first space
+  ([#202](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/202)). The batch writes a URL as it was given, and
+  Dataverse reads raw spaces in it, so `AddGet("accounts?$filter=name eq 'Contoso'&$top=1")` was recorded with
+  `$filter` `name` and no `$top`, and `AddGet("accounts(name='Contoso Ltd')")` matched no route. The URL is now
+  everything between the method and the HTTP version.
 - Fixed: the library's read of a table's primary key column, made when a record is passed to an action or function,
   was answered by the fake with `<logicalname>id` before any route was consulted
   ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)). That is wrong for some tables (a task's key is
