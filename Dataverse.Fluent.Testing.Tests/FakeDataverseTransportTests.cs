@@ -371,6 +371,57 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task ANonSuccessResponse_IsThrown_AsTheHttpTransportThrowsIt()
+    {
+        // #200: it was returned as a success, so a retrieve read the error body as a blank record.
+        var fake = new FakeDataverseTransport();
+        var error = new JsonObject { ["error"] = new JsonObject { ["code"] = "0x80040217", ["message"] = "Account does not exist" } };
+        fake.OnGet("accounts(*)").RespondWithJson(error, HttpStatusCode.NotFound);
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => fake.CreateClient().Entity<Account>(AccountId).RetrieveAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+        Assert.Equal("0x80040217", ex.ErrorCode);
+        Assert.Contains("Account does not exist", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANonSuccessResponse_FromRespond_IsThrown()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.PreconditionFailed));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(
+            () => fake.CreateClient().Entity<Account>(AccountId).Set(a => a.Name, "X").UpdateAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, ex.StatusCode);
+        Assert.Single(fake.Requests);
+    }
+
+    [Fact]
+    public async Task ANotModifiedResponse_IsThrown_AsTheHttpTransportThrowsIt()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({AccountId})", ct: Ct));
+
+        Assert.Equal(HttpStatusCode.NotModified, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task ASuccessOtherThan200_IsStillReturned()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" }, HttpStatusCode.Created);
+
+        var result = await fake.CreateClient().Entity<Account>().Set(a => a.Name, "Contoso").ReturnRepresentation().CreateAsync(Ct);
+
+        Assert.Equal(AccountId, result.Entity!.AccountId);
+    }
+
+    [Fact]
     public async Task Throw_SimulatesAFailureThatNeverReachedDataverse()
     {
         var fake = new FakeDataverseTransport();

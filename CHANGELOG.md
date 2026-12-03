@@ -869,6 +869,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   quote-to-invoice example, which fulfils the order after invoicing it, is now run by an integration test: invoicing
   leaves the order active.
 
+### Dataverse.Fluent.Testing
+
+- Fixed: a route that answered with a status that is not a success returned it to the caller as a successful response
+  when the request was sent on its own ([#200](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/200)).
+  `RespondWithJson(errorBody, HttpStatusCode.NotFound)` made `RetrieveAsync` return a blank record instead of throwing,
+  while the same route inside a batch failed the operation. Such a response, from `RespondWithJson`, `RespondWithEntity`
+  or `Respond`, is now thrown as a `DataverseException` read from its body, as the HTTP transport throws it (304 Not
+  Modified included). **A test that relied on receiving the response now gets the exception.**
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an

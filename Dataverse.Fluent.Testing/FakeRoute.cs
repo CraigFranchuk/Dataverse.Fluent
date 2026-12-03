@@ -69,7 +69,9 @@ public sealed class FakeRoute
     }
 
     /// <summary>Queues a response built from the request.</summary>
-    /// <param name="responder">Builds the response. It may also throw, for example a <see cref="DataverseException"/>.</param>
+    /// <param name="responder">Builds the response. It may also throw, for example a <see cref="DataverseException"/>.
+    /// A response whose status is not a success is thrown as a <see cref="DataverseException"/>, as the HTTP transport
+    /// does.</param>
     public FakeRoute Respond(Func<FakeRequest, DataverseResponse> responder)
     {
         ArgumentNullException.ThrowIfNull(responder);
@@ -80,7 +82,9 @@ public sealed class FakeRoute
 
     /// <summary>Queues a response with a JSON body.</summary>
     /// <param name="body">The body; <see langword="null"/> responds without one.</param>
-    /// <param name="statusCode">The status code. Default: 200 OK.</param>
+    /// <param name="statusCode">The status code. Default: 200 OK. A status that is not a success, such as 404 with an
+    /// OData error body, is thrown as a <see cref="DataverseException"/> read from the body, as the HTTP transport
+    /// does; <see cref="RespondWithError"/> builds the usual error body for you.</param>
     public FakeRoute RespondWithJson(JsonNode? body, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
         // Serialized once: the response is created fresh for every request, and the caller may change the node later.

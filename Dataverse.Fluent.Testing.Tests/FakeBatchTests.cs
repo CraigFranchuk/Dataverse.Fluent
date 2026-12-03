@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Testing.Tests;
@@ -162,6 +163,22 @@ public class FakeBatchTests
         var result = await fake.CreateClient().Batch().AddRetrieve<Account>(AccountId).ExecuteAsync(Ct);
 
         var operation = Assert.Single(result.Results);
+        Assert.Equal(HttpStatusCode.NotFound, operation.StatusCode);
+        Assert.Contains("0x80040217", operation.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANonSuccessResponse_FailsTheOperation_WithItsBody()
+    {
+        // #200: the same route that throws outside a batch fails the operation inside one.
+        var fake = new FakeDataverseTransport();
+        var error = new JsonObject { ["error"] = new JsonObject { ["code"] = "0x80040217", ["message"] = "Not found" } };
+        fake.OnGet("accounts(*)").RespondWithJson(error, HttpStatusCode.NotFound);
+
+        var result = await fake.CreateClient().Batch().AddRetrieve<Account>(AccountId).ExecuteAsync(Ct);
+
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(BatchOperationOutcome.Failed, operation.Outcome);
         Assert.Equal(HttpStatusCode.NotFound, operation.StatusCode);
         Assert.Contains("0x80040217", operation.Body, StringComparison.Ordinal);
     }
