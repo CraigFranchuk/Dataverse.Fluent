@@ -239,14 +239,34 @@ public sealed class FakeDataverseTransport : IDataverseTransport
     private string DescribeUnmatched(FakeRequest request)
     {
         var message = new StringBuilder()
-            .Append("No route of the fake transport matches ").Append(request.Method).Append(' ').Append(request.Path);
+            .Append("No route of the fake transport matches ").Append(request.Method).Append(' ').Append(request.Path)
+            .Append(DescribeQuery(request));
         if (request.ContentId is { } contentId)
             message.Append(" (operation ").Append(contentId).Append(" of a $batch)");
         message.Append(". Add one, e.g. ").Append(SuggestRoute(request)).Append('.');
 
+        // A route whose method and path matched is the one the test most likely meant: say that its condition is why.
+        for (var i = _routes.Count - 1; i >= 0; i--)
+        {
+            if (_routes[i].IsRejectedByACondition(request))
+                message.AppendLine().Append(_routes[i]).Append(" matched the method and path, but its When condition did not.");
+        }
+
         message.AppendLine().Append("Routes: ");
         message.Append(_routes.Count == 0 ? "none" : string.Join(", ", _routes));
         return message.ToString();
+    }
+
+    // The decoded query options, as ?name=value&..., each value cut short so a long filter does not bury the message.
+    private static string DescribeQuery(FakeRequest request)
+    {
+        const int MaxValue = 200;
+        if (request.Query.Count == 0)
+            return string.Empty;
+
+        return "?" + string.Join("&", request.Query.Select(option => option.Value.Length > MaxValue
+            ? $"{option.Key}={option.Value[..MaxValue]}…"
+            : $"{option.Key}={option.Value}"));
     }
 
     private static string SuggestRoute(FakeRequest request)

@@ -31,6 +31,9 @@ public sealed class FakeRoute
     private readonly List<FakeRequest> _requests = [];
     private int _next;
 
+    // The conditions added with When; a predicate route's own predicate is not one of them.
+    private int _whenConditions;
+
     internal FakeRoute(FakeDataverseTransport transport, HttpMethod? method, string? pathPattern, Func<FakeRequest, bool>? predicate)
     {
         _transport = transport;
@@ -66,7 +69,10 @@ public sealed class FakeRoute
     {
         ArgumentNullException.ThrowIfNull(condition);
         lock (_transport.Sync)
+        {
             _conditions.Add(condition);
+            _whenConditions++;
+        }
         return this;
     }
 
@@ -179,10 +185,22 @@ public sealed class FakeRoute
         return Respond(_ => throw exception);
     }
 
-    /// <summary>Returns <c>METHOD pattern</c>.</summary>
-    public override string ToString() => $"{Method?.Method ?? "*"} {PathPattern ?? "(predicate)"}";
+    /// <summary>
+    /// Returns <c>METHOD pattern</c>, followed by <c>(when …)</c> for a route narrowed with <see cref="When"/>; a route
+    /// matched by a predicate is <c>* (predicate)</c>.
+    /// </summary>
+    public override string ToString()
+        => $"{Method?.Method ?? "*"} {PathPattern ?? "(predicate)"}{(_whenConditions > 0 ? " (when …)" : string.Empty)}";
 
     internal bool Matches(FakeRequest request)
+        => MatchesMethodAndPath(request) && _conditions.TrueForAll(c => c(request));
+
+    // Whether a route with a path pattern and When conditions matches the request's method and path but a condition
+    // rejects it, so the unmatched-request message can say which part did not match.
+    internal bool IsRejectedByACondition(FakeRequest request)
+        => _path != null && _whenConditions > 0 && MatchesMethodAndPath(request) && !_conditions.TrueForAll(c => c(request));
+
+    private bool MatchesMethodAndPath(FakeRequest request)
     {
         if (Method != null && Method != request.Method)
             return false;
@@ -192,9 +210,7 @@ public sealed class FakeRoute
         if (request.IsBatch && !_answersBatch)
             return false;
 
-        if (_path != null && !_path.IsMatch(request.Path))
-            return false;
-        return _conditions.TrueForAll(c => c(request));
+        return _path == null || _path.IsMatch(request.Path);
     }
 
     // Called under the transport's lock: records the request and picks its response.

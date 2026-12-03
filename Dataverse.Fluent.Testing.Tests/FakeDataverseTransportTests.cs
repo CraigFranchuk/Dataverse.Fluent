@@ -166,6 +166,47 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task AnUnmatchedRequest_NamesItsQuery_AndARouteWhoseConditionRejectedIt()
+    {
+        // #207: the message read "matches GET accounts ... Routes: GET accounts", hiding both the filter and the condition.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts").When(r => r.GetQueryOption("$filter") == "name eq 'x'").RespondWithEntities(Array.Empty<Account>());
+        fake.OnGet("contacts").RespondWithEntities(Array.Empty<Contact>());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Query<Account>().Where(a => a.Name == "y").Top(1).GetListAsync(Ct));
+
+        Assert.Contains("matches GET accounts?$filter=name eq 'y'&$top=1. Add one, e.g. fake.OnGet(\"accounts\").", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("GET accounts (when …) matched the method and path, but its When condition did not.", ex.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Routes: GET accounts (when …), GET contacts", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnUnmatchedRequest_WithALongQuery_IsCutShort()
+    {
+        var fake = new FakeDataverseTransport();
+        var name = new string('x', 1_000);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts?$filter=name eq '{name}'", ct: Ct));
+
+        Assert.Contains("…", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Routes: none", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARoute_DescribesItself()
+    {
+        var fake = new FakeDataverseTransport();
+
+        Assert.Equal("GET accounts", fake.OnGet("accounts").ToString());
+        Assert.Equal("GET accounts (when …)", fake.OnGet("accounts").When(_ => true).ToString());
+        Assert.Equal("* (predicate)", fake.On(_ => true).ToString());
+        Assert.Equal("* (predicate) (when …)", fake.On(_ => true).When(_ => true).ToString());
+    }
+
+    [Fact]
     public async Task ARouteWithoutAResponse_Throws()
     {
         var fake = new FakeDataverseTransport();

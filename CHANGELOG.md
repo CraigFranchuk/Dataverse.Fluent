@@ -871,6 +871,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Changed: the message for a request no route matches names the request's decoded query, marks a route narrowed with
+  `When` as `(when …)`, and says when a route matched the method and path but its condition rejected the request
+  ([#207](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/207)). It read *No route … matches GET accounts.
+  Routes: GET accounts* when a condition was what failed. `FakeRoute.ToString()` adds the `(when …)` marker.
 - Fixed: an operation in a `$batch` that no route matched did not fail the test when an earlier failure stopped the
   batch or its changeset before it ran ([#206](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/206)), so a
   test of a failure path passed whatever else the code put in the batch. The fake now finds a route for every
