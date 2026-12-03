@@ -4,13 +4,11 @@ using Dataverse.Fluent.Models;
 using Dataverse.Fluent.Sales;
 using Dataverse.Fluent.Sales.Actions;
 using Dataverse.Fluent.Sales.Entities;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Dataverse.Fluent.Sales.IntegrationTests;
 
 /// <summary>
-/// Integration tests for <see cref="SalesClient"/> typed action wrappers
-/// and <see cref="SalesServiceCollectionExtensions"/> DI registration.
+/// Integration tests for the <see cref="SalesClient"/> action wrappers. Registration is tested in the unit tests.
 /// </summary>
 [Collection("Dataverse Integration Tests")]
 public class SalesClientTests : IAsyncDisposable
@@ -31,92 +29,6 @@ public class SalesClientTests : IAsyncDisposable
     {
         _fixture = fixture;
         _sales = new SalesClient(_fixture.Client);
-    }
-
-    // ───────────────────────── SalesClient construction ─────────────────────────
-
-    [Fact]
-    public void SalesClient_ExposesDataverseClient()
-    {
-        Assert.NotNull(_sales.Dataverse);
-        Assert.Same(_fixture.Client, _sales.Dataverse);
-    }
-
-    [Fact]
-    public void SalesClient_NullDataverseClient_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => new SalesClient(null!));
-    }
-
-    // ───────────────────────── DI Registration ─────────────────────────
-
-    [Fact]
-    public void AddDynamicsSalesClient_RegistersSalesClient()
-    {
-        var services = new ServiceCollection();
-        var config = _fixture.Configuration;
-
-        // Register the Dataverse client first, then the SalesClient
-        services.AddDataverseClient(config.BaseUrl, () => Task.FromResult("fake-token"));
-        services.AddDynamicsSalesClient();
-
-        using var provider = services.BuildServiceProvider();
-        var salesClient = provider.GetService<SalesClient>();
-
-        Assert.NotNull(salesClient);
-        Assert.NotNull(salesClient.Dataverse);
-    }
-
-    [Fact]
-    public void AddDynamicsSalesClient_AllInOne_RegistersBothClients()
-    {
-        var services = new ServiceCollection();
-        var config = _fixture.Configuration;
-
-        services.AddDynamicsSalesClient(
-            config.BaseUrl,
-            () => Task.FromResult("fake-token"));
-
-        using var provider = services.BuildServiceProvider();
-
-        var salesClient = provider.GetService<SalesClient>();
-        var dataverseClient = provider.GetService<IDataverseClient>();
-
-        Assert.NotNull(salesClient);
-        Assert.NotNull(dataverseClient);
-    }
-
-    [Fact]
-    public void AddDynamicsSalesClient_WithServiceProviderTokenFactory_RegistersBothClients()
-    {
-        var services = new ServiceCollection();
-        var config = _fixture.Configuration;
-
-        services.AddDynamicsSalesClient(
-            config.BaseUrl,
-            sp => () => Task.FromResult("fake-token"));
-
-        using var provider = services.BuildServiceProvider();
-
-        var salesClient = provider.GetService<SalesClient>();
-        var dataverseClient = provider.GetService<IDataverseClient>();
-
-        Assert.NotNull(salesClient);
-        Assert.NotNull(dataverseClient);
-    }
-
-    [Fact]
-    public void AddDynamicsSalesClient_AllInOne_ReturnsHttpClientBuilder()
-    {
-        var services = new ServiceCollection();
-        var config = _fixture.Configuration;
-
-        var builder = services.AddDynamicsSalesClient(
-            config.BaseUrl,
-            () => Task.FromResult("fake-token"));
-
-        Assert.NotNull(builder);
-        Assert.IsAssignableFrom<IHttpClientBuilder>(builder);
     }
 
     // ───────────────────────── QualifyLead ─────────────────────────

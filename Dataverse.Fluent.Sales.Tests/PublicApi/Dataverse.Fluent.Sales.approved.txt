@@ -1362,11 +1362,6 @@ namespace Dataverse.Fluent.Sales
     public static class SalesServiceCollectionExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, Azure.Core.TokenCredential credential, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.IServiceProvider, System.Func<System.Threading.Tasks.Task<string>>> tokenProviderFactory, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddKeyedDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
     }
 }
