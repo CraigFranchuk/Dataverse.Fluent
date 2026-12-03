@@ -771,6 +771,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
   `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
   gets nullable warnings.
+- Fixed (**breaking**): `ConvertQuoteToSalesOrderAsync` and `ConvertSalesOrderToInvoiceAsync` returned a blank
+  `SalesOrder` or `Invoice` when the response held no record (no body, or `{}`)
+  ([#181](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/181)). The call looked successful, and the next step
+  sent its empty ID: `ConvertSalesOrderToInvoice {"SalesOrderId":"00000000-0000-0000-0000-000000000000"}`. They now
+  throw `JsonException` naming the action: *The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder:
+  it holds no record.*
 - Changed (**breaking**): `CalculatePriceRequest.Target` is a `JsonObject` built with `ActionRecord.Reference<T>(id)`,
   and `CalculatePriceTarget` is removed ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The
   target could name only an opportunity or a quote, and its `@odata.type` defaulted to `""`, which Dataverse rejects

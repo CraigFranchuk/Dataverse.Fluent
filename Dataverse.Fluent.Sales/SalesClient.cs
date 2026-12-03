@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.Sales.Actions;
@@ -353,6 +354,7 @@ public class SalesClient
     /// <param name="columns">The columns of the created order to return, by logical name. If null, all columns are returned.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created sales order.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual Task<SalesOrder> ConvertQuoteToSalesOrderAsync(
         Guid quoteId,
         IEnumerable<string>? columns = null,
@@ -368,6 +370,7 @@ public class SalesClient
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created sales order.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual async Task<SalesOrder> ConvertQuoteToSalesOrderAsync(ConvertQuoteToSalesOrderRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -377,7 +380,7 @@ public class SalesClient
             .WithRequest(request)
             .ExecuteAsync(ct).ConfigureAwait(false);
 
-        return order ?? new SalesOrder();
+        return Created(order, "ConvertQuoteToSalesOrder");
     }
 
     /// <summary>
@@ -484,6 +487,7 @@ public class SalesClient
     /// <param name="columns">The columns of the created invoice to return, by logical name. If null, all columns are returned.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created invoice.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual Task<Invoice> ConvertSalesOrderToInvoiceAsync(
         Guid salesOrderId,
         IEnumerable<string>? columns = null,
@@ -499,6 +503,7 @@ public class SalesClient
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created invoice.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual async Task<Invoice> ConvertSalesOrderToInvoiceAsync(ConvertSalesOrderToInvoiceRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -508,8 +513,13 @@ public class SalesClient
             .WithRequest(request)
             .ExecuteAsync(ct).ConfigureAwait(false);
 
-        return invoice ?? new Invoice();
+        return Created(invoice, "ConvertSalesOrderToInvoice");
     }
+
+    // Dataverse answers a conversion with the record it created. A response without one (no body, or {}) is not read as
+    // a blank record, whose empty ID the next step would send (#181).
+    private static T Created<T>(T? record, string action) where T : class
+        => record ?? throw new JsonException($"The response of '{action}' cannot be read as {typeof(T).Name}: it holds no record.");
 
     private static ColumnSetPayload ToColumnSet(IEnumerable<string>? columns)
         => columns != null
