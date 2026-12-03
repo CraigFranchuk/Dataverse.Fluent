@@ -871,6 +871,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: the fake resolved a request URL differently from the HTTP transport
+  ([#203](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/203)). A rooted URL that holds the API path,
+  `/api/data/v9.2/accounts?$top=1`, was recorded as `api/data/v9.2/accounts` and matched no route; a base path was
+  removed from `/api/data/v9.20/...` as a plain prefix; and an absolute URL longer than `System.Uri` accepts was not
+  resolved. The fake now follows the transport's rules, and a test checks that the two agree.
 - Fixed: the URL of an operation inside a `$batch` was read only up to its first space
   ([#202](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/202)). The batch writes a URL as it was given, and
   Dataverse reads raw spaces in it, so `AddGet("accounts?$filter=name eq 'Contoso'&$top=1")` was recorded with

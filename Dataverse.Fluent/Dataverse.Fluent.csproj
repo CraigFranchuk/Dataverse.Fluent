@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Dataverse.Fluent.Tests" />
+    <!-- Test-only: checks that the fake resolves URLs as RequestUrl does. The Testing package itself does not use internals. -->
+    <InternalsVisibleTo Include="Dataverse.Fluent.Testing.Tests" />
   </ItemGroup>
 
   <ItemGroup>
