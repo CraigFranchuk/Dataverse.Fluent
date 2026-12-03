@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent.Models;
@@ -52,6 +53,15 @@ namespace Dataverse.Fluent.Testing;
 /// </example>
 public sealed class FakeDataverseTransport : IDataverseTransport
 {
+    // How the HTTP transport writes a payload (the client's JsonDefaults.PayloadSerialization), so Body is the text it
+    // sends: characters such as ' & and non-ASCII letters unescaped. A payload holds JSON values already serialized, so
+    // only the encoder and indentation matter. RecordedBodyParityTests keeps the two in step.
+    internal static readonly JsonSerializerOptions PayloadText = new()
+    {
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private readonly List<FakeRoute> _routes = [];
     private readonly List<FakeRequest> _requests = [];
     private readonly List<FakeRequest> _operations = [];
@@ -143,7 +153,7 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         // Like the HTTP transport, a cancelled request is never sent.
         ct.ThrowIfCancellationRequested();
 
-        var body = request.Content is null ? request.Payload?.ToJsonString() : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        var body = request.Content is null ? request.Payload?.ToJsonString(PayloadText) : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var recorded = new FakeRequest(
             request.Method,
             request.Url,

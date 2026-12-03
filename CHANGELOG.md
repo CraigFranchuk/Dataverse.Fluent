@@ -878,6 +878,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   400; Dataverse answers the whole batch with 304 and no body. And the part of a top-level GET carried a Content-ID,
   which Dataverse's never does. A transport that wraps the fake now sees the response Dataverse sends; results read
   through `BatchBuilder` are unchanged.
+- Fixed: `FakeRequest.Body` of a JSON request was not the text the HTTP transport sends
+  ([#209](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/209)). It escaped characters the transport writes
+  as they are, so a name `O'Brien & Søn` was recorded as `O\u0027Brien \u0026 S\u00F8n` and
+  `Assert.Contains("O'Brien", request.Body)` failed. It is now written as the transport writes it.
 - Changed: the message for a request no route matches names the request's decoded query, marks a route narrowed with
   `When` as `(when …)`, and says when a route matched the method and path but its condition rejected the request
   ([#207](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/207)). It read *No route … matches GET accounts.
