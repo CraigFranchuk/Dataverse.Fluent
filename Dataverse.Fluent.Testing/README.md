@@ -41,7 +41,7 @@ To inject the fake through dependency injection, register the client it creates:
 
 A route matches a method and a path. The path is relative to the base URL, decoded, and without the query string:
 `accounts`, `accounts(00000000-0000-0000-0000-000000000001)`, `accounts/Microsoft.Dynamics.CRM.CreateMultiple`, `WhoAmI`.
-`*` matches any text, and case is ignored.
+`*` matches any text within one path segment, `**` matches any text including `/`, and case is ignored.
 
 ```csharp
 fake.OnGet("accounts")            // queries
@@ -50,6 +50,7 @@ fake.OnPost("accounts")           // creates
 fake.OnPatch("accounts(*)")       // updates and upserts
 fake.OnDelete("accounts(*)")      // deletes
 fake.OnPost("WinOpportunity")     // unbound actions
+fake.OnGet("accounts(*)/**")      // anything under a record: bound functions, related records
 fake.On(HttpMethod.Get, "...")    // any method
 fake.On(r => r.Path.EndsWith("/$ref"))   // any condition
 ```
@@ -144,7 +145,9 @@ Assert.Equal(3, creates.Count());
 ```
 
 Each batch operation has a `ContentId`, and its `Batch` property points to the batch it was part of. To answer the
-batch request yourself, for example to make the whole batch fail, add a route for `POST $batch`.
+batch request yourself, for example to make the whole batch fail, add a route for `POST $batch`. No other route
+answers a batch, so a catch-all such as `OnPost("*")` or `On(r => r.Method == HttpMethod.Post)` answers its operations,
+not the batch.
 
 The fake is thread-safe, so it also works with parallel bulk operations
 (`Bulk<T>().MaxDegreeOfParallelism(4)`).

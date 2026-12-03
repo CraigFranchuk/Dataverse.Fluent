@@ -25,6 +25,7 @@ public sealed class FakeRoute
 {
     private readonly FakeDataverseTransport _transport;
     private readonly Regex? _path;
+    private readonly bool _answersBatch;
     private readonly List<Func<FakeRequest, bool>> _conditions = [];
     private readonly List<Func<FakeRequest, DataverseResponse>> _responses = [];
     private readonly List<FakeRequest> _requests = [];
@@ -36,6 +37,7 @@ public sealed class FakeRoute
         Method = method;
         PathPattern = pathPattern;
         _path = pathPattern is null ? null : ToRegex(pathPattern);
+        _answersBatch = pathPattern is not null && pathPattern.TrimStart('/').Equals("$batch", StringComparison.OrdinalIgnoreCase);
         if (predicate != null)
             _conditions.Add(predicate);
     }
@@ -184,6 +186,12 @@ public sealed class FakeRoute
     {
         if (Method != null && Method != request.Method)
             return false;
+
+        // A $batch request is answered operation by operation unless a route names it: a wildcard or predicate route
+        // set up for other requests (OnPost("*"), On(r => r.Method == HttpMethod.Post)) must not answer it whole.
+        if (request.IsBatch && !_answersBatch)
+            return false;
+
         if (_path != null && !_path.IsMatch(request.Path))
             return false;
         return _conditions.TrueForAll(c => c(request));
@@ -225,11 +233,14 @@ public sealed class FakeRoute
             return (JsonObject)JsonNode.Parse(response.Message.Content.ReadAsStringAsync().GetAwaiter().GetResult())!;
     }
 
-    // "*" matches any text; everything else is literal and case-insensitive, as Dataverse's URLs are.
+    // "*" matches any text within one path segment and "**" any text at all; everything else is literal and
+    // case-insensitive, as Dataverse's URLs are.
     private static Regex ToRegex(string pattern)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
-        var escaped = Regex.Escape(pattern.TrimStart('/')).Replace("\\*", ".*", StringComparison.Ordinal);
+        var escaped = Regex.Escape(pattern.TrimStart('/'))
+            .Replace("\\*\\*", ".*", StringComparison.Ordinal)
+            .Replace("\\*", "[^/]*", StringComparison.Ordinal);
         return new Regex($"^{escaped}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 }

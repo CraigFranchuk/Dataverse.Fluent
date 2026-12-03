@@ -14,7 +14,7 @@ namespace Dataverse.Fluent.Testing;
 /// <remarks>
 /// <para>
 /// A route matches a method and a path (<see cref="FakeRequest.Path"/>: relative to the base URL, decoded, without the
-/// query), where <c>*</c> matches any text. When several routes match, the one added last answers, so a test can
+/// query), where <c>*</c> matches any text within one path segment and <c>**</c> any text at all. When several routes match, the one added last answers, so a test can
 /// override a route set up for every test. A request that no route matches throws <see cref="InvalidOperationException"/>
 /// naming the request and the routes, so a test cannot pass on a request it did not expect. A response whose status is
 /// not a success is thrown as a <see cref="DataverseException"/>, as the HTTP transport throws it.
@@ -23,7 +23,8 @@ namespace Dataverse.Fluent.Testing;
 /// A <c>$batch</c> request is split into its operations. Each is recorded (see <see cref="Operations"/>) and answered by
 /// the routes like a request of its own, and the answers are returned as the multipart response Dataverse sends: a
 /// changeset with a failed operation reports that failure, and without <c>ContinueOnError</c> the batch stops at the first
-/// failure. Add a route for <c>POST $batch</c> to answer the batch request yourself instead.
+/// failure. Add a route for <c>POST $batch</c> to answer the batch request yourself instead; no other route answers it,
+/// so a wildcard or predicate route set up for other requests does not.
 /// </para>
 /// <para>
 /// The first time a record of a table is passed to an action or function, the library reads the table's primary key
@@ -105,8 +106,10 @@ public sealed class FakeDataverseTransport : IDataverseTransport
 
     /// <summary>Adds a route for requests with <paramref name="method"/> and a path matching <paramref name="pathPattern"/>.</summary>
     /// <param name="method">The HTTP method.</param>
-    /// <param name="pathPattern">The path relative to the base URL, without the query; <c>*</c> matches any text and
-    /// the comparison ignores case. For example <c>accounts</c>, <c>accounts(*)</c> or <c>WhoAmI</c>.</param>
+    /// <param name="pathPattern">The path relative to the base URL, without the query; <c>*</c> matches any text
+    /// within one path segment, <c>**</c> any text including <c>/</c>, and the comparison ignores case. For example
+    /// <c>accounts</c>, <c>accounts(*)</c>, <c>accounts(*)/**</c> or <c>WhoAmI</c>. Only <c>$batch</c> itself matches
+    /// a batch request.</param>
     public FakeRoute On(HttpMethod method, string pathPattern)
     {
         ArgumentNullException.ThrowIfNull(method);
