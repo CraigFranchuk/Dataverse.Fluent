@@ -871,6 +871,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Changed (**breaking**): a route's path pattern is compared with its case
+  ([#205](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/205)). Routes ignored case, so code that sent
+  `Accounts` or `whoami` passed against the fake. Checked on 2026-12-03, Dataverse answers an entity set, function,
+  bound function namespace or name, parameter, navigation property or key name in another case with 404 or 400
+  (`0x80060888`). A new contract test pins this.
 - Changed (**breaking**): `*` in a route's path pattern matches within one path segment, and the new `**` matches any
   text including `/` ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). `OnGet("accounts(*)")`,
   documented for retrieves, also answered a bound function such as
