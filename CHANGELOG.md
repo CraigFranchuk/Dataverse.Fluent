@@ -750,6 +750,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Added: `FunctionBuilder<TResponse>.ToRequest()`, so a function can be queued in a batch from its builder, as an
   action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(client.Function<T>(name).WithParameter(...).ToRequest())`. It is a GET, so it is added
   at the top level of the batch.
+- Fixed: a polymorphic lookup in the record an action or a function returns was read without its table, so the record
+  could not be written back ([#178](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/178)). Dataverse returns
+  `_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname` on an action's response only when the request asks for
+  it (checked 2026-12-02 with `ConvertQuoteToSalesOrder` and `ConvertSalesOrderToInvoice`), and actions and functions
+  did not ask. A `DataverseReference` read without its table made `SetFrom(record).UpdateAsync()` throw. Actions and
+  functions whose response is read as a mapped record with a polymorphic lookup, or a collection of one, now send
+  `Prefer: odata.include-annotations="Microsoft.Dynamics.CRM.lookuplogicalname"`, as queries already did. This includes
+  their `ToRequest()` for batches. In `Dataverse.Fluent.Sales`, the orders and invoices that `ConvertQuoteToSalesOrderAsync`
+  and `ConvertSalesOrderToInvoiceAsync` return now carry their customer's and owner's table.
 
 ### Dataverse.Fluent.Sales
 

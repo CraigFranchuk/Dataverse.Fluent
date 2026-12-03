@@ -22,6 +22,32 @@ namespace Dataverse.Fluent.Builders;
 /// </remarks>
 internal static class OperationResponse
 {
+    /// <summary>
+    /// The <c>Prefer</c> value an action or a function must send for its response to be read as
+    /// <paramref name="responseType"/>, or <see langword="null"/> when it needs none: the lookup table annotation when
+    /// the response is a mapped record, or a collection of one, with a polymorphic lookup. Without it a
+    /// <see cref="DataverseReference"/> is read without its table and cannot be written back.
+    /// </summary>
+    /// <remarks>
+    /// Checked on 2026-12-02 (#178): <c>ConvertQuoteToSalesOrder</c> and <c>ConvertSalesOrderToInvoice</c> return
+    /// <c>_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname</c> and the owner's only when the preference is
+    /// sent, with all columns or a partial column set. Functions accept it (<c>InitializeFrom</c>,
+    /// <c>RetrieveUserQueues</c>), but no function was found that returns a lookup value, so its effect there is
+    /// unverified.
+    /// </remarks>
+    public static string? PreferenceFor(Type responseType)
+    {
+        var type = Nullable.GetUnderlyingType(responseType) ?? responseType;
+        if (IsRawJson(type) || type == typeof(string))
+            return null;
+
+        var typeInfo = JsonDefaults.CaseInsensitive.GetTypeInfo(type);
+        if (typeInfo.Kind == JsonTypeInfoKind.Enumerable && typeInfo.ElementType is { } element)
+            type = Nullable.GetUnderlyingType(element) ?? element;
+
+        return DataverseTypeMapping.IsMapped(type) ? ODataPaging.IncludeAnnotationsPreference(type, formattedValues: false) : null;
+    }
+
     /// <summary>Reads <paramref name="response"/> as <typeparamref name="T"/>.</summary>
     /// <exception cref="JsonException">The body cannot be read as <typeparamref name="T"/>.</exception>
     public static async Task<T?> ReadAsync<T>(DataverseResponse response, string operation, CancellationToken ct)
