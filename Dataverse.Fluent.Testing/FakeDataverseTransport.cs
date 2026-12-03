@@ -16,7 +16,8 @@ namespace Dataverse.Fluent.Testing;
 /// A route matches a method and a path (<see cref="FakeRequest.Path"/>: relative to the base URL, decoded, without the
 /// query), where <c>*</c> matches any text. When several routes match, the one added last answers, so a test can
 /// override a route set up for every test. A request that no route matches throws <see cref="InvalidOperationException"/>
-/// naming the request and the routes, so a test cannot pass on a request it did not expect.
+/// naming the request and the routes, so a test cannot pass on a request it did not expect. A response whose status is
+/// not a success is thrown as a <see cref="DataverseException"/>, as the HTTP transport throws it.
 /// </para>
 /// <para>
 /// A <c>$batch</c> request is split into its operations. Each is recorded (see <see cref="Operations"/>) and answered by
@@ -211,7 +212,15 @@ public sealed class FakeDataverseTransport : IDataverseTransport
                 $"The route {route} matched {request} but has no response. Add one with RespondWith…, RespondWithError or Throw.");
         }
 
-        return responder(request);
+        var response = responder(request);
+        if (response.Message.IsSuccessStatusCode)
+            return response;
+
+        // A transport returns only successes, and the HTTP transport throws any other status as a DataverseException
+        // (304 Not Modified included), so a route that answers with one fails the request the same way. Inside a
+        // $batch, Execute turns the exception back into the operation's failed part.
+        using (response)
+            throw DataverseException.CreateAsync(response.Message).GetAwaiter().GetResult();
     }
 
     private string DescribeUnmatched(FakeRequest request)

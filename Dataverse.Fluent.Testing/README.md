@@ -107,6 +107,10 @@ Assert.Equal(HttpStatusCode.PreconditionFailed, ex.StatusCode);
 
 The exception has the status code, `ErrorCode`, message and an `ActivityId`, the same as one from the HTTP transport.
 
+Any response whose status is not a success is thrown the same way, as the HTTP transport throws it, whichever method
+queued it: `RespondWithJson(errorBody, HttpStatusCode.NotFound)` throws a `DataverseException` read from `errorBody`.
+Inside a batch the operation fails instead.
+
 ## Assertions
 
 `fake.Requests` lists every request in the order it was sent, and `route.Requests` lists the requests one route
