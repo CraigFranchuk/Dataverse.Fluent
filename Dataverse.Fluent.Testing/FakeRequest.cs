@@ -61,8 +61,8 @@ public sealed class FakeRequest
     /// change the request.</summary>
     public JsonObject? Payload { get; }
 
-    /// <summary>The body as text, or <see langword="null"/> for a request without one. For a <c>$batch</c> request it is
-    /// the multipart body.</summary>
+    /// <summary>The body as text, as the HTTP transport sends it, or <see langword="null"/> for a request without one.
+    /// For a <c>$batch</c> request it is the multipart body.</summary>
     public string? Body { get; }
 
     /// <summary>The operation's Content-ID inside a <c>$batch</c>, or <see langword="null"/> for a request sent on its own.</summary>
