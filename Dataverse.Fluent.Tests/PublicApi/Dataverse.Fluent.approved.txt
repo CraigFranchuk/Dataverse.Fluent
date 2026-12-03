@@ -707,6 +707,7 @@ namespace Dataverse.Fluent.Models
         Failed = 1,
         RolledBack = 2,
         NotExecuted = 3,
+        ChangesetFailed = 4,
     }
     public class BatchOperationResult
     {

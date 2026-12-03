@@ -659,10 +659,25 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     exception for every rolled-back or not-executed operation too, often ahead of the cause. `FailedOperations` lists
     the rejected operations first, then the others.
   - `Message` names each rejected operation with its Dataverse error and counts the rest. It listed status codes only.
-  - `BatchOperationResult.Outcome` (`Succeeded`, `Failed`, `RolledBack`, `NotExecuted`) replaces `WasRolledBack`. A
-    not-executed operation could be told from a 424 Dataverse returned only by the text of its `Body`. The
-    constructor's `wasRolledBack` parameter is now `outcome`; left out, the outcome follows from the status code.
+  - `BatchOperationResult.Outcome` (`Succeeded`, `Failed`, `RolledBack`, `NotExecuted`, `ChangesetFailed`) replaces
+    `WasRolledBack`. A not-executed operation could be told from a 424 Dataverse returned only by the text of its
+    `Body`. The constructor's `wasRolledBack` parameter is now `outcome`; left out, the outcome follows from the
+    status code.
     **Replace `op.WasRolledBack` with `op.Outcome == BatchOperationOutcome.RolledBack`.**
+
+- Fixed: a batch response could be reported against the wrong operation
+  ([#159](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/159)). The parts of a `$batch` response were
+  flattened into one list and matched to operations mostly by position.
+  - A response part that could not be read was dropped, so every later operation was given the response of the one
+    after it, and could be reported as a success with another operation's body. The part now keeps its place and its
+    operation is reported as `NotExecuted`.
+  - A changeset that returned fewer parts than it has operations took the response of the next changeset or GET.
+    Responses are now matched changeset by changeset, and inside a changeset by `Content-ID`.
+  - A changeset error that named no operation of the changeset was reported as the failure of its first operation,
+    with the others rolled back. Every operation of the changeset now reports the error with the new outcome
+    `BatchOperationOutcome.ChangesetFailed`, and `BatchOperationException` holds one inner exception for the
+    changeset. Dataverse does name the operation (checked 2026-12-02), so this affects only a response another
+    service or a test double produces.
 
 ### Dataverse.Fluent.Schema
 
