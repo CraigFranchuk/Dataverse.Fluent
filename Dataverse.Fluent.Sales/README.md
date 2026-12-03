@@ -115,6 +115,12 @@ An option your organisation added has no enum member. It is still read, as its n
 `(LeadStatus)100000001`. `Incident.CaseTypeCode`, `Incident.SeverityCode`, `Opportunity.PriorityCode` and
 `Opportunity.SalesStageCode` stay `int?`, because their options are placeholders that each organisation defines.
 
+`StateCode` and `StatusCode` are nullable, so a record read without them has neither. `SetFrom` writes a status reason
+that is set: on a create, one of the state a new record starts in, such as `LeadStatus.Contacted`. It never writes the
+state, which Dataverse sets on a new record and changes through the table's action (`WinOpportunity`, `CloseIncident`
+and the other `SalesClient` methods). Where Dataverse allows a plain update to change it, set both explicitly:
+`Set(q => q.StateCode, QuoteState.Active).Set(q => q.StatusCode, QuoteStatus.InProgressActive)`.
+
 Date-only columns (`Opportunity.EstimatedCloseDate` and `ActualCloseDate`, `Quote.ExpiresOn` and `ClosedOn`,
 `Invoice.DueDate`, `Product.ValidFromDate` and `ValidToDate`) are
 `DateOnly?`, the only form Dataverse accepts for them. Columns Dataverse sets itself, such as `FullName`, the quote's

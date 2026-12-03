@@ -771,6 +771,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
   `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
   gets nullable warnings.
+- Fixed (**breaking**): `StateCode` and `StatusCode` on every model are nullable enums, and `SetFrom` writes a status
+  reason that is set ([#182](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/182)). Both were non-nullable and
+  marked `[DataverseReadOnly(DataverseOperation.Create)]`, which leaves a property out of creates and updates alike:
+  `new Lead { StatusCode = LeadStatus.Contacted }` was created as New without an error, a record read with a
+  `$select` that left out `statecode` read as `Open` or `Active`, and a new `Product` read as `Active` with the
+  status reason `Draft`. Now an unread state or status reason is `null`. `StatusCode` has no marker, so `SetFrom`
+  sends it on create and update when it is set. `StateCode` is marked `CreateAndUpdate` and is still never sent: it
+  cannot be set on create, and Dataverse rejects even an unchanged `statecode` on a resolved case ("use the
+  CloseIncidentRequest message instead"). Checked against Dataverse on 2026-12-03: a status reason of the state a
+  new record starts in is accepted on create for every table, one of another state is rejected ("3 is not a valid
+  status code for state code LeadState.Open"), and an unchanged one is accepted on update, a won opportunity and a
+  resolved case included. Code that compares or casts these properties as non-nullable needs `?.Value` or a nullable
+  type, such as `new OpportunityStatus?[] { ... }.Contains(o.StatusCode)` in a filter. `Product.PriceLevelId` keeps
+  its marker, because Dataverse accepts it only once the product exists; its documentation now says to set it with
+  `Set`.
 - Fixed (**breaking**): `ConvertQuoteToSalesOrderAsync` and `ConvertSalesOrderToInvoiceAsync` returned a blank
   `SalesOrder` or `Invoice` when the response held no record (no body, or `{}`)
   ([#181](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/181)). The call looked successful, and the next step
