@@ -31,12 +31,13 @@ Invoice invoice = await sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId
 await sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Partial);
 ```
 
-The conversions return the created record as a model. Pass `columns` to return only the columns you need.
+The conversions return the created record as a model. Pass `columns` to return only the columns you need. Invoicing
+an order leaves it active, so it can be fulfilled afterwards, as here.
 
 ### Parameters the short forms do not offer
 
-Each action also has an overload that takes its request object, which carries every parameter the action has. The
-short form calls it, so both send the same request:
+Each action also has an overload that takes its request object, which carries the parameters the short form leaves
+out. The short form calls it, so both send the same request:
 
 ```csharp
 // Qualify a lead for an account that already exists
