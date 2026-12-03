@@ -25,6 +25,10 @@ public sealed class EntityWriteBuilder<T>
     // filtered when the operation is known, because the attribute's rules depend on it.
     private readonly HashSet<string> _setFromProperties = new(StringComparer.Ordinal);
 
+    // Payload properties written by Set, SetLookup and the like. They are always sent, and SetFrom does not copy over
+    // them, so an explicit value wins whichever call came first.
+    private readonly HashSet<string> _explicitProperties = new(StringComparer.Ordinal);
+
     // Polymorphic lookups copied by SetFrom whose reference cannot be bound (see UnwritableReferences), with the error
     // that writing them raises. Like read-only filtering, the decision waits for the operation: a lookup that is
     // read-only for it is not sent, so it is not an error.
@@ -105,8 +109,7 @@ public sealed class EntityWriteBuilder<T>
     {
         // An explicitly set value is always sent, even for a [DataverseReadOnly] property, and replaces a lookup
         // SetFrom could not write.
-        _setFromProperties.Remove(logicalName);
-        _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(logicalName, StringComparer.Ordinal));
+        MarkExplicit(logicalName);
 
         if (value != null)
         {
@@ -182,7 +185,7 @@ public sealed class EntityWriteBuilder<T>
                 // A property with its own [JsonConverter] is written as SetFrom writes it.
                 if (EntityPayload.TrySerializeWithPropertyConverter(typeof(T), property, value, out var converted))
                 {
-                    _setFromProperties.Remove(column);
+                    MarkExplicit(column);
                     _payload[column] = converted;
                     return this;
                 }
@@ -329,7 +332,8 @@ public sealed class EntityWriteBuilder<T>
     /// leave out properties marked for Create. Every operation that can update a record
     /// (<see cref="UpdateAsync"/> and the default upsert) leaves out properties marked for Create or Update, so
     /// a create-only marker such as the one on <c>statecode</c> never sends a default value over an existing record.
-    /// Values set explicitly with <see cref="Set(string, object?)"/> are always sent.
+    /// Values set explicitly with <see cref="Set(string, object?)"/>, <c>SetLookup</c> and the like are always sent,
+    /// and are kept whether they were set before or after <c>SetFrom</c>: <c>SetFrom</c> does not copy over them.
     /// </summary>
     public EntityWriteBuilder<T> SetFrom(T entity)
     {
@@ -408,7 +412,8 @@ public sealed class EntityWriteBuilder<T>
             // An excluded lookup is not sent. One that no operation leaves out (no read-only marker, or read-only
             // filtering turned off) is sent whatever the operation, so its error is thrown now, before the builder
             // changes; only one with a read-only marker waits for the operation.
-            unwritable = references.Found.FindAll(found => exclude?.Contains(found.Member.WriteName) != true);
+            unwritable = references.Found.FindAll(found => exclude?.Contains(found.Member.WriteName) != true
+                && !found.Member.WriteNames.Any(_explicitProperties.Contains));
             foreach (var (member, error) in unwritable)
             {
                 if (!excludeReadOnly || !EntityPayload.IsReadOnlyForAny(typeof(T), member, AnyOperation))
@@ -420,7 +425,7 @@ public sealed class EntityWriteBuilder<T>
         {
             foreach (var prop in obj)
             {
-                if (exclude?.Contains(prop.Key) == true)
+                if (exclude?.Contains(prop.Key) == true || _explicitProperties.Contains(prop.Key))
                     continue;
 
                 _payload[prop.Key] = prop.Value?.DeepClone();
@@ -441,6 +446,33 @@ public sealed class EntityWriteBuilder<T>
         }
 
         return this;
+    }
+
+    // Records a name written explicitly. A polymorphic lookup is one column under several names: setting one replaces
+    // the others SetFrom copied, which Dataverse would otherwise receive as two values for the column, and none of them
+    // is copied by a later SetFrom.
+    private void MarkExplicit(string name)
+    {
+        _explicitProperties.Add(name);
+        _setFromProperties.Remove(name);
+        _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(name, StringComparer.Ordinal));
+
+        foreach (var member in EntityTypeMetadata.For(typeof(T)).Members)
+        {
+            if (member.Kind != EntityMemberKind.PolymorphicLookup || !member.WriteNames.Contains(name, StringComparer.Ordinal))
+                continue;
+
+            foreach (var other in member.WriteNames)
+            {
+                if (other != name && !_explicitProperties.Contains(other))
+                {
+                    _payload.Remove(other);
+                    _setFromProperties.Remove(other);
+                }
+            }
+
+            _explicitProperties.UnionWith(member.WriteNames);
+        }
     }
 
     // The payload for the operations: a copy of the builder's, without the properties copied by SetFrom that are marked
