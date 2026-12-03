@@ -87,11 +87,11 @@ public class FakeBatchTests
             .ExecuteAsync(Ct);
 
         Assert.False(result.AllSucceeded);
-        Assert.True(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[1].StatusCode);
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
-        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions, e => e is DataverseException { ErrorCode: not null }));
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
         Assert.Equal("0x80040237", error.ErrorCode);
         Assert.NotNull(error.ActivityId);
     }

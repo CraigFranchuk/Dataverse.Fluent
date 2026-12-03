@@ -427,12 +427,35 @@ var result = await client.Batch()
     .ExecuteAsync();
 
 foreach (var op in result.Results)
-    Console.WriteLine($"{op.ContentId}: {(int)op.StatusCode} {(op.WasRolledBack ? "(rolled back)" : "")}");
+    Console.WriteLine($"{op.ContentId}: {op.Outcome} {(int)op.StatusCode}");
 
-result.ThrowIfAnyFailed();
+result.ThrowIfAnyFailed(); // BatchOperationException when any operation did not succeed
 ```
 
-When one operation in a changeset fails, the others report HTTP 424 with `WasRolledBack = true`.
+Each result has an `Outcome`:
+
+| `Outcome` | Meaning |
+|-----------|---------|
+| `Succeeded` | Dataverse applied the operation. |
+| `Failed` | Dataverse rejected the operation. `StatusCode` and `Body` are its response. |
+| `RolledBack` | Another operation in the same changeset failed, so this one was undone. It has no response of its own and reports HTTP 424. |
+| `NotExecuted` | The batch stopped at an earlier failure (without `ContinueOnError()`), so this one never ran. It reports HTTP 424. |
+
+`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold one `DataverseException` for each
+operation Dataverse rejected, so the first is the cause; `FailedOperations` also lists the operations rolled back or
+not executed as a consequence.
+
+```csharp
+try
+{
+    result.ThrowIfAnyFailed();
+}
+catch (BatchOperationException ex)
+{
+    foreach (DataverseException error in ex.InnerExceptions)
+        Console.WriteLine($"{error.StatusCode} {error.ErrorCode}: {error.Message}");
+}
+```
 
 Any write builder can produce its request without sending it, so a batch supports alternate keys, ETags, lookups and
 actions as well:

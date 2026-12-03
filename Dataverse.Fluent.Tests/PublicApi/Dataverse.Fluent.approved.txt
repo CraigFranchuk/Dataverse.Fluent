@@ -699,17 +699,25 @@ namespace Dataverse.Fluent.Models
     public class BatchOperationException : System.AggregateException
     {
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Models.BatchOperationResult> FailedOperations { get; }
+        public override string Message { get; }
+    }
+    public enum BatchOperationOutcome
+    {
+        Succeeded = 0,
+        Failed = 1,
+        RolledBack = 2,
+        NotExecuted = 3,
     }
     public class BatchOperationResult
     {
-        public BatchOperationResult(int contentId, System.Net.HttpStatusCode statusCode, string body, System.Guid? entityId = default, string? location = null, bool wasRolledBack = false) { }
+        public BatchOperationResult(int contentId, System.Net.HttpStatusCode statusCode, string body, System.Guid? entityId = default, string? location = null, Dataverse.Fluent.Models.BatchOperationOutcome? outcome = default) { }
         public string Body { get; }
         public int ContentId { get; }
         public System.Guid? EntityId { get; }
         public bool IsSuccess { get; }
         public string? Location { get; }
+        public Dataverse.Fluent.Models.BatchOperationOutcome Outcome { get; }
         public System.Net.HttpStatusCode StatusCode { get; }
-        public bool WasRolledBack { get; }
         public T? GetEntity<T>() { }
     }
     public readonly struct BatchReference

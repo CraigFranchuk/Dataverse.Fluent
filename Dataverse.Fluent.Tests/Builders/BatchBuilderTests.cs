@@ -861,7 +861,7 @@ public class BatchBuilderTests
     }
 
     [Fact]
-    public void ThrowIfAnyFailed_WithSingleFailure_ThrowsDataverseException()
+    public void ThrowIfAnyFailed_WithSingleFailure_ThrowsBatchOperationExceptionWithThatError()
     {
         var result = new BatchResult(
         [
@@ -869,8 +869,14 @@ public class BatchBuilderTests
             new BatchOperationResult(2, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"bad\"}}")
         ]);
 
-        var ex = Assert.Throws<DataverseException>(result.ThrowIfAnyFailed);
-        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        // The same exception type whatever the number of failures (#158).
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal("0x1", error.ErrorCode);
+        Assert.Equal(2, Assert.Single(ex.FailedOperations).ContentId);
+        Assert.Equal("1 of 2 batch operation(s) did not succeed. Content-ID 2 failed with 400 BadRequest: bad (ErrorCode: 0x1).", ex.Message);
     }
 
     [Fact]
@@ -892,6 +898,56 @@ public class BatchBuilderTests
         Assert.Contains("Content-ID 3", ex.Message);
         Assert.Equal(1, ex.FailedOperations[0].ContentId);
         Assert.Equal(3, ex.FailedOperations[1].ContentId);
+    }
+
+    [Fact]
+    public void ThrowIfAnyFailed_ListsTheRejectedOperationFirst_AheadOfItsConsequences()
+    {
+        // A changeset of two whose second operation Dataverse rejected, then an operation the batch never reached.
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.FailedDependency, "", outcome: BatchOperationOutcome.RolledBack),
+            new BatchOperationResult(2, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"the real cause\"}}"),
+            new BatchOperationResult(3, HttpStatusCode.FailedDependency, "No response", outcome: BatchOperationOutcome.NotExecuted)
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        // Only the operation Dataverse rejected is an error; the others are its consequences.
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
+        Assert.Equal("0x1", error.ErrorCode);
+        Assert.Equal([2, 1, 3], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.Equal(
+            "3 of 3 batch operation(s) did not succeed. Content-ID 2 failed with 400 BadRequest: the real cause (ErrorCode: 0x1). " +
+            "1 operation(s) in the same changeset were rolled back. 1 operation(s) have no response: the batch stopped at the failure.",
+            ex.Message);
+    }
+
+    [Fact]
+    public void ThrowIfAnyFailed_WhenNoOperationHasAResponse_HasNoInnerExceptions()
+    {
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.FailedDependency, "No response", outcome: BatchOperationOutcome.NotExecuted)
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        Assert.Empty(ex.InnerExceptions);
+        Assert.Equal("1 of 1 batch operation(s) did not succeed. 1 operation(s) have no response: the batch response could not be read.", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, BatchOperationOutcome.Succeeded)]
+    [InlineData(HttpStatusCode.NoContent, BatchOperationOutcome.Succeeded)]
+    [InlineData(HttpStatusCode.NotFound, BatchOperationOutcome.Failed)]
+    [InlineData(HttpStatusCode.FailedDependency, BatchOperationOutcome.Failed)] // a 424 Dataverse itself returned
+    public void AResultBuiltWithoutAnOutcome_TakesItFromTheStatus(HttpStatusCode status, BatchOperationOutcome expected)
+    {
+        var result = new BatchOperationResult(1, status, "");
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(expected == BatchOperationOutcome.Succeeded, result.IsSuccess);
     }
 
     // ───────────────────────── Transactional changeset failure correlation (#3) ─────────────────────────
@@ -937,13 +993,13 @@ public class BatchBuilderTests
         // The failing operation carries the actual error.
         Assert.Equal(2, result.Results[1].ContentId);
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[1].StatusCode);
-        Assert.False(result.Results[1].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[1].Outcome);
 
         // The siblings are reported as rolled back (HTTP 424 Failed Dependency).
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[0].StatusCode);
-        Assert.True(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[2].StatusCode);
-        Assert.True(result.Results[2].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[2].Outcome);
 
         Assert.False(result.AllSucceeded);
     }
@@ -978,7 +1034,8 @@ public class BatchBuilderTests
             .ExecuteAsync();
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
-        var failed = ex.InnerExceptions.Cast<DataverseException>().Single(e => e.StatusCode == HttpStatusCode.BadRequest);
+        // The rolled-back sibling is not an error of its own.
+        var failed = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
         Assert.Equal("7d1a2f8e-0000-4000-8000-000000000002", failed.ActivityId);
         Assert.Equal("0x80040265", failed.ErrorCode);
     }
@@ -1078,14 +1135,14 @@ public class BatchBuilderTests
 
         // First changeset: op 1 failed, op 2 rolled back.
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
-        Assert.False(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[1].StatusCode);
-        Assert.True(result.Results[1].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[1].Outcome);
 
         // Second, independent changeset succeeded.
         Assert.Equal(3, result.Results[2].ContentId);
         Assert.Equal(HttpStatusCode.NoContent, result.Results[2].StatusCode);
-        Assert.False(result.Results[2].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Succeeded, result.Results[2].Outcome);
     }
 
     // ───────────────────────── Intra-changeset content-id references (#7) ─────────────────────────

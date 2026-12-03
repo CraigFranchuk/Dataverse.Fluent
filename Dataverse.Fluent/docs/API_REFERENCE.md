@@ -167,7 +167,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()` |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation |
-| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `StatusCode`, `Body`, `EntityId`, `WasRolledBack`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
+| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
 
 ## Related records
 
@@ -278,8 +278,9 @@ ready-made fake: see its [README](../../Dataverse.Fluent.Testing/README.md).
 ## Errors
 
 `DataverseException`: `StatusCode`, `ErrorCode`, `ActivityId`, `InnerError`, `RawResponse` and `Message`.
-`BatchResult.ThrowIfAnyFailed()` throws it for one failed operation, or a `BatchOperationException` (with
-`FailedOperations`) for several. See [Error Handling](ERROR_HANDLING.md).
+`BatchResult.ThrowIfAnyFailed()` throws a `BatchOperationException` when any operation did not succeed: its
+`InnerExceptions` hold a `DataverseException` for each operation Dataverse rejected, and `FailedOperations` also lists
+those rolled back or not executed. See [Error Handling](ERROR_HANDLING.md).
 
 ## Telemetry
 
