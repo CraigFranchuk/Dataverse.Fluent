@@ -626,6 +626,7 @@ namespace Dataverse.Fluent.Builders
     public sealed class FunctionBuilder<TResponse>
     {
         public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.DataverseRequest ToRequest() { }
         public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> WithParameter(string parameterName, object? value) { }
     }
     public sealed class QueryBuilder<T>

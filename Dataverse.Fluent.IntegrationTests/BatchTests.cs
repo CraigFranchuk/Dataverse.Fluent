@@ -97,6 +97,58 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
     }
 
     [Fact]
+    public async Task Batch_AtTheOperationLimit_IsAccepted()
+    {
+        // Dataverse rejects 1,001 operations as a whole (400, 0x80060888), which the builder refuses to send (#165).
+        var batch = _fixture.Client.Batch();
+        for (var i = 0; i < 1000; i++)
+            batch.AddGet("WhoAmI");
+
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1000, result.Results.Count);
+        Assert.True(result.AllSucceeded);
+    }
+
+    [Fact]
+    public async Task Batch_AConditionalGetOfAnUnchangedRecord_Is304_AndASuccess()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var created = await _fixture.Client.Batch().AddCreate(new Account { Name = $"Batch ETag {Guid.NewGuid()}" }, "accounts").ExecuteAsync(ct);
+        var id = Assert.NotNull(created.Results[0].EntityId);
+        _createdAccountIds.Add(id);
+        var record = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({id})?$select=name", ct: ct);
+        var conditional = new DataverseRequest(HttpMethod.Get, $"accounts({id})?$select=name");
+        conditional.Headers["If-None-Match"] = (string)record["@odata.etag"]!;
+
+        // On its own: Dataverse answers the whole batch with 304 and no body, which is the operation's answer.
+        var alone = await _fixture.Client.Batch().Add(conditional).ExecuteAsync(ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotModified, Assert.Single(alone.Results).StatusCode);
+        Assert.True(alone.AllSucceeded);
+
+        // Beside other operations it needs continue-on-error, and the 304 is then that part's status.
+        var among = await _fixture.Client.Batch().ContinueOnError()
+            .AddGet("WhoAmI").Add(conditional).AddGet("WhoAmI").ExecuteAsync(ct);
+
+        Assert.Equal([200, 304, 200], among.Results.Select(r => (int)r.StatusCode));
+        Assert.True(among.AllSucceeded);
+    }
+
+    [Fact]
+    public async Task Batch_AFunctionQueuedFromItsBuilder_ReturnsItsResponse()
+    {
+        var function = _fixture.Client.Function<System.Text.Json.Nodes.JsonObject>("RetrieveTotalRecordCount")
+            .WithParameter("EntityNames", new[] { "account" });
+
+        var result = await _fixture.Client.Batch().Add(function.ToRequest()).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var operation = Assert.Single(result.Results);
+        Assert.True(operation.IsSuccess, operation.Body);
+        Assert.Contains("EntityRecordCountCollection", operation.Body);
+    }
+
+    [Fact]
     public async Task Batch_WithoutContinueOnError_ReportsOperationsAfterTheFailureAsNotExecuted()
     {
         var firstName = $"Batch Stop First {Guid.NewGuid()}";
