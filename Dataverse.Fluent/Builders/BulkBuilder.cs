@@ -26,8 +26,9 @@ namespace Dataverse.Fluent.Builders;
 /// </para>
 /// <para>
 /// This type is not thread-safe. A terminal method (<see cref="CreateAsync"/>, <see cref="UpdateAsync"/>,
-/// <see cref="UpsertAsync"/>, <see cref="UpsertByAlternateKeyAsync{TKey}"/>) consumes the builder. A call whose records
-/// fail validation sends nothing and leaves the builder usable, so it can be called again with corrected records.
+/// <see cref="UpsertAsync"/>, <see cref="UpsertByAlternateKeyAsync{TKey}"/>) consumes the builder. Every record is
+/// validated and serialized before the first request, so a call with a record that fails either sends nothing and
+/// leaves the builder usable: it can be called again with corrected records.
 /// </para>
 /// </remarks>
 public sealed class BulkBuilder<T> where T : class
@@ -106,9 +107,10 @@ public sealed class BulkBuilder<T> where T : class
     {
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
+        var targets = BuildTargets(items, (item, _) => Target(item, DataverseOperation.Create));
         _guard.Use();
 
-        return ExecuteAsync("CreateMultiple", items, (item, _) => Target(item, DataverseOperation.Create), readIds: true, ct);
+        return ExecuteAsync("CreateMultiple", targets, readIds: true, ct);
     }
 
     /// <summary>
@@ -131,15 +133,16 @@ public sealed class BulkBuilder<T> where T : class
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
-        _guard.Use();
-
-        return ExecuteAsync("UpdateMultiple", items, (item, index) =>
+        var targets = BuildTargets(items, (item, index) =>
         {
             // As for SetFrom on an update: create-only columns (e.g. statecode) never overwrite an existing record.
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
             target[column] = ids[index];
             return target;
-        }, readIds: false, ct);
+        });
+        _guard.Use();
+
+        return ExecuteAsync("UpdateMultiple", targets, readIds: false, ct);
     }
 
     /// <summary>
@@ -159,14 +162,15 @@ public sealed class BulkBuilder<T> where T : class
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
-        _guard.Use();
-
-        return ExecuteAsync("UpsertMultiple", items, (item, index) =>
+        var targets = BuildTargets(items, (item, index) =>
         {
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
             target[column] = ids[index];
             return target;
-        }, readIds: false, ct);
+        });
+        _guard.Use();
+
+        return ExecuteAsync("UpsertMultiple", targets, readIds: false, ct);
     }
 
     /// <summary>
@@ -208,14 +212,15 @@ public sealed class BulkBuilder<T> where T : class
 
         // Dataverse compares key values with its case-insensitive collation.
         EnsureDistinct(references, StringComparer.OrdinalIgnoreCase, "alternate key");
-        _guard.Use();
-
-        return ExecuteAsync("UpsertMultiple", items, (item, index) =>
+        var targets = BuildTargets(items, (item, index) =>
         {
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
             target["@odata.id"] = references[index];
             return target;
-        }, readIds: false, ct);
+        });
+        _guard.Use();
+
+        return ExecuteAsync("UpsertMultiple", targets, readIds: false, ct);
     }
 
     // Serializes one record and marks its table, which every item of Targets must carry.
@@ -225,6 +230,26 @@ public sealed class BulkBuilder<T> where T : class
             ?? throw new InvalidOperationException($"'{typeof(T).Name}' does not serialize to a JSON object.");
         target.Insert(0, "@odata.type", _odataType);
         return target;
+    }
+
+    // Serializes every record before the first request. Serialized chunk by chunk, a record that cannot be written
+    // (a lookup that cannot be bound, a getter that throws) failed its own chunk after the chunks before it had been
+    // applied (#162).
+    private static JsonObject?[] BuildTargets(List<T> items, Func<T, int, JsonObject> buildTarget)
+    {
+        var targets = new JsonObject?[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            try
+            {
+                targets[i] = buildTarget(items[i], i);
+            }
+            catch (Exception ex)
+            {
+                throw new ArgumentException($"The record at index {i} cannot be serialized: {ex.Message}", ex);
+            }
+        }
+        return targets;
     }
 
     private static List<T> Materialize(IEnumerable<T> entities)
@@ -280,9 +305,9 @@ public sealed class BulkBuilder<T> where T : class
     };
 
     private async Task<BulkResult> ExecuteAsync(
-        string message, List<T> items, Func<T, int, JsonObject> buildTarget, bool readIds, CancellationToken ct)
+        string message, JsonObject?[] records, bool readIds, CancellationToken ct)
     {
-        var chunkCount = (items.Count + _chunkSize - 1) / _chunkSize;
+        var chunkCount = (records.Length + _chunkSize - 1) / _chunkSize;
         var results = new BulkChunkResult?[chunkCount];
         var url = $"{_entitySet}/Microsoft.Dynamics.CRM.{message}";
         var stop = 0;
@@ -337,7 +362,11 @@ public sealed class BulkBuilder<T> where T : class
             {
                 var targets = new JsonArray();
                 for (var i = start; i < start + count; i++)
-                    targets.Add(buildTarget(items[i], i));
+                {
+                    // Moved, not copied: the array stops holding a chunk once it is on its way.
+                    targets.Add(records[i]);
+                    records[i] = null;
+                }
 
                 var request = new DataverseRequest(HttpMethod.Post, url) { Payload = new JsonObject { ["Targets"] = targets } };
                 using var response = await _transport.SendAsync(request, ct).ConfigureAwait(false);
@@ -345,6 +374,13 @@ public sealed class BulkBuilder<T> where T : class
                 // Dataverse has applied the chunk, so its IDs are read even when the token is cancelled meanwhile:
                 // the response is buffered, and dropping it would lose the records just created (#157).
                 IReadOnlyList<Guid> ids = readIds ? await ReadIdsAsync(response, CancellationToken.None).ConfigureAwait(false) : [];
+
+                // Ids[i] is documented as the ID of record StartIndex + i, which only holds with one ID per record.
+                if (readIds && ids.Count != count)
+                    throw new InvalidOperationException(
+                        $"{message} returned {ids.Count} ID(s) for the {count} record(s) at index {start} to {start + count - 1}. " +
+                        "The records may have been written, and the IDs cannot be matched to them.");
+
                 results[chunk] = new BulkChunkResult(start, count, BulkChunkStatus.Succeeded, ids, null);
             }
             catch (Exception ex)
@@ -371,7 +407,7 @@ public sealed class BulkBuilder<T> where T : class
         (int Start, int Count) Bounds(int chunk)
         {
             var start = chunk * _chunkSize;
-            return (start, Math.Min(_chunkSize, items.Count - start));
+            return (start, Math.Min(_chunkSize, records.Length - start));
         }
     }
 

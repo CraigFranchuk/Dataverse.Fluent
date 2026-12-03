@@ -36,6 +36,10 @@ Records are serialized as by [`SetFrom`](SETFROM.md):
 Each record is sent with `@odata.type`, which uses the table's logical name from `[DataverseEntity]` or a name
 resolver. Pass the names explicitly for a type that has neither: `client.Bulk<T>("new_records", "new_record")`.
 
+Every record is serialized before the first request. A record that cannot be serialized, such as one with a lookup
+that cannot be bound, throws `ArgumentException` naming its index; nothing is sent, and the builder can be called
+again.
+
 The keys are checked before anything is sent. A record without a key value, or two records with the same key, throw
 `ArgumentException`. This matters because Dataverse silently applies only the first duplicate in `UpdateMultiple` and
 rejects the whole request in `UpsertMultiple`. Alternate keys are compared case-insensitively, as Dataverse compares
