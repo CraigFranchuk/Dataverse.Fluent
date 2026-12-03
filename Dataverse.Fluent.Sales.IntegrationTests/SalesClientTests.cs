@@ -312,14 +312,16 @@ public class SalesClientTests : IAsyncDisposable
         Assert.NotEqual(Guid.Empty, order.SalesOrderId);
         _createdOrderIds.Add(order.SalesOrderId);
         Assert.Equal(quote.QuoteId, order.QuoteId);
-        Assert.Equal(account.AccountId, order.CustomerId!.Id);
+        // The customer is read with its table, so the order can be written back (#178).
+        Assert.Equal(new DataverseReference("account", account.AccountId), order.CustomerId);
         Assert.Equal(SalesOrderState.Active, order.StateCode);
         Assert.False(string.IsNullOrEmpty(order.OrderNumber));
 
-        var invoice = await _sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId, columns: ["name", "invoicenumber", "salesorderid", "statecode"]);
+        var invoice = await _sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId, columns: ["name", "invoicenumber", "salesorderid", "statecode", "customerid"]);
         Assert.NotEqual(Guid.Empty, invoice.InvoiceId);
         _createdInvoiceIds.Add(invoice.InvoiceId);
         Assert.Equal(order.SalesOrderId, invoice.SalesOrderId);
+        Assert.Equal(new DataverseReference("account", account.AccountId), invoice.CustomerId);
         Assert.Equal(InvoiceState.Active, invoice.StateCode);
         Assert.False(string.IsNullOrEmpty(invoice.InvoiceNumber));
     }

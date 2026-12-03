@@ -135,7 +135,7 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     internal async Task<TResult?> ExecuteAsync<TResult>(CancellationToken ct)
     {
         _guard.Use();
-        using var response = await _client.SendAsync(BuildRequest(), ct).ConfigureAwait(false);
+        using var response = await _client.SendAsync(BuildRequest(typeof(TResult)), ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResult>(response, _actionName, ct).ConfigureAwait(false);
     }
 
@@ -143,7 +143,7 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     internal async Task ExecuteWithoutResponseAsync(CancellationToken ct)
     {
         _guard.Use();
-        using var response = await _client.SendAsync(BuildRequest(), ct).ConfigureAwait(false);
+        using var response = await _client.SendAsync(BuildRequest(responseType: null), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     public DataverseRequest ToRequest()
     {
         _guard.Use();
-        return BuildRequest();
+        return BuildRequest(typeof(TResponse));
     }
 
     // Dataverse reads an enum parameter (EntityFilters, AccessRights, ...) only by member name: "ReadAccess", or
@@ -168,8 +168,15 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
         _ => JsonSerializer.SerializeToNode(value, value.GetType(), options),
     };
 
-    private DataverseRequest BuildRequest()
-        => new(HttpMethod.Post, BuildActionUrl()) { Payload = _parameters.DeepClone().AsObject() };
+    // A response read as a record with a polymorphic lookup needs the lookup's table, which Dataverse sends only when
+    // asked (see OperationResponse.PreferenceFor).
+    private DataverseRequest BuildRequest(Type? responseType)
+    {
+        var request = new DataverseRequest(HttpMethod.Post, BuildActionUrl()) { Payload = _parameters.DeepClone().AsObject() };
+        if (responseType is not null && OperationResponse.PreferenceFor(responseType) is { } prefer)
+            request.Headers["Prefer"] = prefer;
+        return request;
+    }
 
     private string BuildActionUrl()
     {

@@ -64,9 +64,9 @@ public sealed class FunctionBuilder<TResponse>
     {
         // Built first: a parameter that cannot be formatted throws without consuming the builder.
         _guard.ThrowIfUsed();
-        var url = BuildFunctionUrl();
+        var request = BuildRequest();
         _guard.Use();
-        using var response = await RequestSender.SendAsync(_client, new DataverseRequest(HttpMethod.Get, url), ct).ConfigureAwait(false);
+        using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResponse>(response, _functionName, ct).ConfigureAwait(false);
     }
 
@@ -79,9 +79,19 @@ public sealed class FunctionBuilder<TResponse>
     public DataverseRequest ToRequest()
     {
         _guard.ThrowIfUsed();
-        var url = BuildFunctionUrl();
+        var request = BuildRequest();
         _guard.Use();
-        return new DataverseRequest(HttpMethod.Get, url);
+        return request;
+    }
+
+    // A response read as a record with a polymorphic lookup needs the lookup's table, which Dataverse sends only when
+    // asked (see OperationResponse.PreferenceFor).
+    private DataverseRequest BuildRequest()
+    {
+        var request = new DataverseRequest(HttpMethod.Get, BuildFunctionUrl());
+        if (OperationResponse.PreferenceFor(typeof(TResponse)) is { } prefer)
+            request.Headers["Prefer"] = prefer;
+        return request;
     }
 
     // Parameters are passed as OData parameter aliases: Func(Name=@p1,Amount=@p2)?@p1='a b'&@p2=1.5.
