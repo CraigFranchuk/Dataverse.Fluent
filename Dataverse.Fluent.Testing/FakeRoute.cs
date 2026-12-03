@@ -37,7 +37,7 @@ public sealed class FakeRoute
         Method = method;
         PathPattern = pathPattern;
         _path = pathPattern is null ? null : ToRegex(pathPattern);
-        _answersBatch = pathPattern is not null && pathPattern.TrimStart('/').Equals("$batch", StringComparison.OrdinalIgnoreCase);
+        _answersBatch = pathPattern is not null && pathPattern.TrimStart('/').Equals("$batch", StringComparison.Ordinal);
         if (predicate != null)
             _conditions.Add(predicate);
     }
@@ -233,14 +233,17 @@ public sealed class FakeRoute
             return (JsonObject)JsonNode.Parse(response.Message.Content.ReadAsStringAsync().GetAwaiter().GetResult())!;
     }
 
-    // "*" matches any text within one path segment and "**" any text at all; everything else is literal and
-    // case-insensitive, as Dataverse's URLs are.
+    // "*" matches any text within one path segment and "**" any text at all; everything else is literal and compared
+    // with its case, as Dataverse compares it. Checked on 2026-12-03 (#205): Accounts, WhoAmI as whoami, a bound
+    // function's Microsoft.Dynamics.CRM namespace or name, a parameter name, a navigation property and an
+    // EntityDefinitions key in another case are each a 404 or 400 (0x80060888), so a route that ignored case would let
+    // a test pass on a request that fails against Dataverse.
     private static Regex ToRegex(string pattern)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         var escaped = Regex.Escape(pattern.TrimStart('/'))
             .Replace("\\*\\*", ".*", StringComparison.Ordinal)
             .Replace("\\*", "[^/]*", StringComparison.Ordinal);
-        return new Regex($"^{escaped}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return new Regex($"^{escaped}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 }

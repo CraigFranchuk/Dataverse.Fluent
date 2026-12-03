@@ -37,15 +37,46 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
-    public async Task APathPattern_MatchesWithWildcardsAndIgnoresCase()
+    public async Task APathPattern_MatchesWithWildcards()
     {
         var fake = new FakeDataverseTransport();
-        var route = fake.OnGet("ACCOUNTS(*)").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" });
+        var route = fake.OnGet("accounts(*)").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" });
 
         var account = await fake.CreateClient().Entity<Account>(AccountId).RetrieveAsync(Ct);
 
         Assert.Equal("Contoso", account!.Name);
         Assert.Equal($"accounts({AccountId})", Assert.Single(route.Requests).Path);
+    }
+
+    [Theory]
+    [InlineData("Accounts?$top=1")]
+    [InlineData("whoami")]
+    [InlineData("accounts(00000000-0000-0000-0000-000000000001)/PrimaryContactId")]
+    public async Task APathPattern_IsComparedWithItsCase_AsDataverseComparesIt(string url)
+    {
+        // #205: routes ignored case, so a request Dataverse answers with 404 passed against the fake.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts").RespondWithEntities(Array.Empty<Account>());
+        fake.OnGet("WhoAmI").RespondWithEntity(new WhoAmIResponse());
+        fake.OnGet("accounts(*)/primarycontactid").RespondWithNoContent();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: Ct));
+
+        Assert.Contains("No route", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OnlyAnExactBatchPattern_AnswersABatch()
+    {
+        var fake = new FakeDataverseTransport();
+        var upper = fake.OnPost("$BATCH").RespondWithError(HttpStatusCode.ServiceUnavailable);
+        fake.OnPost("accounts").RespondWithCreated();
+
+        var result = await fake.CreateClient().Batch().AddCreate(new Account { Name = "A" }).ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Empty(upper.Requests);
     }
 
     [Fact]

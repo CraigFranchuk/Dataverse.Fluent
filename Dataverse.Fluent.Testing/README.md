@@ -41,7 +41,8 @@ To inject the fake through dependency injection, register the client it creates:
 
 A route matches a method and a path. The path is relative to the base URL, decoded, and without the query string:
 `accounts`, `accounts(00000000-0000-0000-0000-000000000001)`, `accounts/Microsoft.Dynamics.CRM.CreateMultiple`, `WhoAmI`.
-`*` matches any text within one path segment, `**` matches any text including `/`, and case is ignored.
+`*` matches any text within one path segment, `**` matches any text including `/`, and the rest must match with its
+case, because Dataverse rejects `Accounts` or `whoami` with a 404.
 
 ```csharp
 fake.OnGet("accounts")            // queries

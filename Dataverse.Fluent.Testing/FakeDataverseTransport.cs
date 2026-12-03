@@ -107,7 +107,7 @@ public sealed class FakeDataverseTransport : IDataverseTransport
     /// <summary>Adds a route for requests with <paramref name="method"/> and a path matching <paramref name="pathPattern"/>.</summary>
     /// <param name="method">The HTTP method.</param>
     /// <param name="pathPattern">The path relative to the base URL, without the query; <c>*</c> matches any text
-    /// within one path segment, <c>**</c> any text including <c>/</c>, and the comparison ignores case. For example
+    /// within one path segment, <c>**</c> any text including <c>/</c>, and the rest is compared with its case, as Dataverse compares it. For example
     /// <c>accounts</c>, <c>accounts(*)</c>, <c>accounts(*)/**</c> or <c>WhoAmI</c>. Only <c>$batch</c> itself matches
     /// a batch request.</param>
     public FakeRoute On(HttpMethod method, string pathPattern)
