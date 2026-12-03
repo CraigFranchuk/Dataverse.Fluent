@@ -871,6 +871,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Changed (**breaking**): `*` in a route's path pattern matches within one path segment, and the new `**` matches any
+  text including `/` ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). `OnGet("accounts(*)")`,
+  documented for retrieves, also answered a bound function such as
+  `accounts(<id>)/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(...)`, and `OnPatch("accounts(*)")` a nested key path,
+  so a test passed on a request it had not set up. Use `accounts(*)/**` for anything under a record.
+- Changed (**breaking**): only a route for `$batch` answers a `$batch` request
+  ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). A wildcard or predicate route set up for other
+  requests, such as `OnPost("*")` or `On(r => r.Method == HttpMethod.Post)`, answered the batch whole, and every
+  operation was then reported as not executed. Such a route now answers the operations.
 - Fixed: the fake resolved a request URL differently from the HTTP transport
   ([#203](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/203)). A rooted URL that holds the API path,
   `/api/data/v9.2/accounts?$top=1`, was recorded as `api/data/v9.2/accounts` and matched no route; a base path was

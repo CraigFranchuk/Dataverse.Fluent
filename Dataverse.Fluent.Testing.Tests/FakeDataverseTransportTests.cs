@@ -49,6 +49,37 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task AWildcard_MatchesWithinOneSegment()
+    {
+        // #204: accounts(*) also answered a bound function and a nested key path.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Record" });
+        fake.OnPatch("accounts(*)").RespondWithNoContent();
+        var client = fake.CreateClient();
+
+        var function = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ForEntity<Account>(AccountId)
+            .Function<WhoAmIResponse>("RetrievePrincipalAccess").WithParameter("Principal", "x").ExecuteAsync(Ct));
+        var nested = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Transport.ExecuteRequestAsync(
+            HttpMethod.Patch, $"accounts({AccountId})/contact_customer_accounts({ContactId})", new JsonObject(), ct: Ct));
+
+        Assert.Contains("No route", function.Message, StringComparison.Ordinal);
+        Assert.Contains("No route", nested.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ADoubleWildcard_MatchesAcrossSegments()
+    {
+        var fake = new FakeDataverseTransport();
+        var route = fake.OnGet("accounts(*)/**").RespondWithEntity(new WhoAmIResponse { UserId = ContactId });
+
+        var result = await fake.CreateClient().ForEntity<Account>(AccountId)
+            .Function<WhoAmIResponse>("RetrievePrincipalAccess").WithParameter("Principal", "x").ExecuteAsync(Ct);
+
+        Assert.Equal(ContactId, result!.UserId);
+        Assert.Equal($"accounts({AccountId})/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(Principal=@p1)", Assert.Single(route.Requests).Path);
+    }
+
+    [Fact]
     public async Task TheRouteAddedLast_Wins()
     {
         var fake = new FakeDataverseTransport();

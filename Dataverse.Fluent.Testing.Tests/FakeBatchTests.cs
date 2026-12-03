@@ -233,6 +233,25 @@ public class FakeBatchTests
     }
 
     [Fact]
+    public async Task ACatchAllRoute_AnswersTheOperations_NotTheBatch()
+    {
+        // #204: OnPost("*") answered the batch whole, and every operation was reported as not executed.
+        var fake = new FakeDataverseTransport();
+        var wildcard = fake.OnPost("*").RespondWithCreated(AccountId);
+        var predicate = fake.On(r => r.Method == HttpMethod.Patch).RespondWithNoContent();
+
+        var result = await fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "Contoso" })
+            .AddUpdate(ContactId, new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(AccountId, result.Results[0].EntityId);
+        Assert.Equal("accounts", Assert.Single(wildcard.Requests).Path);
+        Assert.Equal($"contacts({ContactId})", Assert.Single(predicate.Requests).Path);
+    }
+
+    [Fact]
     public async Task ADeepInsertAndAnAssociation_InABatch_AreParsed()
     {
         var fake = new FakeDataverseTransport();
