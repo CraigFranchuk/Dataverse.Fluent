@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.IntegrationTests;
 using Dataverse.Fluent.Models;
@@ -78,6 +79,45 @@ public class SalesClientTests : IAsyncDisposable
             .RetrieveAsync();
         Assert.Equal(LeadState.Qualified, qualified.StateCode);
         Assert.Equal(LeadStatus.Qualified, qualified.StatusCode);
+
+        // A qualified lead cannot be qualified again (#187). Dataverse's reason depends on the environment: with the
+        // lead's business process flow it is "Active stage is not on 'lead' entity" (0x80100002, checked 2026-12-03).
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => _sales.QualifyLeadAsync(lead.LeadId, createAccount: false, createContact: false));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task QualifyLead_WithACurrencyAndACampaign_SetsThemOnTheOpportunity()
+    {
+        var currency = (await _fixture.Client.Query<JsonObject>("transactioncurrencies").Select("transactioncurrencyid").Top(1).GetListAsync())
+            .Single()["transactioncurrencyid"]!.GetValue<Guid>();
+        var campaign = (await _fixture.Client.Entity<JsonObject>(entitySet: "campaigns")
+            .Set("name", $"Test Campaign {Guid.NewGuid():N}")
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!["campaignid"]!.GetValue<Guid>();
+        var lead = (await _fixture.Client.Entity<Lead>()
+            .SetFrom(new Lead { Subject = $"Campaign Lead {Guid.NewGuid():N}", LastName = "Campaign" })
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdLeadIds.Add(lead.LeadId);
+
+        var response = await _sales.QualifyLeadAsync(lead.LeadId, new QualifyLeadRequest
+        {
+            CreateAccount = false,
+            CreateContact = false,
+            CreateOpportunity = true,
+            Status = (int)LeadStatus.Qualified,
+            OpportunityCurrencyId = ActionRecord.Reference("transactioncurrency", currency),
+            SourceCampaignId = ActionRecord.Reference("campaign", campaign)
+        });
+        var created = Assert.Single(response.CreatedEntities);
+        _createdOpportunityIds.Add(created.Id);
+
+        using var read = await _fixture.Client.Transport.SendAsync(
+            new DataverseRequest(HttpMethod.Get, $"opportunities({created.Id})?$select=_transactioncurrencyid_value,_campaignid_value"));
+        var opportunity = await read.ReadJsonObjectAsync();
+        Assert.Equal(currency, opportunity["_transactioncurrencyid_value"]!.GetValue<Guid>());
+        Assert.Equal(campaign, opportunity["_campaignid_value"]!.GetValue<Guid>());
     }
 
     // ───────────────────────── WinOpportunity / LoseOpportunity ─────────────────────────
@@ -96,7 +136,8 @@ public class SalesClientTests : IAsyncDisposable
         await _sales.WinOpportunityAsync(
             opportunity.OpportunityId,
             actualRevenue: 48000m,
-            subject: "Integration test win");
+            subject: "Integration test win",
+            actualCloseDate: new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc));
 
         // Verify it's won (statecode = 1 Won, statuscode = 3 Won)
         var closed = await _fixture.Client.Entity<Opportunity>(entitySet: "opportunities")
@@ -105,6 +146,9 @@ public class SalesClientTests : IAsyncDisposable
 
         Assert.Equal(OpportunityState.Won, closed.StateCode);
         Assert.Equal(OpportunityStatus.Won, closed.StatusCode);
+        // The close record's revenue and date are written to the opportunity (#187).
+        Assert.Equal(48000m, closed.ActualValue);
+        Assert.Equal(new DateOnly(2026, 11, 20), closed.ActualCloseDate);
     }
 
     [Fact]
@@ -130,6 +174,63 @@ public class SalesClientTests : IAsyncDisposable
 
         Assert.Equal(OpportunityState.Lost, closed.StateCode);
         Assert.Equal(OpportunityStatus.Canceled, closed.StatusCode);
+    }
+
+    [Fact]
+    public async Task LoseOpportunity_WithAStatusReason_IsLostWithIt()
+    {
+        var opportunity = await CreateOpportunityAsync("Out-sold");
+
+        await _sales.LoseOpportunityAsync(opportunity, status: OpportunityStatus.OutSold);
+
+        var closed = await _fixture.Client.Entity<Opportunity>(opportunity).RetrieveAsync();
+        Assert.Equal(OpportunityState.Lost, closed!.StateCode);
+        Assert.Equal(OpportunityStatus.OutSold, closed.StatusCode);
+    }
+
+    [Fact]
+    public async Task AStatusReasonTheOrganisationAdded_IsSent()
+    {
+        // A cast value such as (OpportunityStatus)100000001 is sent as its number. This environment may have none: the
+        // test uses the first one it finds for a won or lost opportunity, and is skipped otherwise.
+        var request = new DataverseRequest(HttpMethod.Get,
+            "EntityDefinitions(LogicalName='opportunity')/Attributes(LogicalName='statuscode')/Microsoft.Dynamics.CRM.StatusAttributeMetadata" +
+            "?$select=LogicalName&$expand=OptionSet($select=Options)");
+        using var response = await _fixture.Client.Transport.SendAsync(request);
+        var added = (await response.ReadJsonObjectAsync())["OptionSet"]!["Options"]!.AsArray()
+            .Select(o => (Value: o!["Value"]!.GetValue<int>(), State: o["State"]!.GetValue<int>()))
+            .FirstOrDefault(o => o.Value >= 100000000 && o.State is 1 or 2);
+        if (added == default)
+            Assert.Skip("The environment has no status reason of its own for a won or lost opportunity.");
+
+        var opportunity = await CreateOpportunityAsync("Added status");
+        if (added.State == 1)
+            await _sales.WinOpportunityAsync(opportunity, 1m, status: (OpportunityStatus)added.Value);
+        else
+            await _sales.LoseOpportunityAsync(opportunity, status: (OpportunityStatus)added.Value);
+
+        var closed = await _fixture.Client.Entity<Opportunity>(opportunity).RetrieveAsync();
+        Assert.Equal(added.Value, (int)closed!.StatusCode!.Value);
+    }
+
+    [Fact]
+    public async Task AnOpportunityWhoseCustomerChanged_IsWrittenBack()
+    {
+        var first = await CreateAccountAsync("First Customer");
+        var second = await CreateAccountAsync("Second Customer");
+        var created = (await _fixture.Client.Entity<Opportunity>()
+            .SetFrom(new Opportunity { Name = $"Customer Change {Guid.NewGuid():N}", CustomerId = DataverseReference.To<Account>(first.AccountId) })
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdOpportunityIds.Add(created.OpportunityId);
+
+        var opportunity = await _fixture.Client.Entity<Opportunity>(created.OpportunityId).RetrieveAsync();
+        opportunity!.CustomerId = DataverseReference.To<Account>(second.AccountId);
+        await _fixture.Client.Entity<Opportunity>(created.OpportunityId).SetFrom(opportunity).UpdateAsync();
+
+        var updated = await _fixture.Client.Entity<Opportunity>(created.OpportunityId).RetrieveAsync();
+        Assert.Equal(new DataverseReference("account", second.AccountId), updated!.CustomerId);
+        Assert.Equal(second.AccountId, updated.ParentAccountId);
     }
 
     // ───────────────────────── CloseIncident ─────────────────────────
@@ -167,6 +268,17 @@ public class SalesClientTests : IAsyncDisposable
 
         Assert.Equal(IncidentState.Resolved, resolved.StateCode);
         Assert.Equal(IncidentStatus.ProblemSolved, resolved.StatusCode);
+
+        // Dataverse resolves a resolved case again without an error: it adds a second resolution and takes its status
+        // reason (checked 2026-12-03, #187). SalesClient does not check the case's state first.
+        await _sales.CloseIncidentAsync(incident.IncidentId, subject: "Second resolution", status: IncidentStatus.InformationProvided);
+
+        var again = await _fixture.Client.Entity<Incident>(incident.IncidentId).RetrieveAsync();
+        Assert.Equal(IncidentState.Resolved, again!.StateCode);
+        Assert.Equal(IncidentStatus.InformationProvided, again.StatusCode);
+        using var resolutions = await _fixture.Client.Transport.SendAsync(new DataverseRequest(HttpMethod.Get,
+            $"incidentresolutions?$filter=_incidentid_value eq {incident.IncidentId}&$select=subject"));
+        Assert.Equal(2, (await resolutions.ReadJsonObjectAsync())["value"]!.AsArray().Count);
     }
 
     // ───────────────────────── QualifyLead with the request object ─────────────────────────
@@ -223,6 +335,8 @@ public class SalesClientTests : IAsyncDisposable
         Assert.Equal(new DataverseReference("account", account.AccountId), order.CustomerId);
         Assert.Equal(SalesOrderState.Active, order.StateCode);
         Assert.False(string.IsNullOrEmpty(order.OrderNumber));
+        // The order as returned can be written back unchanged (#178, #187).
+        await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).SetFrom(order).UpdateAsync();
 
         var invoice = await _sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId, columns: ["name", "invoicenumber", "salesorderid", "statecode", "customerid"]);
         Assert.NotEqual(Guid.Empty, invoice.InvoiceId);
@@ -231,6 +345,7 @@ public class SalesClientTests : IAsyncDisposable
         Assert.Equal(new DataverseReference("account", account.AccountId), invoice.CustomerId);
         Assert.Equal(InvoiceState.Active, invoice.StateCode);
         Assert.False(string.IsNullOrEmpty(invoice.InvoiceNumber));
+        await _fixture.Client.Entity<Invoice>(invoice.InvoiceId).SetFrom(invoice).UpdateAsync();
 
         // The README's sequence: invoicing leaves the order active, so it can still be fulfilled (checked 2026-12-03,
         // #186: the order read Active with the status reason New after ConvertSalesOrderToInvoice).
@@ -266,6 +381,44 @@ public class SalesClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ADraftQuote_CannotBeWonOrConverted()
+    {
+        var account = await CreateAccountAsync("Draft Quote Customer");
+        var quote = (await _fixture.Client.Entity<Quote>()
+            .Set(q => q.Name, $"Draft Quote {Guid.NewGuid():N}")
+            .Set(q => q.CustomerId, DataverseReference.To<Account>(account.AccountId))
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdQuoteIds.Add(quote.QuoteId);
+
+        // Checked 2026-12-03 (#187): "Quote can't be closed because it is in Draft state. Only Active Quote can be
+        // closed." and "The quote cannot be converted to sales order because it is not in won state", both 0x80040233.
+        var win = await Assert.ThrowsAsync<DataverseException>(() => _sales.WinQuoteAsync(quote.QuoteId));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, win.StatusCode);
+        Assert.Equal("0x80040233", win.ErrorCode);
+        Assert.Contains("Draft", win.Message);
+
+        var convert = await Assert.ThrowsAsync<DataverseException>(() => _sales.ConvertQuoteToSalesOrderAsync(quote.QuoteId));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, convert.StatusCode);
+        Assert.Equal("0x80040233", convert.ErrorCode);
+        Assert.Contains("won state", convert.Message);
+    }
+
+    [Theory]
+    [InlineData(QuoteStatus.Canceled)]
+    [InlineData(QuoteStatus.Revised)]
+    public async Task CloseQuote_WithAStatusReason_ClosesTheQuoteWithIt(QuoteStatus status)
+    {
+        var quote = await CreateActiveQuoteAsync((await CreateAccountAsync("Close Quote Status")).AccountId);
+
+        await _sales.CloseQuoteAsync(quote.QuoteId, status: status);
+
+        var closed = await _fixture.Client.Entity<Quote>(quote.QuoteId).RetrieveAsync();
+        Assert.Equal(QuoteState.Closed, closed!.StateCode);
+        Assert.Equal(status, closed.StatusCode);
+    }
+
+    [Fact]
     public async Task CloseQuote_ClosesAnActiveQuoteAsLost()
     {
         var account = await CreateAccountAsync("Close Quote Customer");
@@ -288,6 +441,18 @@ public class SalesClientTests : IAsyncDisposable
         var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync();
         Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
         Assert.Equal(SalesOrderStatus.Partial, fulfilled.StatusCode);
+    }
+
+    [Fact]
+    public async Task FulfillSalesOrder_AsComplete_FulfillsTheOrderWithIt()
+    {
+        var order = await CreateOrderAsync((await CreateAccountAsync("Complete Customer")).AccountId);
+
+        await _sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Complete);
+
+        var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync();
+        Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
+        Assert.Equal(SalesOrderStatus.Complete, fulfilled.StatusCode);
     }
 
     [Fact]
@@ -373,6 +538,16 @@ public class SalesClientTests : IAsyncDisposable
             .CreateAsync()).Entity!;
         _createdAccountIds.Add(account.AccountId);
         return account;
+    }
+
+    private async Task<Guid> CreateOpportunityAsync(string name)
+    {
+        var opportunity = (await _fixture.Client.Entity<Opportunity>()
+            .Set(o => o.Name, $"{name} {Guid.NewGuid():N}")
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdOpportunityIds.Add(opportunity.OpportunityId);
+        return opportunity.OpportunityId;
     }
 
     // A quote is created as a draft; WinQuote, CloseQuote and ConvertQuoteToSalesOrder need it active.
@@ -480,54 +655,32 @@ public class SalesClientTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // Cleanup order: invoices → orders → quotes → opportunities → incidents → contacts → leads → accounts
-        foreach (var id in _createdInvoiceIds)
+        // Records created by an action (orders, invoices, and what QualifyLead creates) are not tracked by the
+        // fixture, so a delete that fails here leaves them in the environment. Until #187 every failure was ignored;
+        // now one fails the test. A record already gone (deleted by a cascade) is not a failure.
+        var failed = new List<string>();
+        async Task DeleteAsync(string table, IEnumerable<Guid> ids, Func<Guid, Task> delete)
         {
-            try { await _fixture.Client.Entity<Invoice>(id).DeleteAsync(); }
-            catch { /* best effort */ }
+            foreach (var id in ids)
+            {
+                try { await delete(id); }
+                catch (DataverseException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+                catch (Exception ex) { failed.Add($"{table}({id}): {ex.Message}"); }
+            }
         }
 
-        foreach (var id in _createdOrderIds)
-        {
-            try { await _fixture.Client.Entity<SalesOrder>(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
+        // Invoices, orders and quotes before the opportunities and accounts they refer to.
+        await DeleteAsync("invoice", _createdInvoiceIds, id => _fixture.Client.Entity<Invoice>(id).DeleteAsync());
+        await DeleteAsync("salesorder", _createdOrderIds, id => _fixture.Client.Entity<SalesOrder>(id).DeleteAsync());
+        await DeleteAsync("quote", _createdQuoteIds, id => _fixture.Client.Entity<Quote>(id).DeleteAsync());
+        await DeleteAsync("opportunity", _createdOpportunityIds, id => _fixture.Client.Entity<Opportunity>(id).DeleteAsync());
+        await DeleteAsync("incident", _createdIncidentIds, id => _fixture.Client.Entity<Incident>(id).DeleteAsync());
+        await DeleteAsync("contact", _createdContactIds, id => _fixture.Client.Entity<Contact>(id).DeleteAsync());
+        await DeleteAsync("lead", _createdLeadIds, id => _fixture.Client.Entity<Lead>(id).DeleteAsync());
+        await DeleteAsync("account", _createdAccountIds, id => _fixture.Client.Entity<Account>(id).DeleteAsync());
 
-        foreach (var id in _createdQuoteIds)
-        {
-            try { await _fixture.Client.Entity<Quote>(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
-
-        foreach (var id in _createdOpportunityIds)
-        {
-            try { await _fixture.Client.Entity<Opportunity>(entitySet: "opportunities").WithId(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
-
-        foreach (var id in _createdIncidentIds)
-        {
-            try { await _fixture.Client.Entity<Incident>(entitySet: "incidents").WithId(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
-
-        foreach (var id in _createdContactIds)
-        {
-            try { await _fixture.Client.Entity<Contact>(entitySet: "contacts").WithId(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
-
-        foreach (var id in _createdLeadIds)
-        {
-            try { await _fixture.Client.Entity<Lead>(entitySet: "leads").WithId(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
-
-        foreach (var id in _createdAccountIds)
-        {
-            try { await _fixture.Client.Entity<Account>(entitySet: "accounts").WithId(id).DeleteAsync(); }
-            catch { /* best effort */ }
-        }
+        if (failed.Count > 0)
+            throw new InvalidOperationException($"{failed.Count} records were left in the environment:\n" + string.Join("\n", failed));
     }
 
     // ───────────────────────── Test POCOs ─────────────────────────
