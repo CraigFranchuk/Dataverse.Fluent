@@ -48,6 +48,9 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
         Assert.NotEqual(Guid.Empty, result.Entity!.AccountId);
         Assert.Equal(name, result.Entity.Name);
         Assert.Equal(10m, result.Entity.Revenue);
+        // Dataverse answers 201 with the record and no OData-EntityId header (checked 2026-12-02, #143).
+        Assert.Null(result.Id);
+        Assert.Null(result.EntityUrl);
     }
 
     [Fact]
@@ -125,6 +128,25 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
 
         var after = await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct);
         Assert.Equal(1m, after!.Revenue);
+    }
+
+    [Fact]
+    public async Task ETag_OfADeletedRecord_Is404_NotACreate()
+    {
+        // #143: an update conditional on an ETag must not bring a deleted record back.
+        var id = await CreateAsync();
+        var read = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+
+        var update = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Entity<ValueAccount>(id).WithETag(read.ETag!).Set(x => x.Name, NewName()).UpdateAsync(Ct));
+        var delete = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(read.ETag!, Ct));
+
+        Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
+        var retrieve = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, retrieve.StatusCode);
     }
 
     [Fact]

@@ -113,6 +113,19 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
     }
 
     [Fact]
+    public async Task Set_LookupToNull_OnCreate_LeavesItEmpty()
+    {
+        // #143: a create sends "primarycontactid@odata.bind": null, which Dataverse accepts on a POST.
+        var created = await _fixture.Client.Entity<LookupAccount>()
+            .Set(a => a.Name, $"Lookup Null Create {Guid.NewGuid()}")
+            .Set(a => a.PrimaryContactId, null)
+            .CreateAsync();
+        _accountIds.Add(created.Id!.Value);
+
+        Assert.Null((await RetrieveAccountAsync(created.Id.Value))!.PrimaryContactId);
+    }
+
+    [Fact]
     public async Task Lookup_WithACustomNavigationProperty_IsWrittenThroughIt()
     {
         var accountId = await CreateAccountAsync(new LookupAccount { Name = $"Lookup Nav {Guid.NewGuid()}" });

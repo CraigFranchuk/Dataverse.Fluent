@@ -126,6 +126,22 @@ public class AuthAndAnnotationLimitTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
+    public async Task AnAttachmentAtTheLimit_RoundTrips()
+    {
+        // #143: the largest file the environment accepts goes up and comes back whole, through the base64 body.
+        var org = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, "organizations?$select=maxuploadfilesize", ct: Ct);
+        var limit = (int)org["value"]![0]!["maxuploadfilesize"]!;
+        var account = await NewAccountAsync();
+        var content = new byte[limit];
+        new Random(143).NextBytes(content);
+
+        var note = await _fixture.Client.Annotation().Regarding<Account>(account).WithFile("at-limit.bin", content).CreateAsync(Ct);
+        var (_, _, body) = Assert.NotNull(await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(Ct));
+
+        Assert.Equal(content, body);
+    }
+
+    [Fact]
     public async Task AnAttachmentOverTheLimit_FailsWithDataversesMessage()
     {
         var org = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, "organizations?$select=maxuploadfilesize", ct: Ct);
