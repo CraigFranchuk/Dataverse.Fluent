@@ -56,6 +56,9 @@ fake.On(HttpMethod.Get, "...")    // any method
 fake.On(r => r.Path.EndsWith("/$ref"))   // any condition
 ```
 
+A pattern that could never match a path is refused with `ArgumentException`: a URL, a pattern ending in `/`, or one
+with a query (`accounts?$top=1`). Match a query option with `When`.
+
 `When` narrows a route, for example by query option:
 
 ```csharp
@@ -73,9 +76,9 @@ routes. A test cannot pass on a request it did not expect.
 
 | Method | Answers |
 |--------|---------|
-| `RespondWithEntities(records, nextLink?, totalCount?)` | Queries, FetchXML, delta queries: `{ "value": [...] }` |
+| `RespondWithEntities(records, nextLink?, totalCount?, deltaLink?, moreRecords?)` | Queries, FetchXML, delta queries: `{ "value": [...] }` |
 | `RespondWithEntity(record, statusCode?, etag?)` | Retrieves, function and action results, creates that return the record |
-| `RespondWithCreated(id?)` | Creates and upserts: 204 with the `OData-EntityId` header (a new ID per request when omitted) |
+| `RespondWithCreated(id?)` | Creates and upserts: 204 with the `OData-EntityId` header (a new ID per request when omitted). A request with `ReturnRepresentation()` throws: answer it with `RespondWithEntity(record, HttpStatusCode.Created)` |
 | `RespondWithBulkCreated()` | `CreateMultiple`: one new ID per record in the request |
 | `RespondWithNoContent()` | Updates, deletes, associations |
 | `RespondWithJson(json, statusCode?)` | Any JSON body |
@@ -95,6 +98,22 @@ fake.OnGet("accounts")
     .RespondWithEntities(secondPage);
 
 var all = await client.Query<Account>().GetAllAsync();
+```
+
+Each kind of query learns of its next page in its own way, so `RespondWithEntities` takes the one it reads: `nextLink`
+for a query or a delta query, `moreRecords` for FetchXML, and `deltaLink` on the last page of a delta query.
+
+```csharp
+fake.OnGet("accounts")
+    .RespondWithEntities(changes, deltaLink: $"{fake.BaseUrl}/accounts?$deltatoken=1");
+
+var delta = await client.Delta<Account>().ExecuteAsync();   // delta.DeltaLink is the link above
+
+fake.OnGet("accounts")
+    .RespondWithEntities(firstPage, moreRecords: true)
+    .RespondWithEntities(secondPage);
+
+var fetched = await client.Fetch<Account>(fetchXml).ExecuteAsync();   // two requests, page="1" and page="2"
 ```
 
 A route with no response fails the request that matches it.
@@ -148,8 +167,9 @@ var creates = fake.Operations.Where(r => r.Method == HttpMethod.Post && r.Path =
 Assert.Equal(3, creates.Count());
 ```
 
-Each batch operation has a `ContentId`, and its `Batch` property points to the batch it was part of. To answer the
-batch request yourself, for example to make the whole batch fail, add a route for `POST $batch`. No other route
+Each batch operation has a `ContentId`, and its `Batch` property points to the batch it was part of. To answer
+operations differently, route the operations. A route for `POST $batch` answers the batch request as a whole, which is
+for a failure of the batch itself, such as `RespondWithError(HttpStatusCode.ServiceUnavailable)`. No other route
 answers a batch, so a catch-all such as `OnPost("*")` or `On(r => r.Method == HttpMethod.Post)` answers its operations,
 not the batch.
 
@@ -169,7 +189,12 @@ fake.OnGet("EntityDefinitions(LogicalName='task')")
 ```
 
 The library keeps the key for the base URL. Each fake created without one has a base URL of its own, so tests do not
-see each other's keys; build expected URLs from `fake.BaseUrl`. It also does not evaluate filters: every
+see each other's keys; build expected URLs from `fake.BaseUrl`.
+
+In a batch, the fake does not resolve Content-ID references: a `$1` bound in a payload is recorded as written, and a
+reference to an operation that does not exist is not caught. Assert on the payload to check it.
+
+It also does not evaluate filters: every
 route returns exactly the records you give it, whatever the request's `$filter`. To check that your code builds the
 right filter, assert on `Query["$filter"]`. To check how Dataverse itself behaves, run integration tests against a test
 environment.

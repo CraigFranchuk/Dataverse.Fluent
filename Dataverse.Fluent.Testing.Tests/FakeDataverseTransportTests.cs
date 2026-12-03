@@ -393,6 +393,72 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task RespondWithCreated_ForARequestThatAskedForTheRecord_Throws()
+    {
+        // #210: it answered 204, so result.Entity was silently null.
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated(AccountId);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => fake.CreateClient().Entity<Account>()
+            .Set(a => a.Name, "Contoso").ReturnRepresentation().CreateAsync(Ct));
+
+        Assert.Contains("return=representation", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("RespondWithEntity(record, HttpStatusCode.Created)", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MoreRecords_GivesEachPageACookieOfItsOwn()
+    {
+        // The library stops a FetchXML query that is handed a cookie it has already used.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts")
+            .RespondWithEntities([new Account { Name = "One" }], moreRecords: true)
+            .RespondWithEntities([new Account { Name = "Two" }], moreRecords: true)
+            .RespondWithEntities([new Account { Name = "Three" }]);
+
+        var all = await fake.CreateClient().Fetch<Account>("<fetch><entity name='account' /></fetch>").ExecuteAsync(Ct);
+
+        Assert.Equal(["One", "Two", "Three"], all.Select(a => a.Name));
+        var cookies = fake.Requests.Skip(1).Select(r => (string?)System.Xml.Linq.XElement.Parse(r.Query["fetchXml"]).Attribute("paging-cookie"));
+        Assert.Equal(2, cookies.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("next", "delta", false)]
+    [InlineData("next", null, true)]
+    [InlineData(null, "delta", true)]
+    public void RespondWithEntities_TakesOnePagingMarkerAtMost(string? nextLink, string? deltaLink, bool moreRecords)
+    {
+        var route = new FakeDataverseTransport().OnGet("accounts");
+
+        Assert.Throws<ArgumentException>(() => route.RespondWithEntities(Array.Empty<Account>(), nextLink, deltaLink: deltaLink, moreRecords: moreRecords));
+    }
+
+    [Theory]
+    [InlineData("accounts?$top=1")]
+    [InlineData("accounts/")]
+    [InlineData("https://fake.crm.dynamics.com/api/data/v9.2/accounts")]
+    [InlineData("http://localhost/accounts")]
+    public void APatternThatCouldNeverMatch_IsRefused(string pattern)
+    {
+        // #210: these were accepted and then matched nothing.
+        var ex = Assert.Throws<ArgumentException>(() => new FakeDataverseTransport().OnGet(pattern));
+
+        Assert.Equal("pathPattern", ex.ParamName);
+    }
+
+    [Fact]
+    public async Task AQuestionMarkInsideAKey_IsPartOfThePattern()
+    {
+        var fake = new FakeDataverseTransport();
+        var route = fake.OnGet("accounts(accountnumber='a?b')").RespondWithEntity(new Account { Name = "Contoso" });
+
+        await fake.CreateClient().Entity<Account>().UsingAlternateKey("accountnumber", "a?b").RetrieveAsync(Ct);
+
+        Assert.Single(route.Requests);
+    }
+
+    [Fact]
     public async Task ACreateReturningTheRecord_UsesRespondWithEntity()
     {
         var fake = new FakeDataverseTransport();

@@ -871,6 +871,20 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Added: `RespondWithEntities` takes `deltaLink`, for the last page of a delta query, and `moreRecords`, for a FetchXML
+  query with another page; the fake gives each such page a paging cookie of its own
+  ([#210](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/210)). Neither could be answered without building the
+  body by hand: `DeltaResults.DeltaLink` was null, and FetchXML paging stopped after the first page.
+- Changed: `RespondWithCreated` throws `InvalidOperationException` for a request that asked for the record back
+  (`ReturnRepresentation()`), pointing to `RespondWithEntity(record, HttpStatusCode.Created)`; it answered 204, so
+  `result.Entity` was silently null ([#210](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/210)).
+- Changed: `On` and its shortcuts throw `ArgumentException` for a path pattern that could never match: a URL, one ending
+  in `/`, or one holding a query such as `accounts?$top=1`
+  ([#210](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/210)).
+- Docs: the README says that a `$batch` route is for a failure of the batch itself, and that Content-ID references are
+  not resolved; `FakeRequest.Headers` names `MSCRM.BypassBusinessLogicExecution`; and every README example, and the
+  example in `FakeDataverseTransport`'s documentation, is run by `ReadmeExampleTests`
+  ([#210](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/210)).
 - Fixed: `FakeRequest.Body` of a JSON request was not the text the HTTP transport sends
   ([#209](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/209)). It escaped characters the transport writes
   as they are, so a name `O'Brien & Søn` was recorded as `O\u0027Brien \u0026 S\u00F8n` and
