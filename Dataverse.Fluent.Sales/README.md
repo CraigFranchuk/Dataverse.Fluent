@@ -57,7 +57,9 @@ await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
 });
 ```
 
-The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum.
+The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum. The parameters an
+action needs (`Status`, the close record and its bind, the ID of the quote or order to convert) are `required`, so a
+request that leaves one out does not compile.
 
 The methods are virtual. To change an action everywhere, derive from `SalesClient` and override the overload that
 takes the request:

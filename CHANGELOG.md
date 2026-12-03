@@ -759,6 +759,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `Prefer: odata.include-annotations="Microsoft.Dynamics.CRM.lookuplogicalname"`, as queries already did. This includes
   their `ToRequest()` for batches. In `Dataverse.Fluent.Sales`, the orders and invoices that `ConvertQuoteToSalesOrderAsync`
   and `ConvertSalesOrderToInvoiceAsync` return now carry their customer's and owner's table.
+- Added: `ActionRecord.Reference(logicalName, id)` and `ActionRecord.Reference<T>(id)`, which build an action or
+  function parameter that is a record: `{"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"<id>"}`
+  ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). They were in `Dataverse.Fluent.Sales.Actions`, though any action with a record parameter needs them. The
+  logical name is now lower-cased and an empty name or ID throws `ArgumentException`, as `DataverseReference` does:
+  `Reference("Account", id)` wrote `Microsoft.Dynamics.CRM.Account` and `Accountid`, which Dataverse cannot read. The
+  `ArgumentException` that `WithParameter` throws for a `DataverseReference` now names `ActionRecord.Reference` in
+  place of a hand-built object.
 
 ### Dataverse.Fluent.Sales
 
@@ -771,6 +778,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
   `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
   gets nullable warnings.
+- Changed (**breaking**): the parameters an action needs are `required` members of its request class
+  ([#183](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/183)), so a request that leaves one out does not
+  compile. Before, it sent a zero or omitted the parameter: `new WinQuoteRequest()` posted `{"Status":0}`, and
+  `new ConvertSalesOrderToInvoiceRequest()` posted an empty `SalesOrderId`. The members are `Status` on
+  `QualifyLeadRequest`, `WinOpportunityRequest`, `LoseOpportunityRequest`, `CloseIncidentRequest`, `WinQuoteRequest`,
+  `CloseQuoteRequest`, `FulfillSalesOrderRequest` and `CancelSalesOrderRequest`; `QuoteId` and `SalesOrderId` on the
+  two convert requests; the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`),
+  which is no longer nullable; and its bind (`OpportunityODataBind`, `QuoteODataBind`, `SalesOrderODataBind`,
+  `IncidentODataBind`), now a non-nullable `string`. The short overloads already set all of them.
 - Fixed: `AddDynamicsSalesClient()` and `AddKeyedDynamicsSalesClient(name)` replaced a `SalesClient` registered
   before them, and a second call added a second registration
   ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). A derived client registered with
@@ -815,6 +831,18 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   accepted for an opportunity, a quote, a sales order, an invoice and a quote line. With the system pricing
   calculation, Dataverse already totals a record when a line changes; the action runs an organisation's custom
   pricing. `CalculateOpportunityPriceAsync` and `CalculateQuotePriceAsync` send the same request as before.
+- Changed (**breaking**): `ActionRecord` moved to the `Dataverse.Fluent` namespace and package ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). Code that
+  already has `using Dataverse.Fluent;` needs no change; see the core entry for the name and ID checks it gained.
+- Changed (**breaking**): `QualifyLeadResponse.CreatedEntities` is an `IReadOnlyList<DataverseReference>` that is never
+  `null`, and `CreatedEntityReference` is removed ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). It duplicated `DataverseReference`, and a created record
+  without `@odata.type` or without its `<logicalname>id` key was returned with an empty ID. `QualifyLeadAsync` now
+  throws `JsonException` for one: *The response of 'QualifyLead' cannot be read: the created account has no
+  'accountid'.* `entity.LogicalName` and `entity.Id` read as before; `entity.ODataType` is gone.
+- Added: a `status` parameter on `WinOpportunityAsync`, defaulting to `OpportunityStatus.Won`, as the other short forms
+  have ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)), so a won status reason an organisation added needs no request object.
+- Fixed: the `SalesClient` constructor, `QualifyLeadResponse` and most request properties had no XML documentation,
+  because the project suppressed the warning for every file ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). They are documented, and the suppression applies
+  only to `Entities/`, whose members are named after their columns and options.
 
 ### Dataverse.Fluent.Schema
 

@@ -57,11 +57,9 @@ public class SalesClientQualifyLeadTests
 
         var response = await new SalesClient(new DataverseClient(transport)).QualifyLeadAsync(LeadId);
 
-        Assert.NotNull(response.CreatedEntities);
-        Assert.Collection(response.CreatedEntities,
-            e => AssertReference(e, "account", AccountId),
-            e => AssertReference(e, "contact", ContactId),
-            e => AssertReference(e, "opportunity", OpportunityId));
+        Assert.Equal(
+            [new DataverseReference("account", AccountId), new DataverseReference("contact", ContactId), new DataverseReference("opportunity", OpportunityId)],
+            response.CreatedEntities);
     }
 
     [Fact]
@@ -72,7 +70,6 @@ public class SalesClientQualifyLeadTests
         var response = await new SalesClient(new DataverseClient(transport))
             .QualifyLeadAsync(LeadId, createAccount: false, createContact: false, createOpportunity: false);
 
-        Assert.NotNull(response.CreatedEntities);
         Assert.Empty(response.CreatedEntities);
     }
 
@@ -81,7 +78,6 @@ public class SalesClientQualifyLeadTests
     {
         var response = await new SalesClient(new DataverseClient(new FakeTransport { Response = [] })).QualifyLeadAsync(LeadId);
 
-        Assert.NotNull(response.CreatedEntities);
         Assert.Empty(response.CreatedEntities);
     }
 
@@ -98,11 +94,19 @@ public class SalesClientQualifyLeadTests
         return record;
     }
 
-    private static void AssertReference(Actions.CreatedEntityReference reference, string logicalName, Guid id)
+    [Theory]
+    [InlineData("@odata.type")]
+    [InlineData("accountid")]
+    public async Task QualifyLeadAsync_WithACreatedRecordThatCannotBeIdentified_Throws(string missing)
     {
-        Assert.Equal(logicalName, reference.LogicalName);
-        Assert.Equal(id, reference.Id);
-        Assert.Equal($"#Microsoft.Dynamics.CRM.{logicalName}", reference.ODataType);
+        // Until #185 such a record was returned with an empty ID.
+        var record = Record("account", AccountId);
+        record.Remove(missing);
+        var transport = new FakeTransport { Response = new JsonObject { ["value"] = new JsonArray(record) } };
+
+        var ex = await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => new SalesClient(new DataverseClient(transport)).QualifyLeadAsync(LeadId));
+
+        Assert.StartsWith("The response of 'QualifyLead' cannot be read: ", ex.Message);
     }
 
     private sealed class FakeTransport : IDataverseTransport

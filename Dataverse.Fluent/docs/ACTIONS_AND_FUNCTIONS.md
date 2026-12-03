@@ -55,8 +55,10 @@ Parameters are added with `WithParameter(name, value)`. Strings, characters, num
 unquoted), `DateOnly` and `TimeOnly` are written as OData literals; any other object, such as a string array, is sent
 as JSON. NaN and infinity throw `NotSupportedException`.
 
-A record is an object with `@odata.id`. A `DataverseReference` cannot be passed: it holds the table's logical name,
-not the entity set Dataverse needs, so `WithParameter` throws `ArgumentException` for one, for actions too:
+A record is passed as `ActionRecord.Reference("account", id)`, or `ActionRecord.Reference<Account>(id)` for a mapped
+type, which writes its type and primary key, or as an object with `@odata.id`. Dataverse reads either form, for
+functions and actions alike. A `DataverseReference` cannot be passed: it holds the table's logical name, not the entity
+set or primary key column Dataverse needs, so `WithParameter` throws `ArgumentException` for one:
 
 ```csharp
 // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(...)"}&@p2='opendeals'
@@ -156,7 +158,7 @@ parameter (a choice column of a record) is still written as its integer value.
 public enum AccessRights { None = 0, ReadAccess = 1, WriteAccess = 2 }
 
 var link = await client.Action<SharedLinkRequest, SharedLinkResponse>("GenerateSharedLink")
-    .WithParameter(p => p.Target, new JsonObject { ["accountid"] = accountId, ["@odata.type"] = "Microsoft.Dynamics.CRM.account" })
+    .WithParameter(p => p.Target, ActionRecord.Reference("account", accountId))
     .WithParameter(p => p.SharedRights, AccessRights.ReadAccess)
     .ExecuteAsync();
 ```

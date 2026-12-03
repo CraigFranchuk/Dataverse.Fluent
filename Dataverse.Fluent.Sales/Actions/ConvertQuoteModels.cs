@@ -7,8 +7,9 @@ namespace Dataverse.Fluent.Sales.Actions;
 /// </summary>
 public class ConvertQuoteToSalesOrderRequest
 {
+    /// <summary>The quote to convert: a won quote, or an active one that the same call closes as won (see <see cref="QuoteCloseDate"/>).</summary>
     [JsonPropertyName("QuoteId")]
-    public Guid QuoteId { get; set; }
+    public required Guid QuoteId { get; set; }
 
     /// <summary>The columns of the created order to return.</summary>
     [JsonPropertyName("ColumnSet")]
@@ -36,9 +37,11 @@ public class ConvertQuoteToSalesOrderRequest
 /// </summary>
 public class ColumnSetPayload
 {
+    /// <summary>Whether to return every column of the created record.</summary>
     [JsonPropertyName("AllColumns")]
     public bool AllColumns { get; set; }
 
+    /// <summary>The logical names of the columns to return, when <see cref="AllColumns"/> is <see langword="false"/>.</summary>
     [JsonPropertyName("Columns")]
     public List<string>? Columns { get; set; }
 }

@@ -52,8 +52,8 @@ internal static class OperationParameters
         throw new ArgumentException(
             $"A DataverseReference cannot be passed as the parameter '{parameterName}': it holds the table's logical name, and " +
             "Dataverse needs the record's entity set or primary key column. Pass the record as " +
-            $"new Dictionary<string, object> {{ [\"@odata.id\"] = \"<entity set>({reference.Id})\" }}, or as " +
-            $"new Dictionary<string, object> {{ [\"<primary key column>\"] = id, [\"@odata.type\"] = \"Microsoft.Dynamics.CRM.{table}\" }}.",
+            $"ActionRecord.Reference(\"{table}\", id), or as " +
+            $"new Dictionary<string, object> {{ [\"@odata.id\"] = \"<entity set>({reference.Id})\" }}.",
             nameof(value));
     }
 }

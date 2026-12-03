@@ -99,8 +99,37 @@ public class OperationParameterAndResponseTests
         {
             Assert.Contains("'Target'", ex.Message);
             Assert.Contains($"[\"@odata.id\"] = \"<entity set>({reference.Id})\"", ex.Message);
-            Assert.Contains("Microsoft.Dynamics.CRM.account", ex.Message);
+            Assert.Contains("ActionRecord.Reference(\"account\", id)", ex.Message);
         });
+    }
+
+    // ────────── ActionRecord ──────────
+
+    [DataverseEntity("account", "accounts")]
+    private sealed class Account;
+
+    [Fact]
+    public void ActionRecord_IsTheTypeAndThePrimaryKey_WhichAnActionSends()
+    {
+        var id = Guid.NewGuid();
+        var (client, _) = ClientAnswering("{}");
+
+        var request = client.Action("CalculatePrice").WithParameter("Target", ActionRecord.Reference<Account>(id)).ToRequest();
+
+        Assert.Equal($$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"{{{id}}}"}}""", request.Payload!.ToJsonString());
+    }
+
+    [Fact]
+    public void ActionRecord_LowerCasesTheName_AndRejectsAnEmptyOne_OrAnEmptyId()
+    {
+        // Until #185 (as Dataverse.Fluent.Sales.Actions.ActionRecord) "Account" gave "Microsoft.Dynamics.CRM.Account" and
+        // "Accountid", which Dataverse cannot read, and an empty ID was accepted.
+        var id = Guid.NewGuid();
+
+        Assert.Equal(ActionRecord.Reference("account", id).ToJsonString(), ActionRecord.Reference("Account", id).ToJsonString());
+        Assert.Throws<ArgumentException>(() => ActionRecord.Reference(" ", id));
+        Assert.Throws<ArgumentException>(() => ActionRecord.Reference("account", Guid.Empty));
+        Assert.Throws<ArgumentException>(() => ActionRecord.Reference<Account>(Guid.Empty));
     }
 
     // ────────── A property's converter ──────────

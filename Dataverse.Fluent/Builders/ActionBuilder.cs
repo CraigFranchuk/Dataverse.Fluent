@@ -74,6 +74,7 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// </summary>
     /// <param name="parameterName">The parameter name (logical name)</param>
     /// <param name="value">The value to set. A record is passed as
+    /// <see cref="ActionRecord.Reference(string, Guid)"/>, or as
     /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
     /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
     /// does not hold the entity set or primary key column Dataverse needs.</exception>

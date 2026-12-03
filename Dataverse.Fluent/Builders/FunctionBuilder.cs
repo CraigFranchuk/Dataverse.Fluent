@@ -40,6 +40,7 @@ public sealed class FunctionBuilder<TResponse>
     /// </summary>
     /// <param name="parameterName">The parameter name</param>
     /// <param name="value">The parameter value. A record is passed as
+    /// <see cref="ActionRecord.Reference(string, Guid)"/>, or as
     /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
     /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
     /// does not hold the entity set Dataverse needs.</exception>

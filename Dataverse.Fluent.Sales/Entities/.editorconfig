@@ -1,0 +1,4 @@
+# The entity models' properties and the choice enums' members are named after their columns and options, so they
+# need no XML documentation. Everything outside this folder is documented (#185).
+[*.cs]
+dotnet_diagnostic.CS1591.severity = none
