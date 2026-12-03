@@ -13,9 +13,8 @@ Typed helpers for Dynamics 365 Sales, built on [Dataverse.Fluent](https://github
 ## Usage
 
 ```csharp
-services.AddDynamicsSalesClient(
-    "https://yourorg.api.crm.dynamics.com/api/data/v9.2",
-    () => GetTokenAsync());
+services.AddDataverseClient("https://yourorg.api.crm.dynamics.com/api/data/v9.2", new DefaultAzureCredential());
+services.AddDynamicsSalesClient();
 
 public class LeadService(SalesClient sales)
 {
@@ -77,6 +76,7 @@ public class MySalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
 ```
 
 Register it in place of the default: `services.AddScoped<SalesClient>(sp => new MySalesClient(sp.GetRequiredService<IDataverseClient>()))`.
+`AddDynamicsSalesClient` adds its registration only when there is none, so the order of the two calls does not matter.
 
 ### Everything else
 
@@ -131,5 +131,5 @@ retrieved record does not send values Dataverse would silently ignore. The model
 environment with [Dataverse.Fluent.Schema](https://www.nuget.org/packages/Dataverse.Fluent.Schema); run it on a model
 you derive from them to check your custom columns too.
 
-Other environments are registered with `AddKeyedDynamicsSalesClient(name, options => ...)` and resolved with
-`[FromKeyedServices(name)] SalesClient`.
+Other environments are registered with `AddKeyedDataverseClient(name, ...)` followed by
+`AddKeyedDynamicsSalesClient(name)`, and resolved with `[FromKeyedServices(name)] SalesClient`.

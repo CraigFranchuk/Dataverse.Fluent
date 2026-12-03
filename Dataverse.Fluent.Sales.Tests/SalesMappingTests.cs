@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.Sales.Entities;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Dataverse.Fluent.Sales.Tests;
 
@@ -214,18 +213,5 @@ public class SalesMappingTests
 
         Assert.Contains("<entity name=\"opportunityproduct\">", fetchXml);
         Assert.Contains("<attribute name=\"productid\" />", fetchXml);
-    }
-
-    [Fact]
-    public void KeyedRegistration_ResolvesASalesClientPerEnvironment()
-    {
-        var services = new ServiceCollection();
-        services.AddDynamicsSalesClient(o => { o.BaseUrl = "https://a.crm.dynamics.com/api/data/v9.2"; o.TokenProvider = () => Task.FromResult("t"); });
-        services.AddKeyedDynamicsSalesClient("b", o => { o.BaseUrl = "https://b.crm.dynamics.com/api/data/v9.2"; o.TokenProvider = () => Task.FromResult("t"); });
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-
-        Assert.Equal("https://a.crm.dynamics.com/api/data/v9.2", scope.ServiceProvider.GetRequiredService<SalesClient>().Dataverse.Transport.BaseUrl);
-        Assert.Equal("https://b.crm.dynamics.com/api/data/v9.2", scope.ServiceProvider.GetRequiredKeyedService<SalesClient>("b").Dataverse.Transport.BaseUrl);
     }
 }

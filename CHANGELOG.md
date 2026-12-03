@@ -780,6 +780,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   two convert requests; the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`),
   which is no longer nullable; and its bind (`OpportunityODataBind`, `QuoteODataBind`, `SalesOrderODataBind`,
   `IncidentODataBind`), now a non-nullable `string`. The short overloads already set all of them.
+- Fixed: `AddDynamicsSalesClient()` and `AddKeyedDynamicsSalesClient(name)` replaced a `SalesClient` registered
+  before them, and a second call added a second registration
+  ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). A derived client registered with
+  `services.AddScoped<SalesClient>(...)` was resolved as the base class when the call came after it. Both now add
+  their registration only when there is none, so the order does not matter and a second call changes nothing.
+- Removed (**breaking**): the `AddDynamicsSalesClient` and `AddKeyedDynamicsSalesClient` overloads that also
+  registered the Dataverse client (`(baseUrl, tokenProvider)`, `(baseUrl, sp => tokenProvider)`,
+  `(baseUrl, credential)`, `(configure)` and `(name, configure)`)
+  ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). They lagged the core registration: none
+  took `configureResilience` or an `IConfiguration`. Register the Dataverse client with `AddDataverseClient` or
+  `AddKeyedDataverseClient`, with any of their overloads, then call `AddDynamicsSalesClient()` or
+  `AddKeyedDynamicsSalesClient(name)`:
+  `services.AddDataverseClient(url, credential); services.AddDynamicsSalesClient();`.
 - Fixed (**breaking**): `StateCode` and `StatusCode` on every model are nullable enums, and `SetFrom` writes a status
   reason that is set ([#182](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/182)). Both were non-nullable and
   marked `[DataverseReadOnly(DataverseOperation.Create)]`, which leaves a property out of creates and updates alike:
