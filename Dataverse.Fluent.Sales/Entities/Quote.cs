@@ -15,7 +15,7 @@ public class Quote
     public virtual Guid QuoteId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     /// <summary>The quote number. Dataverse generates it when none is given, and it cannot be changed afterwards.</summary>
     [DataverseReadOnly(DataverseOperation.Update)]

@@ -15,10 +15,10 @@ public class Contact
     public virtual Guid ContactId { get; set; }
 
     [JsonPropertyName("firstname")]
-    public virtual string FirstName { get; set; } = string.Empty;
+    public virtual string? FirstName { get; set; }
 
     [JsonPropertyName("lastname")]
-    public virtual string LastName { get; set; } = string.Empty;
+    public virtual string? LastName { get; set; }
 
     /// <summary>The full name, composed by Dataverse from the first and last names.</summary>
     [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
