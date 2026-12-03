@@ -520,6 +520,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   and `Annotation()`. A builder that was used still reports that first, before any validation. A failed call also
   leaves the payload as it was: the properties `SetFrom` copied that are read-only for an operation are left out of that
   operation's request, not removed from the builder.
+  - The same applies to `Bulk<T>()` and `Function()`
+    ([#155](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/155)). A bulk call given a null record, a record
+    without its key, or two records with the same key can be made again on the same builder with corrected records. A
+    function call whose enum parameter has no member to send can be made again once the parameter is corrected.
 - Fixed (**breaking**): a deep insert silently left out related records it was given
   ([#138](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/138)). This affects `DeepInsert(...)` and
   `BatchBuilder.AddDeepInsert`.

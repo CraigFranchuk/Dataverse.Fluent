@@ -51,8 +51,10 @@ public sealed class FunctionBuilder<TResponse>
     /// <param name="ct">Optional cancellation token</param>
     public async Task<TResponse?> ExecuteAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        // Built first: a parameter that cannot be formatted throws without consuming the builder.
+        _guard.ThrowIfUsed();
         var url = BuildFunctionUrl();
+        _guard.Use();
         var resultJson = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, url, null, null, ct).ConfigureAwait(false);
 
         if (typeof(TResponse) == typeof(object))
