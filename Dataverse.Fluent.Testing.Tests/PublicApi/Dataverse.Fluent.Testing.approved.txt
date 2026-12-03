@@ -2,8 +2,7 @@ namespace Dataverse.Fluent.Testing
 {
     public sealed class FakeDataverseTransport : Dataverse.Fluent.IDataverseTransport
     {
-        public const string DefaultBaseUrl = "https://fake.crm.dynamics.com/api/data/v9.2";
-        public FakeDataverseTransport(string baseUrl = "https://fake.crm.dynamics.com/api/data/v9.2") { }
+        public FakeDataverseTransport(string? baseUrl = null) { }
         public string BaseUrl { get; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Testing.FakeRequest> Operations { get; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Testing.FakeRequest> Requests { get; }

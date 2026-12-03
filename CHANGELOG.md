@@ -768,8 +768,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `InvalidOperationException` naming the parameter and the table; a reference read without its table throws
   `ArgumentException`. The other form Dataverse accepts, `{"@odata.id":"campaigns(<id>)"}`, is not used: checked on
   2026-12-03, `QualifyLead` accepts its `SourceCampaignId` in that form and ignores it, while the key form sets the
-  campaign. In the Testing package, `FakeDataverseTransport` answers the metadata read itself with `<logicalname>id`
-  and does not record it.
+  campaign. In the Testing package, `FakeDataverseTransport` answers the metadata read with `<logicalname>id` unless a
+  route answers it ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)).
 - Changed (**breaking**): `ToRequest()` on `ActionBuilder<TRequest, TResponse>`, `ActionBuilder<TRequest>`,
   `ActionBuilder` and `FunctionBuilder<TResponse>` is replaced by `ToRequestAsync(ct)` ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)),
   because a record parameter may need its table's key read before the request can be built. Queue an operation in a
@@ -871,6 +871,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: the library's read of a table's primary key column, made when a record is passed to an action or function,
+  was answered by the fake with `<logicalname>id` before any route was consulted
+  ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)). That is wrong for some tables (a task's key is
+  `activityid`), and a table the environment does not have could not be simulated. A route that matches the read now
+  answers it and records it; without one the fake still answers `<logicalname>id`, unrecorded.
+- Changed (**breaking**): a `FakeDataverseTransport` created without a base URL has one of its own,
+  `https://<guid>.fake.crm.dynamics.com/api/data/v9.2`, and `FakeDataverseTransport.DefaultBaseUrl` is removed
+  ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)). The library keeps the key it reads for the
+  base URL, so fakes that shared one could see a key another test had set up. Build expected URLs from
+  `fake.BaseUrl`.
 - Fixed: a route that answered with a status that is not a success returned it to the caller as a successful response
   when the request was sent on its own ([#200](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/200)).
   `RespondWithJson(errorBody, HttpStatusCode.NotFound)` made `RetrieveAsync` return a blank record instead of throwing,
