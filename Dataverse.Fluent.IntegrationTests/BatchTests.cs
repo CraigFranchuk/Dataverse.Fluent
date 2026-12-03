@@ -77,6 +77,26 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
     }
 
     [Fact]
+    public async Task Batch_Get_WithRawSpacesAndNonAsciiTextInTheUrl_IsReadLikeTheEncodedUrl()
+    {
+        // A batch request line is written as the URL was given; nothing percent-encodes it as HttpClient does for a
+        // direct request (#161).
+        var name = $"Café Batch {Guid.NewGuid():N}";
+        var created = await _fixture.Client.Batch().AddCreate(new Account { Name = name }, "accounts").ExecuteAsync();
+        var id = Assert.NotNull(created.Results[0].EntityId);
+        _createdAccountIds.Add(id);
+
+        var result = await _fixture.Client.Batch()
+            .AddGet($"accounts?$select=name&$filter=name eq '{name}'")
+            .AddGet("accounts?$select=name&$filter=" + Uri.EscapeDataString($"name eq '{name}'"))
+            .ExecuteAsync();
+
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.Equal(2, result.Results.Count);
+        Assert.All(result.Results, r => Assert.Contains(id.ToString(), r.Body));
+    }
+
+    [Fact]
     public async Task Batch_WithoutContinueOnError_ReportsOperationsAfterTheFailureAsNotExecuted()
     {
         var firstName = $"Batch Stop First {Guid.NewGuid()}";

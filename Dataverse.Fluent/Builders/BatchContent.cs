@@ -90,6 +90,12 @@ internal sealed class BatchContent : MultipartContent
 
         // HTTP request line. The URL is resolved as the transport resolves a direct request's, so a rooted URL that
         // already holds the API path (/api/data/v9.2/accounts) does not get it twice.
+        //
+        // The URL is written as it was given, not percent-encoded. Checked on 2026-12-02 (#161): Dataverse reads a
+        // request line holding raw spaces and raw non-ASCII text (UTF-8) exactly as it reads the encoded form
+        // (%20, + and %C3%A9 all found the same record), so a URL that works as a direct request works here. Encoding
+        // it here would instead double-encode a URL the caller had already encoded. A raw '#' starts a fragment, as
+        // it does in a direct request.
         sb.Append(CultureInfo.InvariantCulture, $"{request.Method} {_baseUrl}/{RequestUrl.ToRelative(_baseUrl, request.RelativeUrl)} HTTP/1.1").Append(Crlf);
 
         foreach (var (name, value) in PartHeaders(request))
