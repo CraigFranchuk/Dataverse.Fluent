@@ -497,6 +497,7 @@ namespace Dataverse.Fluent.Builders
     public sealed class EntityBuilder<T>
     {
         public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task DeleteAsync(string etag, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
         [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
@@ -522,6 +523,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
         public Dataverse.Fluent.DataverseRequest ToDeleteRequest() { }
+        public Dataverse.Fluent.DataverseRequest ToDeleteRequest(string etag) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }

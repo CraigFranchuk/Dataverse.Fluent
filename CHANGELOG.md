@@ -550,6 +550,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
     `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
     `ViaSingleValued(string)`, as before.
+- Fixed: a delete could not be made conditional on an ETag, although a comment in `EntityBuilder` said the
+  `If-Match` set on the builder applied to it ([#141](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/141)).
+  `WithETag` moves to the write stage, which has no delete, so nothing could set one. New `DeleteAsync(etag)` and
+  `ToDeleteRequest(etag)` send the ETag as `If-Match`; Dataverse then deletes nothing, with 412, when the record has
+  changed since it was read (checked on 2026-12-02, directly and in a batch). A null, empty or whitespace ETag throws
+  `ArgumentException`. `DeleteAsync()` and `ToDeleteRequest()` are unchanged.
 - Fixed (**breaking**): `Annotation()` dropped attachments and changes it was given, could not clear a field, and held
   a streamed file in memory more than once ([#140](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/140)). Each
   Dataverse behaviour below was checked on 2026-12-02.

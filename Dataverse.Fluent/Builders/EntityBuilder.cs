@@ -18,7 +18,7 @@ namespace Dataverse.Fluent.Builders;
 /// <typeparam name="T">The POCO type for the entity. Use [JsonPropertyName("logicalname")] attributes for mapping.</typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// Terminal methods (e.g., <see cref="RetrieveAsync"/>, <see cref="DeleteAsync"/>,
+/// Terminal methods (e.g., <see cref="RetrieveAsync"/>, <see cref="DeleteAsync(CancellationToken)"/>,
 /// <see cref="EntityWriteBuilder{T}.CreateAsync"/>) mark the operation as consumed; subsequent calls on any stage
 /// throw <see cref="InvalidOperationException"/>. Repeated read (or write) calls on the same
 /// <see cref="EntityBuilder{T}"/> configure the same read (or write) stage.
@@ -184,40 +184,64 @@ public sealed class EntityBuilder<T>
     // ────────── Delete ──────────
 
     /// <summary>
-    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>.
+    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>,
+    /// whatever its version.
     /// </summary>
-    public async Task DeleteAsync(CancellationToken ct = default)
+    public Task DeleteAsync(CancellationToken ct = default) => SendDeleteAsync(null, ct);
+
+    /// <summary>
+    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/> only if
+    /// it has not changed since <paramref name="etag"/> was read: the ETag is sent as <c>If-Match</c>, and Dataverse
+    /// answers 412 Precondition Failed, deleting nothing, when the record has changed.
+    /// </summary>
+    /// <param name="etag">The ETag from a previous retrieve: <c>RetrieveWithMetadataAsync().ETag</c>, or a property
+    /// mapped to <c>@odata.etag</c>.</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <exception cref="ArgumentException"><paramref name="etag"/> is null, empty or whitespace. A delete without the
+    /// condition would remove a record changed since it was read.</exception>
+    public Task DeleteAsync(string etag, CancellationToken ct = default)
     {
-        _request.ThrowIfAlreadyExecuted();
-        var request = BuildDeleteRequest();
-        _request.MarkExecuted();
-        using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(etag);
+        return SendDeleteAsync(etag, ct);
     }
 
     /// <summary>
-    /// Builds the request <see cref="DeleteAsync"/> would send, without sending it, so it can be queued in a
-    /// batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
+    /// Builds the request <see cref="DeleteAsync(CancellationToken)"/> would send, without sending it, so it can be
+    /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    public DataverseRequest ToDeleteRequest()
+    public DataverseRequest ToDeleteRequest() => BuildDeleteRequestOnce(null);
+
+    /// <summary>
+    /// Builds the request <see cref="DeleteAsync(string, CancellationToken)"/> would send, without sending it, so it
+    /// can be queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
+    /// </summary>
+    /// <param name="etag">The ETag the record must still have.</param>
+    /// <exception cref="ArgumentException"><paramref name="etag"/> is null, empty or whitespace.</exception>
+    public DataverseRequest ToDeleteRequest(string etag)
     {
-        _request.ThrowIfAlreadyExecuted();
-        var request = BuildDeleteRequest();
-        _request.MarkExecuted();
-        return request;
+        ArgumentException.ThrowIfNullOrWhiteSpace(etag);
+        return BuildDeleteRequestOnce(etag);
     }
 
-    private DataverseRequest BuildDeleteRequest()
+    private async Task SendDeleteAsync(string? etag, CancellationToken ct)
     {
-        var request = new DataverseRequest(HttpMethod.Delete, _request.BuildPath(requireKey: true));
+        var request = BuildDeleteRequestOnce(etag);
+        using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
+    }
 
-        // The If-Match/Prefer values set on this stage (WithPrefer) apply to the delete as well.
-        var headers = _request.BuildHeaders();
-        if (headers != null)
+    private DataverseRequest BuildDeleteRequestOnce(string? etag)
+    {
+        _request.ThrowIfAlreadyExecuted();
+
+        // The Prefer values given with WithPrefer, and If-Match when the delete is conditional on an ETag.
+        var request = new DataverseRequest(HttpMethod.Delete, _request.BuildPath(requireKey: true));
+        if (_request.BuildHeaders(ifMatch: etag) is { } headers)
         {
             foreach (var header in headers)
                 request.Headers[header.Key] = header.Value;
         }
 
+        _request.MarkExecuted();
         return request;
     }
 }
