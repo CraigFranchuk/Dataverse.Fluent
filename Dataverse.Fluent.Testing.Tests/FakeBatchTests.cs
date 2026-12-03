@@ -326,4 +326,125 @@ public class FakeBatchTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => fake.SendAsync(request, Ct));
     }
+
+    // ────────── The response as Dataverse writes it (#208) ──────────
+
+    [Fact]
+    public async Task ATopLevelPart_HasNoContentId_AsInDataverse()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated(AccountId);
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso" });
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch()
+            .AddCreate(new Account { Name = "Contoso" })
+            .AddRetrieve<Account>(AccountId)
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal([1, 2], result.Results.Select(r => r.ContentId));
+        Assert.Equal("Contoso", result.Results[1].GetEntity<Account>()!.Name);
+        // The changeset's part keeps its Content-ID; the GET's part, matched by position, has none.
+        Assert.Contains("Content-ID: 1", capture.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Content-ID: 2", capture.Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task ABatchStoppedAtAFailure_HasTheFailingOperationsStatus(HttpStatusCode status)
+    {
+        // Checked live on 2026-12-03: Dataverse answers it with the operation's status, not always 400.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso" });
+        fake.OnPatch("contacts(*)").RespondWithError(status);
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch()
+            .AddRetrieve<Account>(AccountId)
+            .AddUpdate(ContactId, new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(status, capture.Error!.StatusCode);
+        Assert.Equal(status, result.Results[1].StatusCode);
+        Assert.True(result.Results[0].IsSuccess);
+    }
+
+    [Fact]
+    public async Task ABatchWithContinueOnError_Is200_WhateverFails()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithError(HttpStatusCode.NotFound);
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch().ContinueOnError().AddRetrieve<Account>(AccountId).ExecuteAsync(Ct);
+
+        Assert.Null(capture.Error);
+        Assert.Equal(HttpStatusCode.NotFound, Assert.Single(result.Results).StatusCode);
+    }
+
+    [Fact]
+    public async Task AConditionalGetAnswered304_IsTheWholeBatchsAnswer_WithoutContinueOnError()
+    {
+        // As Dataverse does (#165): the batch is a 304 with no body, which the builder reads as the GET's result.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+        var capture = new Capture(fake);
+        var get = new DataverseRequest(HttpMethod.Get, $"accounts({AccountId})");
+        get.Headers["If-None-Match"] = "W/\"1\"";
+
+        var result = await new DataverseClient(capture).Batch().Add(get).ExecuteAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.NotModified, capture.Error!.StatusCode);
+        Assert.Equal(string.Empty, capture.Error.RawResponse);
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(HttpStatusCode.NotModified, operation.StatusCode);
+        Assert.True(operation.IsSuccess);
+    }
+
+    [Fact]
+    public async Task AConditionalGetAnswered304_WithContinueOnError_IsItsPart_AndTheBatchGoesOn()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+        var contacts = fake.OnPost("contacts").RespondWithCreated(ContactId);
+        var get = new DataverseRequest(HttpMethod.Get, $"accounts({AccountId})");
+        get.Headers["If-None-Match"] = "W/\"1\"";
+
+        var result = await fake.CreateClient().Batch()
+            .ContinueOnError()
+            .Add(get)
+            .AddCreate(new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(HttpStatusCode.NotModified, result.Results[0].StatusCode);
+        Assert.Equal(ContactId, result.Results[1].EntityId);
+        Assert.Single(contacts.Requests);
+    }
+
+    // Records the $batch response as the client receives it: its body, or the exception the transport threw.
+    private sealed class Capture(IDataverseTransport inner) : IDataverseTransport
+    {
+        public string Body { get; private set; } = string.Empty;
+        public DataverseException? Error { get; private set; }
+        public string BaseUrl => inner.BaseUrl;
+
+        public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            try
+            {
+                var response = await inner.SendAsync(request, ct);
+                Body = await response.ReadStringAsync(ct);
+                return response;
+            }
+            catch (DataverseException ex)
+            {
+                Error = ex;
+                Body = ex.RawResponse;
+                throw;
+            }
+        }
+    }
 }

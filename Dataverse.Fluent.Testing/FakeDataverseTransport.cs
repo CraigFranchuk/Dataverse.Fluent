@@ -313,7 +313,7 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         var continueOnError = batch.GetHeader("Prefer")?.Contains("odata.continue-on-error", StringComparison.OrdinalIgnoreCase) == true;
         var routes = FindRoutes(groups);
         var writer = new BatchFormat.ResponseWriter();
-        var failed = false;
+        BatchFormat.OperationResult? failure = null;
 
         foreach (var group in groups)
         {
@@ -327,16 +327,27 @@ public sealed class FakeDataverseTransport : IDataverseTransport
                     break;
             }
 
-            var groupFailed = !results[^1].IsSuccess;
+            var last = results[^1];
+
+            // Checked on 2026-12-02 (#165): without continue-on-error Dataverse stops a batch at a GET that answers
+            // 304 Not Modified and answers the whole batch with 304 and no body; with it, the part is the 304.
+            if (last.StatusCode == HttpStatusCode.NotModified && !continueOnError)
+            {
+                using var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+                throw DataverseException.CreateAsync(notModified).GetAwaiter().GetResult();
+            }
+
+            var groupFailed = !last.IsSuccess && last.StatusCode != HttpStatusCode.NotModified;
             if (group.IsChangeSet)
                 // Dataverse reports a failed changeset as its one failure.
-                writer.AddChangeSet(groupFailed ? [results[^1]] : results);
+                writer.AddChangeSet(groupFailed ? [last] : results);
             else
-                writer.AddPart(results[0]);
+                // The part of a top-level operation has no Content-ID, even when the request part had one (#159).
+                writer.AddPart(results[0] with { ContentId = null });
 
             if (groupFailed)
             {
-                failed = true;
+                failure ??= last;
                 if (!continueOnError)
                     break;
             }
@@ -344,11 +355,13 @@ public sealed class FakeDataverseTransport : IDataverseTransport
 
         var responseBody = writer.Finish();
 
-        // Without continue-on-error, Dataverse answers a batch that stopped at a failure with 400 and the multipart
-        // body, which the HTTP transport throws as a DataverseException; with it, the batch succeeds.
-        if (failed && !continueOnError)
+        // Checked on 2026-12-03 (#208): without continue-on-error, Dataverse answers a batch that stopped at a failure
+        // with the failing operation's own status (404 for a missing record, 400 for an unknown column, the same for a
+        // failed changeset) and the multipart body, which the HTTP transport throws as a DataverseException. With
+        // continue-on-error the batch is 200.
+        if (failure is not null && !continueOnError)
         {
-            using var error = new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = writer.CreateContent(responseBody) };
+            using var error = new HttpResponseMessage(failure.StatusCode) { Content = writer.CreateContent(responseBody) };
             throw DataverseException.CreateAsync(error).GetAwaiter().GetResult();
         }
 
@@ -381,7 +394,8 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         }
         catch (DataverseException ex)
         {
-            List<(string, string)> headers = [("Content-Type", "application/json; odata.metadata=minimal")];
+            // A 304 has no body, so no content type either.
+            List<(string, string)> headers = ex.RawResponse.Length > 0 ? [("Content-Type", "application/json; odata.metadata=minimal")] : [];
             if (ex.ActivityId != null)
                 headers.Add(("REQ_ID", ex.ActivityId));
             return new BatchFormat.OperationResult(operation.ContentId, ex.StatusCode, null, headers, ex.RawResponse);
