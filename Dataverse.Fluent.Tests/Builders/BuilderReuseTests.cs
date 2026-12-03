@@ -45,6 +45,7 @@ public class BuilderReuseTests
         "Annotation.RetrieveAsync", "Annotation.DownloadFileAsync",
         "Fetch.ExecuteAsync", "Fetch.StreamAsync", "Function.ExecuteAsync", "Action.ExecuteAsync",
         "Associate.AssociateAsync", "Associate.DisassociateAsync", "Delta.ExecuteAsync", "Delta.StreamAsync",
+        "Bulk.CreateAsync", "Bulk.UpdateAsync", "Bulk.UpsertAsync", "Bulk.UpsertByAlternateKeyAsync",
     ];
 
     // Returns a call to the named terminal method on ONE builder instance, so calling it twice reuses it.
@@ -81,9 +82,17 @@ public class BuilderReuseTests
             case "Associate.DisassociateAsync": { var b = client.Associate().From<TestAccount>(id).Via("nav").To<TestContact>(id); return () => b.DisassociateAsync(); }
             case "Delta.ExecuteAsync": { var b = client.Delta<TestAccount>(); return () => b.ExecuteAsync(); }
             case "Delta.StreamAsync": { var b = client.Delta<TestAccount>(); return () => Drain(b.StreamAsync()); }
+            case "Bulk.CreateAsync": { var b = client.Bulk<TestAccount>(); return () => b.CreateAsync([Account()]); }
+            case "Bulk.UpdateAsync": { var b = client.Bulk<TestAccount>(); return () => b.UpdateAsync([Account()], a => a.AccountId); }
+            case "Bulk.UpsertAsync": { var b = client.Bulk<TestAccount>(); return () => b.UpsertAsync([Account()], a => a.AccountId); }
+            case "Bulk.UpsertByAlternateKeyAsync": { var b = client.Bulk<TestAccount>(); return () => b.UpsertByAlternateKeyAsync([Account()], a => a.AccountNumber); }
             default: throw new ArgumentOutOfRangeException(nameof(name), name, null);
         }
     }
+
+    private static TestAccount Account() => new() { AccountId = Guid.NewGuid(), Name = "x", AccountNumber = "A-" + Guid.NewGuid() };
+
+    private enum EntityFilters { Entity = 1 }
 
     [Theory]
     [MemberData(nameof(Terminals))]
@@ -144,7 +153,7 @@ public class BuilderReuseTests
         Assert.Equal(callsAfterFirst, handler.Calls);
     }
 
-    // ────────── A call that fails validation sends nothing, so it does not consume the builder (#137) ──────────
+    // ────────── A call that fails validation sends nothing, so it does not consume the builder (#137, #155) ──────────
 
     public static TheoryData<string> ValidatedTerminals =>
     [
@@ -153,6 +162,10 @@ public class BuilderReuseTests
         "Associate.AssociateAsync", "Associate.AssociateAsync (target key)", "Associate.DisassociateAsync",
         "Annotation.CreateAsync", "Annotation.UpdateAsync", "Annotation.DeleteAsync", "Annotation.RetrieveAsync",
         "Annotation.DownloadFileAsync",
+        "Bulk.CreateAsync", "Bulk.UpdateAsync", "Bulk.UpsertAsync", "Bulk.UpsertByAlternateKeyAsync", "Function.ExecuteAsync",
+        // These already validated first; listed so that a change to their order is caught.
+        "Query.GetListAsync", "Query.GetPagedAsync", "Query.GetListWithCountAsync", "Query.GetAllAsync", "Query.StreamAsync",
+        "Aggregate.GetListAsync", "Delta.StreamAsync",
     ];
 
     // A call on ONE builder that fails validation, what corrects it, and the call that then succeeds.
@@ -220,6 +233,63 @@ public class BuilderReuseTests
             case "Annotation.DeleteAsync": { var b = client.Annotation(); return (() => b.DeleteAsync(), () => b.WithId(id), () => b.DeleteAsync()); }
             case "Annotation.RetrieveAsync": { var b = client.Annotation(); return (() => b.RetrieveAsync(), () => b.WithId(id), () => b.RetrieveAsync()); }
             case "Annotation.DownloadFileAsync": { var b = client.Annotation(); return (() => b.DownloadFileAsync(), () => b.WithId(id), () => b.DownloadFileAsync()); }
+            case "Bulk.CreateAsync":
+            {
+                // The records are corrected, not the builder: the same builder is called again with them.
+                var b = client.Bulk<TestAccount>();
+                var records = new List<TestAccount> { null! };
+                return (() => b.CreateAsync(records), () => records[0] = Account(), () => b.CreateAsync(records));
+            }
+            case "Bulk.UpdateAsync":
+            {
+                var b = client.Bulk<TestAccount>();
+                var records = new List<TestAccount> { Account() };
+                records.Add(records[0]);
+                return (() => b.UpdateAsync(records, a => a.AccountId), () => records[1] = Account(), () => b.UpdateAsync(records, a => a.AccountId));
+            }
+            case "Bulk.UpsertAsync":
+            {
+                var b = client.Bulk<TestAccount>();
+                var records = new List<TestAccount> { new() { Name = "x" } };
+                return (() => b.UpsertAsync(records, a => a.AccountId), () => records[0] = Account(), () => b.UpsertAsync(records, a => a.AccountId));
+            }
+            case "Bulk.UpsertByAlternateKeyAsync":
+            {
+                var b = client.Bulk<TestAccount>();
+                var records = new List<TestAccount> { new() { Name = "x" } };
+                return (() => b.UpsertByAlternateKeyAsync(records, a => a.AccountNumber), () => records[0] = Account(),
+                    () => b.UpsertByAlternateKeyAsync(records, a => a.AccountNumber));
+            }
+            case "Function.ExecuteAsync":
+            {
+                // An enum value with no member cannot be sent by name (EnumMemberNames).
+                var b = client.Function<object>("RetrieveAllEntities").WithParameter("EntityFilters", (EntityFilters)999);
+                return (() => b.ExecuteAsync(), () => b.WithParameter("EntityFilters", EntityFilters.Entity), () => b.ExecuteAsync());
+            }
+            case "Query.GetListAsync":
+            {
+                // Top and PageSize cannot be taken back, so the correction is to page instead.
+                var b = client.Query<TestAccount>().Top(5).PageSize(10);
+                return (() => b.GetListAsync(), () => { }, () => b.GetAllAsync());
+            }
+            case "Query.GetPagedAsync":
+            {
+                var b = client.Query<TestAccount>().Top(5).PageSize(10);
+                return (() => b.GetPagedAsync(), () => { }, () => Drain(b.StreamAsync()));
+            }
+            case "Query.GetListWithCountAsync":
+            {
+                var b = client.Query<TestAccount>().Top(5).PageSize(10);
+                return (() => b.GetListWithCountAsync(), () => { }, () => b.GetAllAsync());
+            }
+            case "Query.GetAllAsync": { var b = client.Query<TestAccount>(); return (() => b.GetAllAsync(0), () => { }, () => b.GetAllAsync(10)); }
+            case "Query.StreamAsync": { var b = client.Query<TestAccount>(); return (() => Drain(b.StreamAsync(0)), () => { }, () => Drain(b.StreamAsync(10))); }
+            case "Aggregate.GetListAsync":
+            {
+                var b = client.Aggregate<TestAccount>();
+                return (() => b.GetListAsync<object>(), () => b.Count("n"), () => b.GetListAsync<object>());
+            }
+            case "Delta.StreamAsync": { var b = client.Delta<TestAccount>(); return (() => Drain(b.StreamAsync(0)), () => { }, () => Drain(b.StreamAsync(10))); }
             default: throw new ArgumentOutOfRangeException(nameof(name), name, null);
         }
     }

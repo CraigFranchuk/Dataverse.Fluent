@@ -26,7 +26,8 @@ namespace Dataverse.Fluent.Builders;
 /// </para>
 /// <para>
 /// This type is not thread-safe. A terminal method (<see cref="CreateAsync"/>, <see cref="UpdateAsync"/>,
-/// <see cref="UpsertAsync"/>, <see cref="UpsertByAlternateKeyAsync{TKey}"/>) consumes the builder.
+/// <see cref="UpsertAsync"/>, <see cref="UpsertByAlternateKeyAsync{TKey}"/>) consumes the builder. A call whose records
+/// fail validation sends nothing and leaves the builder usable, so it can be called again with corrected records.
 /// </para>
 /// </remarks>
 public sealed class BulkBuilder<T> where T : class
@@ -101,8 +102,9 @@ public sealed class BulkBuilder<T> where T : class
     /// <returns>The outcome of each chunk. A failed chunk does not throw; see <see cref="BulkResult.ThrowIfAnyFailed"/>.</returns>
     public Task<BulkResult> CreateAsync(IEnumerable<T> entities, CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         var items = Materialize(entities);
+        _guard.Use();
 
         return ExecuteAsync("CreateMultiple", items, (item, _) => Target(item, DataverseOperation.Create), readIds: true, ct);
     }
@@ -122,9 +124,10 @@ public sealed class BulkBuilder<T> where T : class
     /// <see cref="UpsertByAlternateKeyAsync{TKey}"/> to write by alternate key.</remarks>
     public Task<BulkResult> UpdateAsync(IEnumerable<T> entities, Expression<Func<T, Guid?>> primaryKey, CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
+        _guard.Use();
 
         return ExecuteAsync("UpdateMultiple", items, (item, index) =>
         {
@@ -147,9 +150,10 @@ public sealed class BulkBuilder<T> where T : class
     /// <exception cref="ArgumentException">A record has no primary key value, or two records have the same one.</exception>
     public Task<BulkResult> UpsertAsync(IEnumerable<T> entities, Expression<Func<T, Guid?>> primaryKey, CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
+        _guard.Use();
 
         return ExecuteAsync("UpsertMultiple", items, (item, index) =>
         {
@@ -174,7 +178,7 @@ public sealed class BulkBuilder<T> where T : class
     /// same key. Keys are compared case-insensitively, as Dataverse compares them.</exception>
     public Task<BulkResult> UpsertByAlternateKeyAsync<TKey>(IEnumerable<T> entities, Expression<Func<T, TKey>> alternateKey, CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
         ArgumentNullException.ThrowIfNull(alternateKey);
         var items = Materialize(entities);
 
@@ -196,6 +200,7 @@ public sealed class BulkBuilder<T> where T : class
 
         // Dataverse compares key values with its case-insensitive collation.
         EnsureDistinct(references, StringComparer.OrdinalIgnoreCase, "alternate key");
+        _guard.Use();
 
         return ExecuteAsync("UpsertMultiple", items, (item, index) =>
         {
