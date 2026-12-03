@@ -103,7 +103,7 @@ internal sealed class EntityRequest
 
         if (preferValues.Count > 0)
         {
-            headers["Prefer"] = string.Join(",", preferValues);
+            headers["Prefer"] = PreferHeader.Join(preferValues);
         }
 
         // If-Match and If-None-Match carry optimistic concurrency and upsert conflict resolution

@@ -20,7 +20,7 @@ For every property and entity type, the client asks a chain of resolvers for the
    - Property name → the lowercased member name (Dataverse logical-name convention).
    - Entity set name → **no fallback**; an `InvalidOperationException` is thrown if nothing
 	 resolves it.
-   - Table logical name (FetchXML) → the lowercased type name.
+   - Table logical name (FetchXML, bulk operations, a note's `Regarding<T>`) → the lowercased type name.
 
 A resolver returns `null` for any member or type it does not understand, deferring to the
 next resolver in the chain. This means a custom resolver can handle only your generated types

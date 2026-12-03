@@ -569,10 +569,15 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error").
+    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error"). An <c>odata.include-annotations</c> value
+    /// is merged with the annotations the library requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>: use
+    /// <see cref="ReturnRepresentation(bool)"/> or <see cref="ReturnMinimal"/>, which keep it consistent with the
+    /// representation's <c>$select</c>.</exception>
     public EntityWriteBuilder<T> WithPrefer(string preferValue)
     {
+        PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal()");
         _request.Prefer.Add(preferValue);
         return this;
     }

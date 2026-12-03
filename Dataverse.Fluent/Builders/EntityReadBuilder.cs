@@ -64,10 +64,14 @@ public sealed class EntityReadBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header value.
+    /// Adds a custom Prefer header value. An <c>odata.include-annotations</c> value is merged with the annotations the
+    /// library requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>, which
+    /// applies to writes.</exception>
     public EntityReadBuilder<T> WithPrefer(string preferValue)
     {
+        PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal() on a write");
         _request.Prefer.Add(preferValue);
         return this;
     }

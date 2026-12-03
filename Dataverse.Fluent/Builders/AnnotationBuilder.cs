@@ -70,8 +70,11 @@ public sealed class AnnotationBuilder
     /// <summary>
     /// Specifies the record that this annotation is regarding (attached to) using a type parameter.
     /// </summary>
-    /// <typeparam name="T">The entity type. The logical name is the lowercase type name; the entity set name comes from
-    /// <see cref="EntitySetAttribute"/> or a registered <see cref="IDataverseNameResolver"/>.</typeparam>
+    /// <typeparam name="T">The entity type. Its logical name, which names the <c>objectid_{logicalname}</c> navigation
+    /// property, comes from <see cref="DataverseEntityAttribute"/> or a registered <see cref="IDataverseNameResolver"/>;
+    /// without one it is the lowercased type name, the convention FetchXML and bulk operations also follow. A type whose
+    /// name is not the table's, such as <c>AccountDto</c>, then fails with HTTP 400 naming the undeclared property. The
+    /// entity set name comes from <see cref="DataverseEntityAttribute"/>, <see cref="EntitySetAttribute"/> or a resolver.</typeparam>
     /// <param name="entityId">The ID of the entity record</param>
     /// <returns>Current AnnotationBuilder instance for chaining</returns>
     /// <exception cref="InvalidOperationException">Thrown when the entity set name of <typeparamref name="T"/> cannot be resolved</exception>
@@ -105,8 +108,11 @@ public sealed class AnnotationBuilder
     /// <summary>
     /// Specifies the record that this annotation is regarding (attached to) using an alternate key with strongly-typed expression.
     /// </summary>
-    /// <typeparam name="T">The entity type. The logical name is the lowercase type name; the entity set name comes from
-    /// <see cref="EntitySetAttribute"/> or a registered <see cref="IDataverseNameResolver"/>.</typeparam>
+    /// <typeparam name="T">The entity type. Its logical name, which names the <c>objectid_{logicalname}</c> navigation
+    /// property, comes from <see cref="DataverseEntityAttribute"/> or a registered <see cref="IDataverseNameResolver"/>;
+    /// without one it is the lowercased type name, the convention FetchXML and bulk operations also follow. A type whose
+    /// name is not the table's, such as <c>AccountDto</c>, then fails with HTTP 400 naming the undeclared property. The
+    /// entity set name comes from <see cref="DataverseEntityAttribute"/>, <see cref="EntitySetAttribute"/> or a resolver.</typeparam>
     /// <typeparam name="TProperty">The property type</typeparam>
     /// <param name="propertyExpression">Expression pointing to the property (e.g., x => x.AccountNumber)</param>
     /// <param name="keyValue">The value of the alternate key</param>
@@ -311,7 +317,7 @@ public sealed class AnnotationBuilder
         if (_returnRepresentation)
             request.Headers["Prefer"] = "return=representation";
 
-        using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         var body = await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
         var annotation = body.Count == 0 ? new Annotation() : JsonSerializer.Deserialize<Annotation>(body) ?? new Annotation();
 
@@ -356,12 +362,13 @@ public sealed class AnnotationBuilder
 
         // If-Match: * makes the PATCH update-only; without it Dataverse would create a new
         // annotation when the ID does not exist.
-        await _client.ExecuteRequestAsync(
+        await RequestSender.ExecuteJsonAsync(
+            _client,
             HttpMethod.Patch,
             $"annotations({_annotationId})",
             payload,
             new Dictionary<string, string> { ["If-Match"] = "*" },
-            ct: ct
+            ct
         ).ConfigureAwait(false);
     }
 
@@ -381,10 +388,13 @@ public sealed class AnnotationBuilder
         }
 
         _guard.Use();
-        await _client.ExecuteRequestAsync(
+        await RequestSender.ExecuteJsonAsync(
+            _client,
             HttpMethod.Delete,
             $"annotations({_annotationId})",
-            ct: ct
+            payload: null,
+            headers: null,
+            ct
         ).ConfigureAwait(false);
     }
 
@@ -404,10 +414,13 @@ public sealed class AnnotationBuilder
         }
 
         _guard.Use();
-        var response = await _client.ExecuteRequestAsync(
+        var response = await RequestSender.ExecuteJsonAsync(
+            _client,
             HttpMethod.Get,
             $"annotations({_annotationId})?$select=annotationid,subject,notetext,filename,mimetype,documentbody,filesize,isdocument,createdon,modifiedon,_objectid_value,objecttypecode",
-            ct: ct
+            payload: null,
+            headers: null,
+            ct
         ).ConfigureAwait(false);
 
         return JsonSerializer.Deserialize<Annotation>(response.ToJsonString())
@@ -431,10 +444,13 @@ public sealed class AnnotationBuilder
         }
 
         _guard.Use();
-        var response = await _client.ExecuteRequestAsync(
+        var response = await RequestSender.ExecuteJsonAsync(
+            _client,
             HttpMethod.Get,
             $"annotations({_annotationId})?$select=filename,mimetype,documentbody",
-            ct: ct
+            payload: null,
+            headers: null,
+            ct
         ).ConfigureAwait(false);
 
         // Dataverse keeps the name of an empty file but no body, and clears both when an attachment is removed.

@@ -115,14 +115,15 @@ public sealed class DeepInsertBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header.
+    /// Adds a custom Prefer header. An <c>odata.include-annotations</c> value is merged with the annotations the library
+    /// requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>: use
+    /// <see cref="ReturnRepresentation(bool)"/>.</exception>
     public DeepInsertBuilder<T> WithPrefer(string preferValue)
     {
-        if (!string.IsNullOrWhiteSpace(preferValue))
-        {
-            _prefer.Add(preferValue);
-        }
+        PreferHeader.Validate(preferValue, "ReturnRepresentation()");
+        _prefer.Add(preferValue);
         return this;
     }
 
@@ -146,7 +147,7 @@ public sealed class DeepInsertBuilder<T>
         }
 
         _guard.Use();
-        using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         var entity = await response.ReadEntityAsync<T>(ct).ConfigureAwait(false);
         return new Models.DataverseCreateResult<T>(response.EntityId, entity, response.EntityUrl);
     }
@@ -163,7 +164,7 @@ public sealed class DeepInsertBuilder<T>
 
         return new Dictionary<string, string>
         {
-            ["Prefer"] = string.Join(",", prefer)
+            ["Prefer"] = PreferHeader.Join(prefer)
         };
     }
 }

@@ -74,10 +74,14 @@ public sealed class EntityBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error").
+    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error"). An <c>odata.include-annotations</c> value
+    /// is merged with the annotations the library requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>: use
+    /// <c>ReturnRepresentation()</c> or <c>ReturnMinimal()</c>.</exception>
     public EntityBuilder<T> WithPrefer(string preferValue)
     {
+        PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal()");
         _request.Prefer.Add(preferValue);
         return this;
     }
