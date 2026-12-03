@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.Sales.Actions;
@@ -19,11 +20,12 @@ public class SalesClientActionTests
         public string BaseUrl => "https://org.crm.dynamics.com/api/data/v9.2";
         public List<DataverseRequest> Requests { get; } = [];
         public JsonObject Response { get; set; } = [];
+        public bool NoBody { get; set; }
 
         public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
         {
             Requests.Add(request);
-            return Task.FromResult(DataverseResponse.FromJson(Response.DeepClone().AsObject()));
+            return Task.FromResult(NoBody ? DataverseResponse.Empty() : DataverseResponse.FromJson(Response.DeepClone().AsObject()));
         }
     }
 
@@ -101,7 +103,7 @@ public class SalesClientActionTests
     [Fact]
     public async Task ConvertQuoteToSalesOrderAsync_WithTheRequest_SendsTheCloseParameters()
     {
-        var (sales, transport) = Create();
+        var (sales, transport) = Create(new JsonObject { ["salesorderid"] = OtherId, ["name"] = "Order" });
 
         await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
         {
@@ -174,6 +176,22 @@ public class SalesClientActionTests
         Assert.Equal("INV-1", invoice.InvoiceNumber);
         Assert.Equal(new DateOnly(2026, 12, 31), invoice.DueDate);
         Assert.Equal(Id, invoice.SalesOrderId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Conversions_ThatReturnNoRecord_Throw_NamingTheAction(bool noBody)
+    {
+        // Until #181 a response without the created record was returned as a blank model with an empty ID.
+        var (sales, transport) = Create();
+        transport.NoBody = noBody;
+
+        var toOrder = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertQuoteToSalesOrderAsync(Id, ct: Ct));
+        var toInvoice = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertSalesOrderToInvoiceAsync(Id, ct: Ct));
+
+        Assert.Equal("The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder: it holds no record.", toOrder.Message);
+        Assert.Equal("The response of 'ConvertSalesOrderToInvoice' cannot be read as Invoice: it holds no record.", toInvoice.Message);
     }
 
     // ───────────────────────── Prices ─────────────────────────
