@@ -58,7 +58,7 @@ internal static class ODataLiteral
         if ((value is double d && !double.IsFinite(d)) || (value is float f && !float.IsFinite(f)))
         {
             throw new NotSupportedException(
-                $"{value} cannot be used as a value in a Dataverse filter or key: a column cannot hold NaN or infinity.");
+                $"{value} cannot be used as a value in a Dataverse filter, key or function parameter: Dataverse has no NaN or infinity.");
         }
 
         return value;

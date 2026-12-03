@@ -18,6 +18,26 @@ environment's `$metadata`. Calling one the wrong way returns 404.
 Request and response types are plain classes. Parameter names are case-sensitive and usually PascalCase, so map
 them with `[JsonPropertyName]` or name the properties to match.
 
+## Response types
+
+The response type decides how the response is read, for actions and functions alike:
+
+| Response type | Read from |
+|---------------|-----------|
+| A class, e.g. `WhoAmIResponse` | The response object |
+| A collection (`List<T>`, `T[]`) or a single value (`int`, `string`, `Guid`) | The response's `value` property, where Dataverse puts a collection or a single value |
+| `JsonObject`, `JsonElement` or `object` | The response as raw JSON (`object` gives a `JsonElement`) |
+
+```csharp
+// systemusers(<id>)/Microsoft.Dynamics.CRM.RetrieveUserQueues(...) answers {"@odata.context": ..., "value": [...]}
+List<Queue>? queues = await client.ForEntity<SystemUser>(userId)
+    .Function<List<Queue>>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync();
+```
+
+The result is `null` (or the type's default) when the response has no body or is an empty object, which Dataverse
+returns for an action without a result. A response that cannot be read as the type throws `JsonException` naming the
+operation and the type.
+
 ## Unbound functions
 
 ```csharp
@@ -31,9 +51,12 @@ public class WhoAmIResponse
 var me = await client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync();
 ```
 
-Parameters are added with `WithParameter(name, value)`. Strings, numbers, booleans, GUIDs, dates (in UTC, unquoted) and
-`DateOnly` are written as OData literals; any other object, such as a string array, is sent as JSON. An entity
-reference is an object with `@odata.id`:
+Parameters are added with `WithParameter(name, value)`. Strings, characters, numbers, booleans, GUIDs, dates (in UTC,
+unquoted), `DateOnly` and `TimeOnly` are written as OData literals; any other object, such as a string array, is sent
+as JSON. NaN and infinity throw `NotSupportedException`.
+
+A record is an object with `@odata.id`. A `DataverseReference` cannot be passed: it holds the table's logical name,
+not the entity set Dataverse needs, so `WithParameter` throws `ArgumentException` for one, for actions too:
 
 ```csharp
 // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(...)"}&@p2='opendeals'
@@ -108,8 +131,8 @@ await client.Action<WinOpportunityRequest>("WinOpportunity")
     .ExecuteAsync();
 ```
 
-`WithParameter(r => r.Property, value)` uses the name the serializer writes for the property, so it always matches
-`WithRequest`.
+`WithParameter(r => r.Property, value)` uses the name the serializer writes for the property and a `[JsonConverter]`
+on it, so it sends what `WithRequest` sends.
 
 `Action<TRequest>(name)` is for an action that returns nothing. For one that returns a value, name the response type
 as well: `Action<TRequest, TResponse>(name)`.

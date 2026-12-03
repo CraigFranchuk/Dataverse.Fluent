@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
@@ -11,7 +12,11 @@ namespace Dataverse.Fluent.Builders;
 /// Supports both bound and unbound actions with strongly-typed parameters.
 /// </summary>
 /// <typeparam name="TRequest">The request POCO type containing action parameters.</typeparam>
-/// <typeparam name="TResponse">The response POCO type for the action result.</typeparam>
+/// <typeparam name="TResponse">
+/// The type the response is read as. A class is read from the response object; a collection or a single value is read
+/// from its <c>value</c> property, where Dataverse puts one. <c>JsonObject</c>, <c>JsonElement</c> or <c>object</c>
+/// give the response as raw JSON.
+/// </typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
 /// Terminal methods (e.g., <see cref="ExecuteAsync"/>) mark the builder as consumed; subsequent calls will throw
@@ -46,7 +51,21 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     {
         ArgumentNullException.ThrowIfNull(propertyExpression);
 
-        var parameterName = GetJsonPropertyName(propertyExpression);
+        var property = MemberPathExtractor.GetProperty(propertyExpression);
+        var json = FindJsonProperty(property);
+        var parameterName = json?.Name ?? ODataPropertyNameCache.GetODataPropertyName(property);
+
+        // A [JsonConverter] on the property writes the value, as it does in WithRequest (#164). An enum is written by
+        // member name by both, whatever converter it has.
+        if (value is not null && json?.CustomConverter is { } converter && !OperationParameters.IsEnumParameter(value))
+        {
+            OperationParameters.ThrowIfReference(parameterName, value);
+
+            // Serialized as the property's type: a converter for DateTime? does not handle a boxed DateTime.
+            _parameters[parameterName] = JsonSerializer.SerializeToNode(value, json.PropertyType, OperationParameters.OptionsWith(converter));
+            return this;
+        }
+
         return WithParameter(parameterName, value);
     }
 
@@ -54,11 +73,15 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// Sets a parameter value by name (fallback for non-strongly-typed scenarios).
     /// </summary>
     /// <param name="parameterName">The parameter name (logical name)</param>
-    /// <param name="value">The value to set</param>
+    /// <param name="value">The value to set. A record is passed as
+    /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
+    /// does not hold the entity set or primary key column Dataverse needs.</exception>
     public ActionBuilder<TRequest, TResponse> WithParameter(string parameterName, object? value)
     {
         if (string.IsNullOrWhiteSpace(parameterName))
             throw new ArgumentNullException(nameof(parameterName));
+        OperationParameters.ThrowIfReference(parameterName, value);
 
         _parameters[parameterName] = ToParameterNode(value, JsonDefaults.PayloadSerialization);
         return this;
@@ -68,9 +91,18 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// Sets all parameters from a request instance.
     /// </summary>
     /// <param name="request">The request instance to copy parameters from</param>
+    /// <exception cref="ArgumentException">A property of <paramref name="request"/> holds a
+    /// <see cref="DataverseReference"/>.</exception>
     public ActionBuilder<TRequest, TResponse> WithRequest(TRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        var properties = JsonDefaults.IgnoreNull.GetTypeInfo(request.GetType()).Properties;
+        foreach (var property in properties)
+        {
+            if (property.Get is { } get)
+                OperationParameters.ThrowIfReference(property.Name, get(request));
+        }
 
         var serialized = JsonSerializer.SerializeToNode(request, JsonDefaults.IgnoreNull);
         if (serialized is JsonObject obj)
@@ -81,9 +113,9 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
             }
 
             // Each property is a parameter: an enum one is written by member name, as WithParameter writes it.
-            foreach (var property in JsonDefaults.IgnoreNull.GetTypeInfo(request.GetType()).Properties)
+            foreach (var property in properties)
             {
-                if (property.Get is { } get && obj.ContainsKey(property.Name) && IsEnumParameter(get(request)))
+                if (property.Get is { } get && obj.ContainsKey(property.Name) && OperationParameters.IsEnumParameter(get(request)))
                     _parameters[property.Name] = ToParameterNode(get(request), JsonDefaults.IgnoreNull);
             }
         }
@@ -95,17 +127,23 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// Executes the action and returns the response.
     /// </summary>
     /// <param name="ct">Optional cancellation token</param>
-    public async Task<TResponse?> ExecuteAsync(CancellationToken ct = default)
+    /// <returns>The response, or <c>default</c> when it has no body or is an empty object.</returns>
+    /// <exception cref="JsonException">The response cannot be read as <typeparamref name="TResponse"/>.</exception>
+    public Task<TResponse?> ExecuteAsync(CancellationToken ct = default) => ExecuteAsync<TResponse>(ct);
+
+    // Reads the response as a type chosen by the caller: the builder without a request class picks it at the call.
+    internal async Task<TResult?> ExecuteAsync<TResult>(CancellationToken ct)
     {
         _guard.Use();
         using var response = await _client.SendAsync(BuildRequest(), ct).ConfigureAwait(false);
+        return await OperationResponse.ReadAsync<TResult>(response, _actionName, ct).ConfigureAwait(false);
+    }
 
-        if (typeof(TResponse) == typeof(object))
-        {
-            return default;
-        }
-
-        return await response.ReadEntityAsync<TResponse>(ct).ConfigureAwait(false);
+    // Sends the action and leaves the response unread.
+    internal async Task ExecuteWithoutResponseAsync(CancellationToken ct)
+    {
+        _guard.Use();
+        using var response = await _client.SendAsync(BuildRequest(), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -125,21 +163,9 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     {
         null => null,
         Enum e => JsonValue.Create(EnumMemberNames.Format(e)),
-        System.Collections.IEnumerable items when IsEnumParameter(value)
-            => new JsonArray(items.Cast<Enum?>().Select(e => e is null ? null : (JsonNode)JsonValue.Create(EnumMemberNames.Format(e))).ToArray()),
+        System.Collections.IEnumerable items when OperationParameters.IsEnumParameter(value)
+            => OperationParameters.EnumMemberNamesArray(items),
         _ => JsonSerializer.SerializeToNode(value, value.GetType(), options),
-    };
-
-    // An enum, or a collection of enums.
-    private static bool IsEnumParameter(object? value) => value switch
-    {
-        Enum => true,
-        string => false,
-        System.Collections.IEnumerable => value.GetType() is var type
-            && (type.IsArray ? type.GetElementType()!
-                : type.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0]) is { } element
-            && (Nullable.GetUnderlyingType(element) ?? element).IsEnum,
-        _ => false,
     };
 
     private DataverseRequest BuildRequest()
@@ -155,22 +181,20 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
         return _actionName;
     }
 
-    // The parameter name is the one the serializer writes for the property, so WithParameter(x => x.P, v)
-    // and WithRequest(new TRequest { P = v }) always produce the same payload.
-    private static string GetJsonPropertyName<TProperty>(Expression<Func<TRequest, TProperty>> propertyExpression)
+    // The property as the serializer sees it: its name is the parameter's, so WithParameter(x => x.P, v) and
+    // WithRequest(new TRequest { P = v }) produce the same payload.
+    private static JsonPropertyInfo? FindJsonProperty(PropertyInfo property)
     {
-        var property = MemberPathExtractor.GetProperty(propertyExpression);
-
         foreach (var candidate in JsonDefaults.PayloadSerialization.GetTypeInfo(typeof(TRequest)).Properties)
         {
             if (candidate.AttributeProvider is MemberInfo member
                 && member.Name == property.Name
                 && member.DeclaringType == property.DeclaringType)
             {
-                return candidate.Name;
+                return candidate;
             }
         }
 
-        return ODataPropertyNameCache.GetODataPropertyName(property);
+        return null;
     }
 }

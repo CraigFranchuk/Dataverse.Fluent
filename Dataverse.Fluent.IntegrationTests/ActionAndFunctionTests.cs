@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.IntegrationTests.Models;
 using Dataverse.Fluent.Models;
@@ -98,6 +99,43 @@ public class ActionAndFunctionTests : IAsyncDisposable
         Assert.Equal(account.AccountId, response.AccountId);
         Assert.Equal(0, response.OpenDeals);      // the new account has no opportunities
         Assert.Equal(1, response.OpenDealsState); // 1 = calculated
+    }
+
+    [Fact]
+    public async Task Function_WithARecordSentAsLogicalNameAndId_IsRejectedByDataverse()
+    {
+        // Pins why the builders refuse a DataverseReference parameter: this is how one would be serialized (#164).
+        var target = new Dictionary<string, object> { ["LogicalName"] = "account", ["Id"] = Guid.NewGuid() };
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client
+            .Function<JsonObject>("CalculateRollupField")
+            .WithParameter("Target", target)
+            .WithParameter("FieldName", "opendeals")
+            .ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Contains("LogicalName", ex.Message);
+    }
+
+    #endregion
+
+    #region Functions that return a collection
+
+    [Fact]
+    public async Task BoundFunction_ThatReturnsACollection_IsReadAsAList()
+    {
+        // RetrieveUserQueues answers {"@odata.context":"...#queues","value":[...]} (#164).
+        var ct = TestContext.Current.CancellationToken;
+        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync(ct);
+
+        var raw = await _fixture.Client.ForEntity<object>(me!.UserId, "systemusers")
+            .Function<JsonObject>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync(ct);
+        var queues = await _fixture.Client.ForEntity<object>(me.UserId, "systemusers")
+            .Function<List<JsonObject>>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync(ct);
+
+        Assert.NotNull(queues);
+        Assert.Equal(raw!["value"]!.AsArray().Count, queues.Count);
+        Assert.All(queues, q => Assert.True(q.ContainsKey("queueid")));
     }
 
     #endregion
