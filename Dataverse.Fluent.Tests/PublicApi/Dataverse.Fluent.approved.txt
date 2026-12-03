@@ -1,5 +1,10 @@
 namespace Dataverse.Fluent
 {
+    public static class ActionRecord
+    {
+        public static System.Text.Json.Nodes.JsonObject Reference(string logicalName, System.Guid id) { }
+        public static System.Text.Json.Nodes.JsonObject Reference<T>(System.Guid id) { }
+    }
     public sealed class AttributeNameResolver : Dataverse.Fluent.IDataverseNameResolver
     {
         public static readonly Dataverse.Fluent.AttributeNameResolver Instance;

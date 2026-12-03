@@ -315,14 +315,4 @@ public class SalesClientActionTests
         Assert.Equal(OtherId, payload["SourceCampaignId"]!["campaignid"]!.GetValue<Guid>());
         Assert.False(payload["CreateContact"]!.GetValue<bool>());
     }
-
-    [Fact]
-    public void ActionRecord_Reference_NamesTheTypeAndThePrimaryKey()
-    {
-        var reference = ActionRecord.Reference<Contact>(Id);
-
-        Assert.Equal("Microsoft.Dynamics.CRM.contact", (string?)reference["@odata.type"]);
-        Assert.Equal(Id, reference["contactid"]!.GetValue<Guid>());
-        Assert.Throws<ArgumentException>(() => ActionRecord.Reference(" ", Id));
-    }
 }

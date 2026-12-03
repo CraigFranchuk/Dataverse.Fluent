@@ -9,12 +9,15 @@ namespace Dataverse.Fluent.Sales.Actions;
 /// </summary>
 public class QualifyLeadRequest
 {
+    /// <summary>Whether to create an account from the lead.</summary>
     [JsonPropertyName("CreateAccount")]
     public bool CreateAccount { get; set; }
 
+    /// <summary>Whether to create a contact from the lead.</summary>
     [JsonPropertyName("CreateContact")]
     public bool CreateContact { get; set; }
 
+    /// <summary>Whether to create an opportunity from the lead.</summary>
     [JsonPropertyName("CreateOpportunity")]
     public bool CreateOpportunity { get; set; }
 
@@ -43,25 +46,10 @@ public class QualifyLeadRequest
 }
 
 /// <summary>
-/// Response from the QualifyLead action containing references to the created entities,
-/// in the order Dataverse returned them.
+/// Response from the QualifyLead action: the records it created, in the order Dataverse returned them.
 /// </summary>
 public class QualifyLeadResponse
 {
-    public List<CreatedEntityReference>? CreatedEntities { get; set; }
-}
-
-/// <summary>
-/// Reference to an entity created as a result of a CRM action.
-/// </summary>
-public class CreatedEntityReference
-{
-    /// <summary>The OData type of the record (e.g., <c>#Microsoft.Dynamics.CRM.account</c>).</summary>
-    public string? ODataType { get; set; }
-
-    /// <summary>The record's primary key.</summary>
-    public Guid Id { get; set; }
-
-    /// <summary>The logical name of the record's table (e.g., <c>account</c>).</summary>
-    public string? LogicalName { get; set; }
+    /// <summary>The account, contact and opportunity the action created, as many as it was asked to create.</summary>
+    public IReadOnlyList<DataverseReference> CreatedEntities { get; init; } = [];
 }

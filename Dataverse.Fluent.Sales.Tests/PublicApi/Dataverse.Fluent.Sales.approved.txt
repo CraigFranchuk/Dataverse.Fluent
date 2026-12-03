@@ -1,10 +1,5 @@
 namespace Dataverse.Fluent.Sales.Actions
 {
-    public static class ActionRecord
-    {
-        public static System.Text.Json.Nodes.JsonObject Reference(string logicalName, System.Guid id) { }
-        public static System.Text.Json.Nodes.JsonObject Reference<T>(System.Guid id) { }
-    }
     public class CalculatePriceRequest
     {
         public CalculatePriceRequest() { }
@@ -68,13 +63,6 @@ namespace Dataverse.Fluent.Sales.Actions
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SalesOrderId")]
         public required System.Guid SalesOrderId { get; set; }
-    }
-    public class CreatedEntityReference
-    {
-        public CreatedEntityReference() { }
-        public System.Guid Id { get; set; }
-        public string? LogicalName { get; set; }
-        public string? ODataType { get; set; }
     }
     public class FulfillSalesOrderRequest
     {
@@ -153,7 +141,7 @@ namespace Dataverse.Fluent.Sales.Actions
     public class QualifyLeadResponse
     {
         public QualifyLeadResponse() { }
-        public System.Collections.Generic.List<Dataverse.Fluent.Sales.Actions.CreatedEntityReference>? CreatedEntities { get; set; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseReference> CreatedEntities { get; init; }
     }
     public class QuoteCloseRecord
     {
@@ -1355,7 +1343,7 @@ namespace Dataverse.Fluent.Sales
         public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, Dataverse.Fluent.Sales.Actions.QualifyLeadRequest request, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, bool createAccount = true, bool createContact = true, bool createOpportunity = true, Dataverse.Fluent.Sales.Entities.LeadStatus status = 3, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinOpportunityAsync(Dataverse.Fluent.Sales.Actions.WinOpportunityRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinOpportunityAsync(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, System.Threading.CancellationToken ct = default) { }
+        public virtual System.Threading.Tasks.Task WinOpportunityAsync(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 3, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinQuoteAsync(Dataverse.Fluent.Sales.Actions.WinQuoteRequest request, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinQuoteAsync(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 4, System.Threading.CancellationToken ct = default) { }
     }

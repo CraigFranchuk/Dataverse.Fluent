@@ -55,22 +55,17 @@ public class SalesClientTests : IAsyncDisposable
         Assert.NotNull(response);
 
         // Track created entities for cleanup
-        if (response.CreatedEntities != null)
+        foreach (var entity in response.CreatedEntities)
         {
-            foreach (var entity in response.CreatedEntities)
+            switch (entity.LogicalName)
             {
-                switch (entity.LogicalName)
-                {
-                    case "account": _createdAccountIds.Add(entity.Id); break;
-                    case "contact": _createdContactIds.Add(entity.Id); break;
-                    case "opportunity": _createdOpportunityIds.Add(entity.Id); break;
-                }
+                case "account": _createdAccountIds.Add(entity.Id); break;
+                case "contact": _createdContactIds.Add(entity.Id); break;
+                case "opportunity": _createdOpportunityIds.Add(entity.Id); break;
             }
         }
 
-        Assert.NotNull(response.CreatedEntities);
         Assert.Equal(["account", "contact", "opportunity"], response.CreatedEntities.Select(e => e.LogicalName).Order());
-        Assert.All(response.CreatedEntities, e => Assert.NotEqual(Guid.Empty, e.Id));
 
         var opportunityId = response.CreatedEntities.Single(e => e.LogicalName == "opportunity").Id;
         var opportunity = await _fixture.Client.Entity<Opportunity>(entitySet: "opportunities")
@@ -197,7 +192,7 @@ public class SalesClientTests : IAsyncDisposable
             OpportunityCustomerId = ActionRecord.Reference<Account>(account.AccountId)
         });
 
-        var created = Assert.Single(response.CreatedEntities!);
+        var created = Assert.Single(response.CreatedEntities);
         Assert.Equal("opportunity", created.LogicalName);
         _createdOpportunityIds.Add(created.Id);
 

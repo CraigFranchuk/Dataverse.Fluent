@@ -30,6 +30,11 @@ public class SalesClient
     /// </summary>
     public IDataverseClient Dataverse => _dataverse;
 
+    /// <summary>
+    /// Creates a client that sends the Sales actions through <paramref name="dataverse"/>.
+    /// </summary>
+    /// <param name="dataverse">The Dataverse client to send the actions with.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="dataverse"/> is <see langword="null"/>.</exception>
     public SalesClient(IDataverseClient dataverse)
     {
         _dataverse = dataverse ?? throw new ArgumentNullException(nameof(dataverse));
@@ -48,7 +53,8 @@ public class SalesClient
     /// <param name="status">The status reason for the qualified lead. For a status reason the organisation added,
     /// cast its value: <c>(LeadStatus)100000001</c>.</param>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>The response containing references to the created entities.</returns>
+    /// <returns>The records the action created.</returns>
+    /// <exception cref="JsonException">A created record in the response has no type or no primary key.</exception>
     public virtual Task<QualifyLeadResponse> QualifyLeadAsync(
         Guid leadId,
         bool createAccount = true,
@@ -74,7 +80,8 @@ public class SalesClient
     /// <param name="leadId">The ID of the lead to qualify.</param>
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>The response containing references to the created entities.</returns>
+    /// <returns>The records the action created.</returns>
+    /// <exception cref="JsonException">A created record in the response has no type or no primary key.</exception>
     public virtual async Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -89,25 +96,27 @@ public class SalesClient
     }
 
     // QualifyLead returns Collection(mscrm.crmbaseentity): each record carries its type and is keyed by "<logicalname>id".
-    private static List<CreatedEntityReference> ReadCreatedEntities(JsonObject? result)
+    // Until #185 a record that could not be identified was returned with an empty ID; it now throws, naming the action.
+    private static List<DataverseReference> ReadCreatedEntities(JsonObject? result)
     {
-        var created = new List<CreatedEntityReference>();
+        var created = new List<DataverseReference>();
         if (result?["value"] is not JsonArray records)
             return created;
 
         foreach (var record in records.OfType<JsonObject>())
         {
-            var odataType = record["@odata.type"]?.GetValue<string>();
+            var odataType = record["@odata.type"] is JsonValue type && type.TryGetValue<string>(out var t) ? t : null;
             var logicalName = odataType?[(odataType.LastIndexOf('.') + 1)..];
+            if (string.IsNullOrEmpty(logicalName))
+                throw new JsonException("The response of 'QualifyLead' cannot be read: a created record has no @odata.type.");
 
-            Guid id = default;
-            if (logicalName != null && record[logicalName + "id"] is JsonValue key && key.TryGetValue<string>(out var text)
-                && Guid.TryParse(text, out var parsed))
+            if (record[logicalName + "id"] is not JsonValue key || !key.TryGetValue<string>(out var text)
+                || !Guid.TryParse(text, out var id) || id == Guid.Empty)
             {
-                id = parsed;
+                throw new JsonException($"The response of 'QualifyLead' cannot be read: the created {logicalName} has no '{logicalName}id'.");
             }
 
-            created.Add(new CreatedEntityReference { ODataType = odataType, LogicalName = logicalName, Id = id });
+            created.Add(new DataverseReference(logicalName, id));
         }
 
         return created;
@@ -123,6 +132,8 @@ public class SalesClient
     /// <param name="subject">Optional subject for the opportunity close activity.</param>
     /// <param name="actualCloseDate">The actual close date. Defaults to UTC now.</param>
     /// <param name="description">Optional description for the close activity.</param>
+    /// <param name="status">The status reason for the won opportunity: <see cref="OpportunityStatus.Won"/>, or a cast
+    /// value for one the organisation added.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinOpportunityAsync(
         Guid opportunityId,
@@ -130,6 +141,7 @@ public class SalesClient
         string? subject = null,
         DateTime? actualCloseDate = null,
         string? description = null,
+        OpportunityStatus status = OpportunityStatus.Won,
         CancellationToken ct = default)
         => WinOpportunityAsync(
             new WinOpportunityRequest
@@ -142,7 +154,7 @@ public class SalesClient
                     Description = description,
                     OpportunityODataBind = $"/opportunities({opportunityId})"
                 },
-                Status = (int)OpportunityStatus.Won
+                Status = (int)status
             },
             ct);
 

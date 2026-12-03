@@ -137,12 +137,13 @@ public class SalesChoiceTests
 
         await sales.QualifyLeadAsync(Guid.NewGuid(), ct: ct);
         await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, ct: ct);
+        await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, status: (OpportunityStatus)100000002, ct: ct);
         await sales.LoseOpportunityAsync(Guid.NewGuid(), ct: ct);
         await sales.LoseOpportunityAsync(Guid.NewGuid(), status: OpportunityStatus.OutSold, ct: ct);
         await sales.CloseIncidentAsync(Guid.NewGuid(), ct: ct);
         await sales.CloseIncidentAsync(Guid.NewGuid(), status: (IncidentStatus)100000001, ct: ct);
 
-        Assert.Equal([3, 3, 4, 5, 5, 100000001], transport.Requests.Select(r => r.Payload!["Status"]!.GetValue<int>()));
+        Assert.Equal([3, 3, 100000002, 4, 5, 5, 100000001], transport.Requests.Select(r => r.Payload!["Status"]!.GetValue<int>()));
     }
 
     // ───────────────────────── State and status reason (#182) ─────────────────────────
