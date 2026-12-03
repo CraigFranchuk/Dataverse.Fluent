@@ -218,6 +218,43 @@ public class FakeBatchTests
         Assert.Contains($"DELETE contacts({ContactId}) (operation 2 of a $batch)", ex.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUnmatchedOperationAfterAFailure_StillThrows(bool sameChangeset)
+    {
+        // #206: operations a failure stopped before they ran were never looked up, so an unrouted one passed.
+        var fake = new FakeDataverseTransport();
+        var accounts = fake.OnPost("accounts").RespondWithError(HttpStatusCode.BadRequest);
+        var batch = fake.CreateClient().Batch().AddCreate(new Account { Name = "A" });
+        if (!sameChangeset)
+            batch.NewChangeset();
+        batch.AddDelete<Contact>(ContactId);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => batch.ExecuteAsync(Ct));
+
+        Assert.Contains($"DELETE contacts({ContactId}) (operation 2 of a $batch)", ex.Message, StringComparison.Ordinal);
+        // Nothing ran: the test learns of the missing route before any response is used.
+        Assert.Empty(accounts.Requests);
+    }
+
+    [Fact]
+    public async Task OperationsAfterAFailure_DoNotUseTheirRoutesResponses()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithError(HttpStatusCode.BadRequest);
+        var contacts = fake.OnDelete("contacts(*)").RespondWithNoContent();
+
+        var result = await fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "A" })
+            .NewChangeset()
+            .AddDelete<Contact>(ContactId)
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[1].Outcome);
+        Assert.Empty(contacts.Requests);
+    }
+
     [Fact]
     public async Task ARouteForTheBatch_AnswersItInstead()
     {

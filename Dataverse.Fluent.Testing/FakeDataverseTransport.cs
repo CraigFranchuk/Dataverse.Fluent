@@ -23,7 +23,8 @@ namespace Dataverse.Fluent.Testing;
 /// A <c>$batch</c> request is split into its operations. Each is recorded (see <see cref="Operations"/>) and answered by
 /// the routes like a request of its own, and the answers are returned as the multipart response Dataverse sends: a
 /// changeset with a failed operation reports that failure, and without <c>ContinueOnError</c> the batch stops at the first
-/// failure. Add a route for <c>POST $batch</c> to answer the batch request yourself instead; no other route answers it,
+/// failure. Every operation needs a route, including those a failure stops before they run, so the batch throws for
+/// one that has none whatever the outcome. Add a route for <c>POST $batch</c> to answer the batch request yourself instead; no other route answers it,
 /// so a wildcard or predicate route set up for other requests does not.
 /// </para>
 /// <para>
@@ -278,6 +279,7 @@ public sealed class FakeDataverseTransport : IDataverseTransport
     private DataverseResponse SendBatch(FakeRequest batch, List<BatchFormat.Group> groups)
     {
         var continueOnError = batch.GetHeader("Prefer")?.Contains("odata.continue-on-error", StringComparison.OrdinalIgnoreCase) == true;
+        var routes = FindRoutes(groups);
         var writer = new BatchFormat.ResponseWriter();
         var failed = false;
 
@@ -286,7 +288,7 @@ public sealed class FakeDataverseTransport : IDataverseTransport
             var results = new List<BatchFormat.OperationResult>();
             foreach (var operation in group.Operations)
             {
-                var result = Execute(operation);
+                var result = Execute(operation, routes[operation]);
                 results.Add(result);
                 // A changeset is atomic: its remaining operations are not run.
                 if (!result.IsSuccess)
@@ -321,12 +323,21 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         return new DataverseResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = writer.CreateContent(responseBody) });
     }
 
-    private BatchFormat.OperationResult Execute(FakeRequest operation)
+    // The route of every operation, found before any is run: an operation after a failure is not run, but one that no
+    // route answers must still fail the test (#206), as it would if it were sent on its own.
+    private Dictionary<FakeRequest, FakeRoute> FindRoutes(List<BatchFormat.Group> groups)
     {
-        FakeRoute? route;
+        var routes = new Dictionary<FakeRequest, FakeRoute>(ReferenceEqualityComparer.Instance);
         lock (Sync)
-            route = Find(operation);
+        {
+            foreach (var operation in groups.SelectMany(g => g.Operations))
+                routes[operation] = Find(operation) ?? throw new InvalidOperationException(DescribeUnmatched(operation));
+        }
+        return routes;
+    }
 
+    private BatchFormat.OperationResult Execute(FakeRequest operation, FakeRoute route)
+    {
         try
         {
             using var response = Answer(operation, route);
