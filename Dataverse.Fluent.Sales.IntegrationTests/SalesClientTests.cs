@@ -204,7 +204,7 @@ public class SalesClientTests : IAsyncDisposable
     // ───────────────────────── Quotes, orders and invoices ─────────────────────────
 
     [Fact]
-    public async Task Quote_WonThenConverted_BecomesAnOrderAndAnInvoice()
+    public async Task Quote_WonThenConverted_BecomesAnOrderAndAnInvoice_AndTheOrderIsFulfilled()
     {
         var account = await CreateAccountAsync("Quote Customer");
         var quote = await CreateActiveQuoteAsync(account.AccountId);
@@ -231,6 +231,17 @@ public class SalesClientTests : IAsyncDisposable
         Assert.Equal(new DataverseReference("account", account.AccountId), invoice.CustomerId);
         Assert.Equal(InvoiceState.Active, invoice.StateCode);
         Assert.False(string.IsNullOrEmpty(invoice.InvoiceNumber));
+
+        // The README's sequence: invoicing leaves the order active, so it can still be fulfilled (checked 2026-12-03,
+        // #186: the order read Active with the status reason New after ConvertSalesOrderToInvoice).
+        var invoiced = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync();
+        Assert.Equal(SalesOrderState.Active, invoiced!.StateCode);
+
+        await _sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Partial);
+
+        var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync();
+        Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
+        Assert.Equal(SalesOrderStatus.Partial, fulfilled.StatusCode);
     }
 
     [Fact]

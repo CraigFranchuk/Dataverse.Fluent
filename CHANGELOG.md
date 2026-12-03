@@ -843,6 +843,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Fixed: the `SalesClient` constructor, `QualifyLeadResponse` and most request properties had no XML documentation,
   because the project suppressed the warning for every file ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). They are documented, and the suppression applies
   only to `Entities/`, whose members are named after their columns and options.
+- Fixed: the README said each request class carries every parameter its action has
+  ([#186](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/186)). Checked against `$metadata` on 2026-12-03,
+  three are left out: `ProcessInstanceId` on `QualifyLead` and the two conversions, and the undocumented `Caller` and
+  `LeadQualificationV2Param`; the README no longer claims otherwise. `ProcessInstanceId` is to be added once a record
+  can be passed without OData syntax ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). The
+  quote-to-invoice example, which fulfils the order after invoicing it, is now run by an integration test: invoicing
+  leaves the order active.
 
 ### Dataverse.Fluent.Schema
 
