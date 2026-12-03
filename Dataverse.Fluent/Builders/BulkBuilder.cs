@@ -100,6 +100,8 @@ public sealed class BulkBuilder<T> where T : class
     /// <param name="entities">The records to create.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The outcome of each chunk. A failed chunk does not throw; see <see cref="BulkResult.ThrowIfAnyFailed"/>.</returns>
+    /// <exception cref="BulkOperationCanceledException"><paramref name="ct"/> was cancelled after the operation
+    /// started. Its <see cref="BulkOperationCanceledException.Result"/> holds the chunks already written.</exception>
     public Task<BulkResult> CreateAsync(IEnumerable<T> entities, CancellationToken ct = default)
     {
         _guard.ThrowIfUsed();
@@ -122,6 +124,8 @@ public sealed class BulkBuilder<T> where T : class
     /// Dataverse would silently apply only the first of them.</exception>
     /// <remarks>The Web API does not support alternate keys with <c>UpdateMultiple</c>; use
     /// <see cref="UpsertByAlternateKeyAsync{TKey}"/> to write by alternate key.</remarks>
+    /// <exception cref="BulkOperationCanceledException"><paramref name="ct"/> was cancelled after the operation
+    /// started. Its <see cref="BulkOperationCanceledException.Result"/> holds the chunks already written.</exception>
     public Task<BulkResult> UpdateAsync(IEnumerable<T> entities, Expression<Func<T, Guid?>> primaryKey, CancellationToken ct = default)
     {
         _guard.ThrowIfUsed();
@@ -148,6 +152,8 @@ public sealed class BulkBuilder<T> where T : class
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The outcome of each chunk. Dataverse does not report which records were created.</returns>
     /// <exception cref="ArgumentException">A record has no primary key value, or two records have the same one.</exception>
+    /// <exception cref="BulkOperationCanceledException"><paramref name="ct"/> was cancelled after the operation
+    /// started. Its <see cref="BulkOperationCanceledException.Result"/> holds the chunks already written.</exception>
     public Task<BulkResult> UpsertAsync(IEnumerable<T> entities, Expression<Func<T, Guid?>> primaryKey, CancellationToken ct = default)
     {
         _guard.ThrowIfUsed();
@@ -176,6 +182,8 @@ public sealed class BulkBuilder<T> where T : class
     /// <returns>The outcome of each chunk. Dataverse does not report which records were created.</returns>
     /// <exception cref="ArgumentException">A record has a <see langword="null"/> key value, or two records have the
     /// same key. Keys are compared case-insensitively, as Dataverse compares them.</exception>
+    /// <exception cref="BulkOperationCanceledException"><paramref name="ct"/> was cancelled after the operation
+    /// started. Its <see cref="BulkOperationCanceledException.Result"/> holds the chunks already written.</exception>
     public Task<BulkResult> UpsertByAlternateKeyAsync<TKey>(IEnumerable<T> entities, Expression<Func<T, TKey>> alternateKey, CancellationToken ct = default)
     {
         _guard.ThrowIfUsed();
@@ -279,6 +287,9 @@ public sealed class BulkBuilder<T> where T : class
         var url = $"{_entitySet}/Microsoft.Dynamics.CRM.{message}";
         var stop = 0;
 
+        // Set when the token stopped the operation: while waiting to send a chunk, or in a chunk in flight.
+        var cancelled = 0;
+
         using var gate = new SemaphoreSlim(_maxDegreeOfParallelism, _maxDegreeOfParallelism);
         var running = new List<Task>(chunkCount);
         try
@@ -294,9 +305,14 @@ public sealed class BulkBuilder<T> where T : class
                 running.Add(SendChunkAsync(chunk));
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            cancelled = 1;
+        }
         finally
         {
-            // Writes in flight are awaited even on cancellation, so the gate is not disposed under them.
+            // Writes in flight are awaited even on cancellation, so the gate is not disposed under them and their
+            // outcome is in the result. SendChunkAsync records every failure and does not throw.
             await Task.WhenAll(running).ConfigureAwait(false);
         }
 
@@ -306,7 +322,13 @@ public sealed class BulkBuilder<T> where T : class
             results[chunk] ??= new BulkChunkResult(start, count, BulkChunkStatus.NotSent, [], null);
         }
 
-        return new BulkResult(results!);
+        var result = new BulkResult(results!);
+
+        // The chunks already written are not lost with the cancellation: the exception carries them (#157).
+        if (cancelled != 0)
+            throw new BulkOperationCanceledException(result, ct);
+
+        return result;
 
         async Task SendChunkAsync(int chunk)
         {
@@ -320,14 +342,25 @@ public sealed class BulkBuilder<T> where T : class
                 var request = new DataverseRequest(HttpMethod.Post, url) { Payload = new JsonObject { ["Targets"] = targets } };
                 using var response = await _transport.SendAsync(request, ct).ConfigureAwait(false);
 
-                IReadOnlyList<Guid> ids = readIds ? await ReadIdsAsync(response, ct).ConfigureAwait(false) : [];
+                // Dataverse has applied the chunk, so its IDs are read even when the token is cancelled meanwhile:
+                // the response is buffered, and dropping it would lose the records just created (#157).
+                IReadOnlyList<Guid> ids = readIds ? await ReadIdsAsync(response, CancellationToken.None).ConfigureAwait(false) : [];
                 results[chunk] = new BulkChunkResult(start, count, BulkChunkStatus.Succeeded, ids, null);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex)
             {
+                // A chunk cancelled in flight is Failed with the cancellation as its error: Dataverse may or may not
+                // have applied it. It stops the operation whatever ContinueOnError says.
                 results[chunk] = new BulkChunkResult(start, count, BulkChunkStatus.Failed, [], ex);
-                if (!_continueOnError)
+                if (ex is OperationCanceledException && ct.IsCancellationRequested)
+                {
+                    Interlocked.Exchange(ref cancelled, 1);
                     Interlocked.Exchange(ref stop, 1);
+                }
+                else if (!_continueOnError)
+                {
+                    Interlocked.Exchange(ref stop, 1);
+                }
             }
             finally
             {

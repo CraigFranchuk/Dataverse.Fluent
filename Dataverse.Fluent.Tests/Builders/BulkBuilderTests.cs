@@ -346,16 +346,89 @@ public class BulkBuilderTests
     }
 
     [Fact]
-    public async Task Cancellation_Throws_AfterTheChunksInFlightComplete()
+    public async Task Cancellation_Throws_WithTheChunksAlreadyWritten()
     {
+        // The second chunk completes although the token is cancelled during it; the third is never sent.
         using var cts = new CancellationTokenSource();
         var transport = new FakeTransport { OnSend = count => { if (count == 2) cts.Cancel(); } };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
             .ChunkSize(1)
             .CreateAsync(Accounts(5), cts.Token));
 
         Assert.Equal(2, transport.Requests.Count);
+        Assert.Equal(cts.Token, ex.CancellationToken);
+        Assert.Equal(
+            [BulkChunkStatus.Succeeded, BulkChunkStatus.Succeeded, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent],
+            ex.Result.Chunks.Select(c => c.Status));
+        Assert.Equal(transport.CreatedIds, ex.Result.Ids);
+        Assert.StartsWith("The bulk operation was canceled after 2 of 5 records were written.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Cancellation_OfAChunkInFlight_ReportsItAsFailedWithAnUnknownOutcome()
+    {
+        using var cts = new CancellationTokenSource();
+        var transport = new FakeTransport { OnSend = count => { if (count == 2) { cts.Cancel(); cts.Token.ThrowIfCancellationRequested(); } } };
+
+        // ContinueOnError does not keep a cancelled operation going.
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .ContinueOnError()
+            .CreateAsync(Accounts(4), cts.Token));
+
+        Assert.Equal(
+            [BulkChunkStatus.Succeeded, BulkChunkStatus.Failed, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent],
+            ex.Result.Chunks.Select(c => c.Status));
+        Assert.IsAssignableFrom<OperationCanceledException>(ex.Result.Chunks[1].Error);
+        Assert.Single(ex.Result.Ids);
+        Assert.Contains("1 more were in a request that was in flight", ex.Message);
+    }
+
+    [Fact]
+    public async Task Cancellation_InParallel_KeepsEveryChunkThatCompleted()
+    {
+        using var cts = new CancellationTokenSource();
+        var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(20), OnSend = count => { if (count == 3) cts.Cancel(); } };
+
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .MaxDegreeOfParallelism(3)
+            .CreateAsync(Accounts(9), cts.Token));
+
+        // Every request that was sent completed, and is in the result with its IDs.
+        Assert.Equal(transport.Requests.Count, ex.Result.Chunks.Count(c => c.IsSuccess));
+        Assert.Equal(transport.CreatedIds.Order(), ex.Result.Ids.Order());
+        Assert.Equal(9, ex.Result.Chunks.Count);
+        Assert.DoesNotContain(ex.Result.Chunks, c => c.Status == BulkChunkStatus.Failed);
+    }
+
+    [Fact]
+    public async Task ATokenCancelledBeforeTheCall_SendsNothing()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var transport = new FakeTransport();
+
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(2)
+            .CreateAsync(Accounts(3), cts.Token));
+
+        Assert.Empty(transport.Requests);
+        Assert.All(ex.Result.Chunks, c => Assert.Equal(BulkChunkStatus.NotSent, c.Status));
+    }
+
+    [Fact]
+    public async Task ATransportThatThrowsOperationCanceledWithoutTheToken_IsAFailedChunk_NotACancellation()
+    {
+        // A timeout surfaces as TaskCanceledException although the caller's token was not cancelled.
+        var transport = new FakeTransport { OnSend = count => { if (count == 2) throw new TaskCanceledException("timeout"); } };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .CreateAsync(Accounts(3), TestContext.Current.CancellationToken);
+
+        Assert.Equal([BulkChunkStatus.Succeeded, BulkChunkStatus.Failed, BulkChunkStatus.NotSent], result.Chunks.Select(c => c.Status));
     }
 
     // ────────── Composition ──────────

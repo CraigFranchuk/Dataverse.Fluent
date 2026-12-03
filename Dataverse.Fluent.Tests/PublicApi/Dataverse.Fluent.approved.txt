@@ -742,6 +742,10 @@ namespace Dataverse.Fluent.Models
         Succeeded = 1,
         Failed = 2,
     }
+    public sealed class BulkOperationCanceledException : System.OperationCanceledException
+    {
+        public Dataverse.Fluent.Models.BulkResult Result { get; }
+    }
     public sealed class BulkOperationException : System.AggregateException
     {
         public Dataverse.Fluent.Models.BulkResult Result { get; }
