@@ -226,7 +226,7 @@ public sealed partial class BatchBuilder
     /// <summary>
     /// Adds a request produced by a fluent builder, such as
     /// <see cref="EntityWriteBuilder{T}.ToUpsertRequest(UpsertConflictResolution)"/>,
-    /// <see cref="EntityBuilder{T}.ToDeleteRequest"/> or <see cref="ActionBuilder{TRequest, TResponse}.ToRequest"/>.
+    /// <see cref="EntityBuilder{T}.ToDeleteRequest()"/> or <see cref="ActionBuilder{TRequest, TResponse}.ToRequest"/>.
     /// This gives batched operations everything the builders support: alternate keys, ETags, lookups and actions.
     /// </summary>
     /// <param name="request">The request. A GET is added at the top level of the batch (closing the current

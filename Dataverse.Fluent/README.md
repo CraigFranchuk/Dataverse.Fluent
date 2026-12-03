@@ -365,6 +365,10 @@ await client.Entity<Account>(id).WithETag(result.ETag!).Set(a => a.Name, "Rename
 
 // Clear a column
 await client.Entity<Account>(id).Set("description", null).UpdateAsync();
+
+// Delete only if the record has not changed since it was read (412 otherwise)
+var current = await client.Entity<Account>(id).RetrieveWithMetadataAsync();
+await client.Entity<Account>(id).DeleteAsync(current.ETag!);
 ```
 
 ### Upsert

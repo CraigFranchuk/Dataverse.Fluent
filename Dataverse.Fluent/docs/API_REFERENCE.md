@@ -122,6 +122,7 @@ the rows, every page is read.
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
 | `WithPrefer(value)` | Add a `Prefer` value |
 | `DeleteAsync()`, `ToDeleteRequest()` | Delete |
+| `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
 
 The first read option continues on `EntityReadBuilder<T>`; the first write option on `EntityWriteBuilder<T>`.
 

@@ -128,6 +128,41 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
+    public async Task Delete_WithAStaleETag_IsRejected_AndWithTheCurrentOneDeletes()
+    {
+        // #141: Dataverse honours If-Match on a DELETE as on a PATCH.
+        var id = await CreateAsync();
+        var first = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).Set(x => x.Revenue, 1m).UpdateAsync(Ct);
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(first.ETag!, Ct));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, ex.StatusCode);
+        Assert.NotNull(await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+
+        var current = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(current.ETag!, Ct);
+
+        var gone = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_InABatch_KeepsTheETagCondition()
+    {
+        var id = await CreateAsync();
+        var first = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).Set(x => x.Revenue, 1m).UpdateAsync(Ct);
+
+        var result = await _fixture.Client.Batch()
+            .Add(_fixture.Client.Entity<ValueAccount>(id).ToDeleteRequest(first.ETag!))
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, Assert.Single(result.Results).StatusCode);
+        Assert.NotNull(await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+    }
+
+    [Fact]
     public async Task ETag_FromARepresentation_CanBeMappedOnThePoco()
     {
         var result = await _fixture.Client.Entity<EtagAccount>().Set(x => x.Name, NewName()).ReturnRepresentation().CreateAsync(Ct);

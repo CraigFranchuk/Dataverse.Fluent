@@ -69,7 +69,8 @@ environment's web servers, as Microsoft recommends. An `HttpClient` you supply, 
 
 - **Use upsert by alternate key** for imports and synchronisation. It is idempotent, so it is safe to retry.
 - **Use ETags** when two writers can change the same record: retrieve with `RetrieveWithMetadataAsync()`, then
-  `WithETag(result.ETag)` on the update. A conflict returns HTTP 412 instead of overwriting.
+  `WithETag(result.ETag)` on the update, or `DeleteAsync(result.ETag)`. A conflict returns HTTP 412 instead of
+  overwriting or deleting.
 - **Use `UpdateAsync` to update and `UpsertAsync` to create-or-update.** `UpdateAsync` never creates a record.
 - **Batch related writes.** A changeset applies its operations atomically, and a batch saves round trips. Keep
   batches to a few hundred operations; Dataverse limits a batch to 1,000.

@@ -11,6 +11,7 @@ must not create a record:
 | `UpsertAsync(UpsertConflictResolution.PreventUpdate)` | `If-None-Match: *` | Creates; 412 Precondition Failed if the record exists |
 | `UpdateAsync()` | `If-Match: *` | Updates; 404 Not Found if the record does not exist |
 | `WithETag(etag).UpdateAsync()` | `If-Match: <etag>` | Updates only if the record still has that ETag; 412 otherwise |
+| `DeleteAsync(etag)` | `If-Match: <etag>` | Deletes only if the record still has that ETag; 412 otherwise |
 
 `UpsertAsync` returns a `DataverseUpsertResult<T>`:
 
@@ -102,9 +103,19 @@ catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.Precondition
 ```
 
 `WithETag` rejects a null, empty or whitespace ETag with `ArgumentException`: an update without the condition would
-overwrite the change it is meant to detect. Only an update takes an ETag. An upsert creates the record when the
-version does not match, so `UpsertAsync` and `ToUpsertRequest` throw `InvalidOperationException`, before anything is
-sent, when `WithETag` was called.
+overwrite the change it is meant to detect. Of the writes, only an update takes an ETag. An upsert creates the record
+when the version does not match, so `UpsertAsync` and `ToUpsertRequest` throw `InvalidOperationException`, before
+anything is sent, when `WithETag` was called.
+
+A delete takes the ETag directly, since it has no write stage. It deletes nothing, with 412, when the record has
+changed since it was read; a blank ETag throws `ArgumentException`, as for `WithETag`:
+
+```csharp
+await client.Entity<Account>(accountId).DeleteAsync(current.ETag!);
+
+// In a batch, the request keeps the condition
+batch.Add(client.Entity<Account>(accountId).ToDeleteRequest(current.ETag!));
+```
 
 A retry loop for conflicts reads the record again on every attempt:
 
