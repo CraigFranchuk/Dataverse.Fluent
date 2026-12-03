@@ -149,6 +149,104 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
     }
 
     [Fact]
+    public async Task Batch_Upsert_Associate_AndDelete_TakeEffect()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var created = await _fixture.Client.Batch()
+            .AddCreate(new Account { Name = $"Batch Assoc {tag}" }, "accounts")
+            .AddCreate(new Contact { FirstName = "Batch", LastName = $"Assoc{tag}" }, "contacts")
+            .ExecuteAsync(ct);
+        var accountId = Assert.NotNull(created.Results[0].EntityId);
+        _createdAccountIds.Add(accountId);
+        var contactId = Assert.NotNull(created.Results[1].EntityId);
+        _createdContactIds.Add(contactId);
+        var upsertId = Guid.NewGuid();
+        _createdAccountIds.Add(upsertId);
+
+        // An upsert of an ID that does not exist creates the record with it; the associate links two existing records.
+        var result = await _fixture.Client.Batch()
+            .AddUpsert(upsertId, new Account { Name = $"Batch Upsert {tag}" }, "accounts")
+            .AddAssociate("accounts", accountId, "contact_customer_accounts", "contacts", contactId)
+            .ExecuteAsync(ct);
+
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.Equal(upsertId, result.Results[0].EntityId);
+        var upserted = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({upsertId})?$select=name", ct: ct);
+        Assert.Equal($"Batch Upsert {tag}", (string?)upserted["name"]);
+        var linked = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, $"contacts({contactId})?$select=_parentcustomerid_value", ct: ct);
+        Assert.Equal(accountId, Guid.Parse((string)linked["_parentcustomerid_value"]!));
+
+        // A second upsert updates the record, and a delete removes it.
+        var second = await _fixture.Client.Batch()
+            .AddUpsert(upsertId, new Account { Name = $"Batch Upsert Again {tag}" }, "accounts")
+            .NewChangeset()
+            .AddDelete("accounts", upsertId)
+            .ExecuteAsync(ct);
+
+        Assert.True(second.AllSucceeded, string.Join(" | ", second.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, second.Results[1].StatusCode);
+        var gone = await _fixture.Client.Batch().AddGet($"accounts({upsertId})?$select=name").ExecuteAsync(ct);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, Assert.Single(gone.Results).StatusCode);
+    }
+
+    [Fact]
+    public async Task Batch_AContentIdReferenceInAUrl_AddressesTheRecordCreatedEarlierInTheChangeset()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var update = new DataverseRequest(HttpMethod.Patch, "$1")
+        {
+            Payload = new System.Text.Json.Nodes.JsonObject { ["telephone1"] = "555-0166" }
+        };
+
+        var result = await _fixture.Client.Batch()
+            .AddCreate(new Account { Name = $"Batch Url Ref {Guid.NewGuid()}" }, out var created, "accounts")
+            .Add(update)
+            .ExecuteAsync(ct);
+
+        if (result.Results[0].EntityId is { } createdId)
+            _createdAccountIds.Add(createdId);
+        Assert.Equal("$1", created.Token);
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        var account = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"accounts({result.Results[0].EntityId})?$select=telephone1", ct: ct);
+        Assert.Equal("555-0166", (string?)account["telephone1"]);
+    }
+
+    [Fact]
+    public async Task Batch_AnActionQueuedFromItsBuilder_RunsAndReturnsItsResponse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var created = await _fixture.Client.Batch().AddCreate(new Account { Name = $"Batch Action {Guid.NewGuid()}" }, "accounts").ExecuteAsync(ct);
+        var id = Assert.NotNull(created.Results[0].EntityId);
+        _createdAccountIds.Add(id);
+        var action = _fixture.Client.Action("GenerateSharedLink")
+            .WithParameter("Target", new System.Text.Json.Nodes.JsonObject { ["accountid"] = id, ["@odata.type"] = "Microsoft.Dynamics.CRM.account" })
+            .WithParameter("SharedRights", ActionParameterTests.AccessRights.ReadAccess);
+
+        var result = await _fixture.Client.Batch().Add(action.ToRequest()).ExecuteAsync(ct);
+
+        var operation = Assert.Single(result.Results);
+        Assert.True(operation.IsSuccess, operation.Body);
+        Assert.Contains("shareLink=", operation.Body);
+    }
+
+    [Fact]
+    public async Task Batch_APayloadWithNonAsciiText_IsStoredExactly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var name = $"Café 日本 ✓ {Guid.NewGuid():N}";
+
+        var created = await _fixture.Client.Batch().AddCreate(new Account { Name = name }, "accounts").ExecuteAsync(ct);
+
+        var id = Assert.NotNull(created.Results[0].EntityId);
+        _createdAccountIds.Add(id);
+        var read = await _fixture.Client.Batch().AddRetrieve<Account>("accounts", id, "name").ExecuteAsync(ct);
+        var body = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(read.Results).Body)!;
+        Assert.Equal(name, (string?)body["name"]);
+    }
+
+    [Fact]
     public async Task Batch_WithoutContinueOnError_ReportsOperationsAfterTheFailureAsNotExecuted()
     {
         var firstName = $"Batch Stop First {Guid.NewGuid()}";

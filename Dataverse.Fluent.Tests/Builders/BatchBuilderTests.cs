@@ -1388,6 +1388,31 @@ public class BatchBuilderTests
         Assert.Contains($"GET {BaseUrl}/accounts?$filter=name%20eq%20'Caf%C3%A9' HTTP/1.1\r\n", body);
     }
 
+    // ────────── Batch body (#166) ──────────
+
+    [Fact]
+    public async Task APayloadWithNonAsciiText_DeclaresItsLengthInBytes_AndRoundTrips()
+    {
+        const string name = "Café 日本 ✓";
+
+        var body = await CaptureBatchBodyAsync(b => b.AddCreate(new TestAccount { Name = name }));
+
+        var part = System.Text.RegularExpressions.Regex.Match(body, @"Content-Length: (\d+)\r\n\r\n(\{.*?\})\r\n--changeset_");
+        Assert.True(part.Success, body);
+        var json = part.Groups[2].Value;
+        Assert.Equal(Encoding.UTF8.GetByteCount(json), int.Parse(part.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(name, System.Text.Json.Nodes.JsonNode.Parse(json)!["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task AnOperationWithoutAPayload_DeclaresNoLengthOrContentType()
+    {
+        var body = await CaptureBatchBodyAsync(b => b.AddDelete("accounts", Guid.NewGuid()).AddGet("WhoAmI"));
+
+        Assert.DoesNotContain("Content-Length:", body);
+        Assert.DoesNotContain("Content-Type: application/json", body);
+    }
+
     // ────────── Smaller defects (#165) ──────────
 
     [Fact]

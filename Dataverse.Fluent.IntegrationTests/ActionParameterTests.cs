@@ -151,4 +151,30 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
             await _fixture.Client.Entity<Queue>(queueId).DeleteAsync(CancellationToken.None);
         }
     }
+
+    [Fact]
+    public async Task AParameterSentAsAnExplicitNull_IsAccepted()
+    {
+        // AddToQueue's SourceQueue and QueueItemProperties are optional; null is sent as a JSON null, not left out.
+        var queueId = (await _fixture.Client.Entity<Queue>().Set(q => q.Name, $"Action test {Guid.NewGuid()}").ReturnRepresentation().CreateAsync(Ct)).Entity!.QueueId;
+        var taskId = (await _fixture.Client.Entity<TaskActivity>().Set(t => t.Subject, $"Action test {Guid.NewGuid()}").ReturnRepresentation().CreateAsync(Ct)).Entity!.ActivityId;
+
+        try
+        {
+            var builder = _fixture.Client.ForEntity<Queue>(queueId)
+                .Action("AddToQueue")
+                .WithParameter("Target", new JsonObject { ["activityid"] = taskId, ["@odata.type"] = "Microsoft.Dynamics.CRM.task" })
+                .WithParameter("SourceQueue", null)
+                .WithParameter("QueueItemProperties", null);
+
+            var response = await builder.ExecuteAsync<AddToQueueResponse>(Ct);
+
+            Assert.NotEqual(Guid.Empty, response!.QueueItemId);
+        }
+        finally
+        {
+            await _fixture.Client.Entity<TaskActivity>(taskId).DeleteAsync(CancellationToken.None);
+            await _fixture.Client.Entity<Queue>(queueId).DeleteAsync(CancellationToken.None);
+        }
+    }
 }
