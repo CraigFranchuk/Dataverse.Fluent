@@ -207,14 +207,29 @@ public sealed class BulkBuilder<T> where T : class
                     ?? throw new ArgumentException($"The record at index {i} has no value for the alternate key column '{columns[m]}'.", nameof(entities));
                 pairs.Add(new(columns[m], value));
             }
+            // Percent-encoded as in a URL path, although it is written in the JSON body. Checked on 2026-12-02
+            // (#163): UpsertMultiple URL-decodes a target's @odata.id, unlike @odata.bind or the @odata.id of an
+            // associate. Encoded, a key holding space, & # ? + % ' or non-ASCII text matches and is stored exactly;
+            // written as is, 'a%20b' is stored as 'a b' and # or ? are a syntax error. '/' and '\' are rejected in
+            // either form, as FormatCompositeKey rejects them. The reference must be relative: an absolute URL is
+            // a bad request.
             references[i] = $"{_entitySet}({AlternateKeyFormatter.FormatCompositeKey(pairs)})";
         }
 
-        // Dataverse compares key values with its case-insensitive collation.
+        // Dataverse compares key values with its case-insensitive collation. Checked on 2026-12-02 (#163): two
+        // requests whose keys differ only in case write the same record, and in one request they fail it with a
+        // duplicate-value error, as two equal keys do.
         EnsureDistinct(references, StringComparer.OrdinalIgnoreCase, "alternate key");
         var targets = BuildTargets(items, (item, index) =>
         {
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
+
+            // The key goes in @odata.id only. Checked on 2026-12-02 (#163): with the key column also among the
+            // target's properties, Dataverse fails the request when the record does not exist yet ("An unexpected
+            // error occurred", 0x80040216), and from @odata.id alone it creates the record with its key set.
+            foreach (var column in columns)
+                target.Remove(column);
+
             target["@odata.id"] = references[index];
             return target;
         });
@@ -283,8 +298,10 @@ public sealed class BulkBuilder<T> where T : class
         return (column, ids);
     }
 
-    // UpdateMultiple silently applies only the first of several records with the same key, and UpsertMultiple
-    // rejects the whole request, so duplicates are refused before anything is sent.
+    // Duplicates are refused before anything is sent, because Dataverse does not report them reliably. Checked on
+    // 2026-12-02 (#163): UpdateMultiple and UpsertMultiple with the same ID twice succeed and merge the two records,
+    // the first one's value winning for a column both set; UpsertMultiple with the same alternate key twice fails
+    // the whole request with a duplicate-value error when the record does not exist yet.
     private static void EnsureDistinct(IEnumerable<string> keys, StringComparer comparer, string kind)
     {
         var seen = new Dictionary<string, int>(comparer);

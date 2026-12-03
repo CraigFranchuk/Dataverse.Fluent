@@ -223,6 +223,21 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task Upsert_ByAlternateKey_SendsTheKeyInOdataIdOnly_NotAsAColumn()
+    {
+        // Dataverse fails the request when a record to create carries its key in both places (checked live, #163).
+        var transport = new FakeTransport();
+
+        await new DataverseClient(transport).Bulk<BulkAccount>().UpsertByAlternateKeyAsync(
+            [new BulkAccount { AccountNumber = "ACC-001", Name = "One", Revenue = 5m }],
+            a => new { a.AccountNumber, a.Revenue }, TestContext.Current.CancellationToken);
+
+        var target = Assert.Single(Targets(Assert.Single(transport.Requests)));
+        Assert.Equal("accounts(accountnumber='ACC-001',revenue=5)", (string?)target["@odata.id"]);
+        Assert.Equal(["@odata.type", "name", "@odata.id"], target.Select(p => p.Key));
+    }
+
+    [Fact]
     public async Task Upsert_ByCompositeAlternateKey_FormatsEveryColumn()
     {
         var transport = new FakeTransport();

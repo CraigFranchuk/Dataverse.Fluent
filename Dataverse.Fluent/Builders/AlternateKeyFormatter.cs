@@ -7,12 +7,14 @@ internal enum KeyPlacement
 {
     /// <summary>
     /// In the URL path, e.g. <c>accounts(accountnumber='A B')</c> addressing a record. Values are percent-encoded.
+    /// Also used for the <c>@odata.id</c> of an <c>UpsertMultiple</c> target, which Dataverse URL-decodes although it
+    /// is in the body (see <see cref="BulkBuilder{T}.UpsertByAlternateKeyAsync"/>).
     /// </summary>
     UrlPath,
 
     /// <summary>
-    /// In a JSON body, e.g. an <c>@odata.bind</c> or <c>@odata.id</c> value. Dataverse does not URL-decode it, so values
-    /// are written as is.
+    /// In a JSON body: an <c>@odata.bind</c> value, or the <c>@odata.id</c> of an associate. Dataverse does not
+    /// URL-decode it, so values are written as is.
     /// </summary>
     JsonBody
 }
