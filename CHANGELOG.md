@@ -771,6 +771,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
   `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
   gets nullable warnings.
+- Changed (**breaking**): `CalculatePriceRequest.Target` is a `JsonObject` built with `ActionRecord.Reference<T>(id)`,
+  and `CalculatePriceTarget` is removed ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The
+  target could name only an opportunity or a quote, and its `@odata.type` defaulted to `""`, which Dataverse rejects
+  ("A type named '' could not be resolved"). `CalculatePriceAsync` now names any record, such as
+  `ActionRecord.Reference<SalesOrder>(id)` or `ActionRecord.Reference<Invoice>(id)`. Added
+  `CalculatePriceRequest.ParentId`, the record a product line belongs to, which the action's metadata has. The
+  documentation said the action is bound; it is unbound. Checked against Dataverse on 2026-12-03: the request is
+  accepted for an opportunity, a quote, a sales order, an invoice and a quote line. With the system pricing
+  calculation, Dataverse already totals a record when a line changes; the action runs an organisation's custom
+  pricing. `CalculateOpportunityPriceAsync` and `CalculateQuotePriceAsync` send the same request as before.
 
 ### Dataverse.Fluent.Schema
 

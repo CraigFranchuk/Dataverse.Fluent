@@ -8,18 +8,10 @@ namespace Dataverse.Fluent.Sales.Actions
     public class CalculatePriceRequest
     {
         public CalculatePriceRequest() { }
+        [System.Text.Json.Serialization.JsonPropertyName("ParentId")]
+        public System.Guid? ParentId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Target")]
-        public Dataverse.Fluent.Sales.Actions.CalculatePriceTarget? Target { get; set; }
-    }
-    public class CalculatePriceTarget
-    {
-        public CalculatePriceTarget() { }
-        [System.Text.Json.Serialization.JsonPropertyName("@odata.type")]
-        public string ODataType { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("opportunityid")]
-        public System.Guid? OpportunityId { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("quoteid")]
-        public System.Guid? QuoteId { get; set; }
+        public System.Text.Json.Nodes.JsonObject? Target { get; set; }
     }
     public class CancelSalesOrderRequest
     {
