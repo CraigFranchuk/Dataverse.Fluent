@@ -29,6 +29,10 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     private readonly string? _entitySet;
     private readonly Guid? _entityId;
     private readonly JsonObject _parameters = new();
+
+    // Records passed as parameters, written when the request is built: the table's primary key column may have to be
+    // read from the environment first (see RecordParameters).
+    private readonly Dictionary<string, DataverseReference> _records = new(StringComparer.Ordinal);
     private SingleUseGuard _guard;
 
     internal ActionBuilder(IDataverseTransport client, string actionName, string? entitySet = null, Guid? entityId = null)
@@ -56,12 +60,12 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
         var parameterName = json?.Name ?? ODataPropertyNameCache.GetODataPropertyName(property);
 
         // A [JsonConverter] on the property writes the value, as it does in WithRequest (#164). An enum is written by
-        // member name by both, whatever converter it has.
-        if (value is not null && json?.CustomConverter is { } converter && !OperationParameters.IsEnumParameter(value))
+        // member name by both, whatever converter it has, and a record as the record.
+        if (value is not null && value is not DataverseReference && json?.CustomConverter is { } converter
+            && !OperationParameters.IsEnumParameter(value))
         {
-            OperationParameters.ThrowIfReference(parameterName, value);
-
             // Serialized as the property's type: a converter for DateTime? does not handle a boxed DateTime.
+            _records.Remove(parameterName);
             _parameters[parameterName] = JsonSerializer.SerializeToNode(value, json.PropertyType, OperationParameters.OptionsWith(converter));
             return this;
         }
@@ -73,17 +77,23 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// Sets a parameter value by name (fallback for non-strongly-typed scenarios).
     /// </summary>
     /// <param name="parameterName">The parameter name (logical name)</param>
-    /// <param name="value">The value to set. A record is passed as
-    /// <see cref="ActionRecord.Reference(string, Guid)"/>, or as
-    /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
-    /// does not hold the entity set or primary key column Dataverse needs.</exception>
+    /// <param name="value">The value to set. A record is passed as a <see cref="DataverseReference"/>, such as
+    /// <c>DataverseReference.To&lt;Account&gt;(id)</c> or <c>new DataverseReference("campaign", id)</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/> read without
+    /// its table.</exception>
     public ActionBuilder<TRequest, TResponse> WithParameter(string parameterName, object? value)
     {
         if (string.IsNullOrWhiteSpace(parameterName))
             throw new ArgumentNullException(nameof(parameterName));
-        OperationParameters.ThrowIfReference(parameterName, value);
 
+        if (value is DataverseReference record)
+        {
+            _records[parameterName] = RecordParameters.ThrowIfNoTable(parameterName, record);
+            _parameters[parameterName] = null;   // keeps its place; written when the request is built
+            return this;
+        }
+
+        _records.Remove(parameterName);
         _parameters[parameterName] = ToParameterNode(value, JsonDefaults.PayloadSerialization);
         return this;
     }
@@ -93,16 +103,17 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// </summary>
     /// <param name="request">The request instance to copy parameters from</param>
     /// <exception cref="ArgumentException">A property of <paramref name="request"/> holds a
-    /// <see cref="DataverseReference"/>.</exception>
+    /// <see cref="DataverseReference"/> read without its table.</exception>
     public ActionBuilder<TRequest, TResponse> WithRequest(TRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var properties = JsonDefaults.IgnoreNull.GetTypeInfo(request.GetType()).Properties;
+        var records = new Dictionary<string, DataverseReference>(StringComparer.Ordinal);
         foreach (var property in properties)
         {
-            if (property.Get is { } get)
-                OperationParameters.ThrowIfReference(property.Name, get(request));
+            if (property.Get is { } get && get(request) is DataverseReference record)
+                records[property.Name] = RecordParameters.ThrowIfNoTable(property.Name, record);
         }
 
         var serialized = JsonSerializer.SerializeToNode(request, JsonDefaults.IgnoreNull);
@@ -110,6 +121,14 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
         {
             foreach (var prop in obj)
             {
+                if (records.TryGetValue(prop.Key, out var record))
+                {
+                    _records[prop.Key] = record;
+                    _parameters[prop.Key] = null;
+                    continue;
+                }
+
+                _records.Remove(prop.Key);
                 _parameters[prop.Key] = prop.Value?.DeepClone();
             }
 
@@ -136,7 +155,8 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     internal async Task<TResult?> ExecuteAsync<TResult>(CancellationToken ct)
     {
         _guard.Use();
-        using var response = await _client.SendAsync(BuildRequest(typeof(TResult)), ct).ConfigureAwait(false);
+        var request = BuildRequest(typeof(TResult), await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false));
+        using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResult>(response, _actionName, ct).ConfigureAwait(false);
     }
 
@@ -144,17 +164,26 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     internal async Task ExecuteWithoutResponseAsync(CancellationToken ct)
     {
         _guard.Use();
-        using var response = await _client.SendAsync(BuildRequest(responseType: null), ct).ConfigureAwait(false);
+        var request = BuildRequest(responseType: null, await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false));
+        using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Builds the request <see cref="ExecuteAsync"/> would send, without sending it, so the action can be
     /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    public DataverseRequest ToRequest()
+    /// <remarks>
+    /// A record parameter is written with its table's primary key column, which is read from the environment's
+    /// metadata the first time the table is used; that is why this method is asynchronous.
+    /// </remarks>
+    /// <param name="ct">Optional cancellation token</param>
+    /// <exception cref="InvalidOperationException">A record parameter names a table the environment does not have.</exception>
+    public async Task<DataverseRequest> ToRequestAsync(CancellationToken ct = default)
     {
+        _guard.ThrowIfUsed();
+        var records = await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false);
         _guard.Use();
-        return BuildRequest(typeof(TResponse));
+        return BuildRequest(typeof(TResponse), records);
     }
 
     // Dataverse reads an enum parameter (EntityFilters, AccessRights, ...) only by member name: "ReadAccess", or
@@ -171,9 +200,13 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
 
     // A response read as a record with a polymorphic lookup needs the lookup's table, which Dataverse sends only when
     // asked (see OperationResponse.PreferenceFor).
-    private DataverseRequest BuildRequest(Type? responseType)
+    private DataverseRequest BuildRequest(Type? responseType, Dictionary<string, JsonObject> records)
     {
-        var request = new DataverseRequest(HttpMethod.Post, BuildActionUrl()) { Payload = _parameters.DeepClone().AsObject() };
+        var payload = _parameters.DeepClone().AsObject();
+        foreach (var (name, record) in records)
+            payload[name] = record;
+
+        var request = new DataverseRequest(HttpMethod.Post, BuildActionUrl()) { Payload = payload };
         if (responseType is not null && OperationResponse.PreferenceFor(responseType) is { } prefer)
             request.Headers["Prefer"] = prefer;
         return request;

@@ -1494,11 +1494,11 @@ public class BatchBuilderTests
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
         var function = client.Function<object>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" });
-        var request = function.ToRequest();
+        var request = await function.ToRequestAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("RetrieveTotalRecordCount(EntityNames=@p1)?@p1=" + Uri.EscapeDataString("[\"account\"]"), request.Url);
-        Assert.Throws<InvalidOperationException>(() => function.ToRequest());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => function.ToRequestAsync(TestContext.Current.CancellationToken));
 
         var body = await CaptureBatchBodyAsync(b => b.Add(request));
         Assert.Contains($"GET {BaseUrl}/{request.Url} HTTP/1.1", body);

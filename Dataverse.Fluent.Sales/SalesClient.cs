@@ -152,7 +152,7 @@ public class SalesClient
                     ActualRevenue = actualRevenue,
                     ActualEnd = actualCloseDate ?? DateTime.UtcNow,
                     Description = description,
-                    OpportunityODataBind = $"/opportunities({opportunityId})"
+                    OpportunityId = opportunityId
                 },
                 Status = (int)status
             },
@@ -161,7 +161,7 @@ public class SalesClient
     /// <summary>
     /// Closes an opportunity as won with the WinOpportunity action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The opportunity is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The opportunity is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinOpportunityAsync(WinOpportunityRequest request, CancellationToken ct = default)
     {
@@ -194,7 +194,7 @@ public class SalesClient
                     Subject = subject ?? "Opportunity Lost",
                     ActualEnd = actualCloseDate ?? DateTime.UtcNow,
                     Description = description,
-                    OpportunityODataBind = $"/opportunities({opportunityId})"
+                    OpportunityId = opportunityId
                 },
                 Status = (int)status
             },
@@ -203,7 +203,7 @@ public class SalesClient
     /// <summary>
     /// Closes an opportunity as lost with the LoseOpportunity action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The opportunity is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The opportunity is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task LoseOpportunityAsync(LoseOpportunityRequest request, CancellationToken ct = default)
     {
@@ -220,7 +220,7 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = ActionRecord.Reference<Opportunity>(opportunityId)
+                Target = DataverseReference.To<Opportunity>(opportunityId)
             },
             ct);
 
@@ -263,7 +263,7 @@ public class SalesClient
                     Subject = subject,
                     Description = description,
                     TimeSpent = timeSpent,
-                    IncidentODataBind = $"/incidents({incidentId})"
+                    IncidentId = incidentId
                 },
                 Status = (int)status
             },
@@ -272,7 +272,7 @@ public class SalesClient
     /// <summary>
     /// Resolves a case with the CloseIncident action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The case is named by the resolution record's bind.</param>
+    /// <param name="request">The action's parameters. The case is named by the resolution record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CloseIncidentAsync(CloseIncidentRequest request, CancellationToken ct = default)
     {
@@ -303,7 +303,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Quote Won",
                     Description = description,
-                    QuoteODataBind = $"/quotes({quoteId})"
+                    QuoteId = quoteId
                 },
                 Status = (int)status
             },
@@ -312,7 +312,7 @@ public class SalesClient
     /// <summary>
     /// Closes a quote as won with the WinQuote action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The quote is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The quote is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinQuoteAsync(WinQuoteRequest request, CancellationToken ct = default)
     {
@@ -342,7 +342,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Quote Closed",
                     Description = description,
-                    QuoteODataBind = $"/quotes({quoteId})"
+                    QuoteId = quoteId
                 },
                 Status = (int)status
             },
@@ -351,7 +351,7 @@ public class SalesClient
     /// <summary>
     /// Closes a quote with the CloseQuote action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The quote is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The quote is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CloseQuoteAsync(CloseQuoteRequest request, CancellationToken ct = default)
     {
@@ -404,7 +404,7 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = ActionRecord.Reference<Quote>(quoteId)
+                Target = DataverseReference.To<Quote>(quoteId)
             },
             ct);
 
@@ -432,7 +432,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Order Fulfilled",
                     Description = description,
-                    SalesOrderODataBind = $"/salesorders({salesOrderId})"
+                    SalesOrderId = salesOrderId
                 },
                 Status = (int)status
             },
@@ -441,7 +441,7 @@ public class SalesClient
     /// <summary>
     /// Fulfills a sales order with the FulfillSalesOrder action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The order is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The order is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task FulfillSalesOrderAsync(FulfillSalesOrderRequest request, CancellationToken ct = default)
     {
@@ -475,7 +475,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Order Canceled",
                     Description = description,
-                    SalesOrderODataBind = $"/salesorders({salesOrderId})"
+                    SalesOrderId = salesOrderId
                 },
                 Status = (int)status
             },
@@ -484,7 +484,7 @@ public class SalesClient
     /// <summary>
     /// Cancels a sales order with the CancelSalesOrder action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The order is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The order is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CancelSalesOrderAsync(CancelSalesOrderRequest request, CancellationToken ct = default)
     {

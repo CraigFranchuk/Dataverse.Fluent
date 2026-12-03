@@ -141,7 +141,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var function = _fixture.Client.Function<System.Text.Json.Nodes.JsonObject>("RetrieveTotalRecordCount")
             .WithParameter("EntityNames", new[] { "account" });
 
-        var result = await _fixture.Client.Batch().Add(function.ToRequest()).ExecuteAsync(TestContext.Current.CancellationToken);
+        var result = await _fixture.Client.Batch().Add(await function.ToRequestAsync(TestContext.Current.CancellationToken)).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(result.Results);
         Assert.True(operation.IsSuccess, operation.Body);
@@ -221,10 +221,10 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var id = Assert.NotNull(created.Results[0].EntityId);
         _createdAccountIds.Add(id);
         var action = _fixture.Client.Action("GenerateSharedLink")
-            .WithParameter("Target", new System.Text.Json.Nodes.JsonObject { ["accountid"] = id, ["@odata.type"] = "Microsoft.Dynamics.CRM.account" })
+            .WithParameter("Target", new DataverseReference("account", id))
             .WithParameter("SharedRights", ActionParameterTests.AccessRights.ReadAccess);
 
-        var result = await _fixture.Client.Batch().Add(action.ToRequest()).ExecuteAsync(ct);
+        var result = await _fixture.Client.Batch().Add(await action.ToRequestAsync(ct)).ExecuteAsync(ct);
 
         var operation = Assert.Single(result.Results);
         Assert.True(operation.IsSuccess, operation.Body);

@@ -147,7 +147,9 @@ The fake is thread-safe, so it also works with parallel bulk operations
 
 ## What the fake does not do
 
-The fake does not store data, so a create is not visible to a later query. It also does not evaluate filters: every
+The fake does not store data, so a create is not visible to a later query. It does not read metadata either: when a
+record is passed to an action or function, the library reads the table's primary key column once, and the fake answers
+that read itself with `<logicalname>id` and does not record it. It also does not evaluate filters: every
 route returns exactly the records you give it, whatever the request's `$filter`. To check that your code builds the
 right filter, assert on `Query["$filter"]`. To check how Dataverse itself behaves, run integration tests against a test
 environment.

@@ -55,18 +55,23 @@ Parameters are added with `WithParameter(name, value)`. Strings, characters, num
 unquoted), `DateOnly` and `TimeOnly` are written as OData literals; any other object, such as a string array, is sent
 as JSON. NaN and infinity throw `NotSupportedException`.
 
-A record is passed as `ActionRecord.Reference("account", id)`, or `ActionRecord.Reference<Account>(id)` for a mapped
-type, which writes its type and primary key, or as an object with `@odata.id`. Dataverse reads either form, for
-functions and actions alike. A `DataverseReference` cannot be passed: it holds the table's logical name, not the entity
-set or primary key column Dataverse needs, so `WithParameter` throws `ArgumentException` for one:
+A record is passed as a `DataverseReference`, for functions and actions alike: `DataverseReference.To<Account>(id)`
+for a mapped type, or `new DataverseReference("campaign", id)` for any table. The library sends what Dataverse needs to
+find the record (its table and its primary key), so no OData is written by hand. A property of a request class can be a
+`DataverseReference` too.
 
 ```csharp
-// CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(...)"}&@p2='opendeals'
 var account = await client.Function<RollupAccount>("CalculateRollupField")
-    .WithParameter("Target", new Dictionary<string, string> { ["@odata.id"] = $"accounts({accountId})" })
+    .WithParameter("Target", DataverseReference.To<Account>(accountId))
     .WithParameter("FieldName", "opendeals")
     .ExecuteAsync();
 ```
+
+The primary key column is not always `<table>id` (a task's is `activityid`), so the library reads it from the
+environment's metadata the first time a table is passed, and keeps it for that environment. That is one extra request per
+table, made by `ExecuteAsync` or `ToRequestAsync`. A table the environment does not have throws
+`InvalidOperationException` naming the parameter and the table. A reference read without its table (a lookup read
+without its `lookuplogicalname` annotation) throws `ArgumentException` when it is passed.
 
 An enum parameter is written as its Dataverse enum member, `Microsoft.Dynamics.CRM.{Type}'{Member}'`; Dataverse rejects
 the integer value. Declare a C# enum with the same type and member names as the Dataverse enum, and mark it `[Flags]`
@@ -158,7 +163,7 @@ parameter (a choice column of a record) is still written as its integer value.
 public enum AccessRights { None = 0, ReadAccess = 1, WriteAccess = 2 }
 
 var link = await client.Action<SharedLinkRequest, SharedLinkResponse>("GenerateSharedLink")
-    .WithParameter(p => p.Target, ActionRecord.Reference("account", accountId))
+    .WithParameter(p => p.Target, DataverseReference.To<Account>(accountId))
     .WithParameter(p => p.SharedRights, AccessRights.ReadAccess)
     .ExecuteAsync();
 ```
@@ -181,14 +186,16 @@ collection of the created records.
 
 ## In a batch
 
-`ToRequest()` builds an action's or a function's request without sending it, so it can run inside a batch. An
-action joins the current changeset; a function is a GET, so it is added at the top level of the batch:
+`ToRequestAsync()` builds an action's or a function's request without sending it, so it can run inside a batch. It is
+asynchronous because a record parameter may need its table's primary key read first (see above); with no record
+parameter it sends nothing. An action joins the current changeset; a function is a GET, so it is added at the top level
+of the batch:
 
 ```csharp
-var result = await client.Batch()
-    .Add(client.Action<WinOpportunityRequest>("WinOpportunity").WithRequest(request).ToRequest())
-    .Add(client.Function<JsonObject>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" }).ToRequest())
-    .ExecuteAsync();
+var win = await client.Action<WinOpportunityRequest>("WinOpportunity").WithRequest(request).ToRequestAsync();
+var count = await client.Function<JsonObject>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" }).ToRequestAsync();
+
+var result = await client.Batch().Add(win).Add(count).ExecuteAsync();
 ```
 
 ## Errors

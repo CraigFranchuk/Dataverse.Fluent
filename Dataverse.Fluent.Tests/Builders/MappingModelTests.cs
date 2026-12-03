@@ -339,11 +339,11 @@ public class MappingModelTests
     }
 
     [Fact]
-    public void ActionRequests_KeepTheirParameterNames()
+    public async Task ActionRequests_KeepTheirParameterNames()
     {
         var client = new DataverseClient(new FakeTransport());
 
-        var request = client.Action<ActionRequest, object>("DoIt").WithRequest(new ActionRequest { Status = 1 }).ToRequest();
+        var request = await client.Action<ActionRequest, object>("DoIt").WithRequest(new ActionRequest { Status = 1 }).ToRequestAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("{\"Status\":1}", request.Payload!.ToJsonString());
     }

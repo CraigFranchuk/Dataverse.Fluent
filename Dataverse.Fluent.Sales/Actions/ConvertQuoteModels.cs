@@ -30,6 +30,13 @@ public class ConvertQuoteToSalesOrderRequest
     /// <summary>The description of the quote close activity.</summary>
     [JsonPropertyName("QuoteCloseDescription")]
     public string? QuoteCloseDescription { get; set; }
+
+    /// <summary>
+    /// The business process flow instance to carry over to the created order, such as
+    /// <c>new DataverseReference("opportunitysalesprocess", id)</c>.
+    /// </summary>
+    [JsonPropertyName("ProcessInstanceId")]
+    public DataverseReference? ProcessInstanceId { get; set; }
 }
 
 /// <summary>

@@ -87,6 +87,40 @@ public class SalesClientTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task QualifyLead_WithAProcessInstance_CarriesItOverToTheOpportunity()
+    {
+        // A process flow's key is businessprocessflowinstanceid, which ActionRecord got wrong until #196; the record is
+        // now named by its entity set, read from the metadata. Dataverse starts the lead's flow when the lead is created.
+        var lead = (await _fixture.Client.Entity<Lead>()
+            .SetFrom(new Lead { Subject = $"Flow Lead {Guid.NewGuid():N}", LastName = "Flow" })
+            .ReturnRepresentation()
+            .CreateAsync()).Entity!;
+        _createdLeadIds.Add(lead.LeadId);
+        var flows = await _fixture.Client.Query<JsonObject>("leadtoopportunitysalesprocesses")
+            .Select("businessprocessflowinstanceid")
+            .Where($"_leadid_value eq {lead.LeadId}")
+            .GetListAsync();
+        if (flows.Count == 0)
+            Assert.Skip("The environment does not start the Lead to Opportunity Sales Process for a new lead.");
+        var flow = flows[0]["businessprocessflowinstanceid"]!.GetValue<Guid>();
+
+        var response = await _sales.QualifyLeadAsync(lead.LeadId, new QualifyLeadRequest
+        {
+            CreateAccount = false,
+            CreateContact = false,
+            CreateOpportunity = true,
+            Status = (int)LeadStatus.Qualified,
+            ProcessInstanceId = new DataverseReference("leadtoopportunitysalesprocess", flow)
+        });
+        var created = Assert.Single(response.CreatedEntities);
+        _createdOpportunityIds.Add(created.Id);
+
+        using var read = await _fixture.Client.Transport.SendAsync(
+            new DataverseRequest(HttpMethod.Get, $"leadtoopportunitysalesprocesses({flow})?$select=_opportunityid_value"));
+        Assert.Equal(created.Id, (await read.ReadJsonObjectAsync())["_opportunityid_value"]!.GetValue<Guid>());
+    }
+
+    [Fact]
     public async Task QualifyLead_WithACurrencyAndACampaign_SetsThemOnTheOpportunity()
     {
         var currency = (await _fixture.Client.Query<JsonObject>("transactioncurrencies").Select("transactioncurrencyid").Top(1).GetListAsync())
@@ -107,8 +141,8 @@ public class SalesClientTests : IAsyncDisposable
             CreateContact = false,
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
-            OpportunityCurrencyId = ActionRecord.Reference("transactioncurrency", currency),
-            SourceCampaignId = ActionRecord.Reference("campaign", campaign)
+            OpportunityCurrencyId = new DataverseReference("transactioncurrency", currency),
+            SourceCampaignId = new DataverseReference("campaign", campaign)
         });
         var created = Assert.Single(response.CreatedEntities);
         _createdOpportunityIds.Add(created.Id);
@@ -301,7 +335,7 @@ public class SalesClientTests : IAsyncDisposable
             CreateContact = false,
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
-            OpportunityCustomerId = ActionRecord.Reference<Account>(account.AccountId)
+            OpportunityCustomerId = DataverseReference.To<Account>(account.AccountId)
         });
 
         var created = Assert.Single(response.CreatedEntities);
@@ -520,9 +554,9 @@ public class SalesClientTests : IAsyncDisposable
 
         await _sales.CalculateOpportunityPriceAsync(opportunity.OpportunityId);
         await _sales.CalculateQuotePriceAsync(quote);
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<QuoteDetail>(quoteLine), ParentId = quote });
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<SalesOrder>(order) });
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<Invoice>(invoice) });
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<QuoteDetail>(quoteLine), ParentId = quote });
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrder>(order) });
+        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(invoice) });
 
         Assert.Equal(200m, (await _fixture.Client.Entity<Opportunity>(opportunity.OpportunityId).Select(o => o.TotalAmount).RetrieveAsync())!.TotalAmount);
         Assert.Equal(200m, (await _fixture.Client.Entity<Quote>(quote).Select(q => q.TotalAmount).RetrieveAsync())!.TotalAmount);

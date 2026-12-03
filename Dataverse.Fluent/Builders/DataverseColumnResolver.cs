@@ -91,7 +91,10 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
             if (isEntityType && property.IsRequired && !member.IsDefined(typeof(JsonRequiredAttribute), inherit: true))
                 property.IsRequired = false;
 
+            // A reference on a type that is not a table, such as an action's request, is a record parameter, which the
+            // action builder writes itself (#196). Only a table's reference, or one mapped as a lookup, is a lookup.
             if (property.PropertyType == typeof(DataverseReference) && member is PropertyInfo
+                && (isEntityType || member.IsDefined(typeof(DataverseLookupAttribute), inherit: true))
                 && EntityTypeMetadata.For(type).Find(member) is { Kind: EntityMemberKind.PolymorphicLookup } polymorphic)
             {
                 ReplaceWithReferenceReaders(typeInfo, property, polymorphic, writeReferences);

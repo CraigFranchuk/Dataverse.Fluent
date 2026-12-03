@@ -7,6 +7,8 @@ namespace Dataverse.Fluent.Tests.Builders;
 /// </summary>
 public class ActionOverloadTests
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     private static DataverseClient CreateTestClient(TestHttpMessageHandler handler)
         => new("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("test-token"), new HttpClient(handler));
 
@@ -29,13 +31,13 @@ public class ActionOverloadTests
     private enum AccessRights { None = 0, ReadAccess = 1, WriteAccess = 2 }
 
     [Fact]
-    public void ActionWithRequestOnly_BuildsTheSameRequestAsTheObjectResponseForm()
+    public async Task ActionWithRequestOnly_BuildsTheSameRequestAsTheObjectResponseForm()
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
         var request = new RecalculateRequest { Mode = 2, Reason = "nightly" };
 
-        var expected = client.Action<RecalculateRequest, object>("new_Recalculate").WithRequest(request).ToRequest();
-        var actual = client.Action<RecalculateRequest>("new_Recalculate").WithRequest(request).ToRequest();
+        var expected = await client.Action<RecalculateRequest, object>("new_Recalculate").WithRequest(request).ToRequestAsync(Ct);
+        var actual = await client.Action<RecalculateRequest>("new_Recalculate").WithRequest(request).ToRequestAsync(Ct);
 
         Assert.Equal(HttpMethod.Post, actual.Method);
         Assert.Equal(expected.Url, actual.Url);
@@ -43,14 +45,14 @@ public class ActionOverloadTests
     }
 
     [Fact]
-    public void ActionWithRequestOnly_WithParameter_UsesTheSerializedPropertyName()
+    public async Task ActionWithRequestOnly_WithParameter_UsesTheSerializedPropertyName()
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
 
-        var payload = client.Action<RecalculateRequest>("new_Recalculate")
+        var payload = (await client.Action<RecalculateRequest>("new_Recalculate")
             .WithParameter(r => r.Mode, 2)
             .WithParameter("Extra", true)
-            .ToRequest().Payload!;
+            .ToRequestAsync(Ct)).Payload!;
 
         Assert.Equal(2, payload["Mode"]!.GetValue<int>());
         Assert.True(payload["Extra"]!.GetValue<bool>());
@@ -71,15 +73,15 @@ public class ActionOverloadTests
     }
 
     [Fact]
-    public void ActionByName_WritesParametersAndEnumsByMemberName()
+    public async Task ActionByName_WritesParametersAndEnumsByMemberName()
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
 
-        var request = client.Action("new_Share")
+        var request = await client.Action("new_Share")
             .WithParameter("Mode", 2)
             .WithParameter("Rights", AccessRights.ReadAccess | AccessRights.WriteAccess)
             .WithParameter("Note", null)
-            .ToRequest();
+            .ToRequestAsync(Ct);
 
         Assert.Equal("new_Share", request.Url);
         Assert.Equal(2, request.Payload!["Mode"]!.GetValue<int>());
@@ -113,13 +115,13 @@ public class ActionOverloadTests
     }
 
     [Fact]
-    public void BoundActions_BuildTheBoundUrl()
+    public async Task BoundActions_BuildTheBoundUrl()
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
         var id = Guid.NewGuid();
 
-        var byName = client.ForEntity<object>(id, "leads").Action("new_Touch").ToRequest();
-        var byRequest = client.ForEntity<object>(id, "leads").Action<RecalculateRequest>("new_Recalculate").ToRequest();
+        var byName = await client.ForEntity<object>(id, "leads").Action("new_Touch").ToRequestAsync(Ct);
+        var byRequest = await client.ForEntity<object>(id, "leads").Action<RecalculateRequest>("new_Recalculate").ToRequestAsync(Ct);
 
         Assert.Equal($"leads({id})/Microsoft.Dynamics.CRM.new_Touch", byName.Url);
         Assert.Equal($"leads({id})/Microsoft.Dynamics.CRM.new_Recalculate", byRequest.Url);
@@ -131,20 +133,20 @@ public class ActionOverloadTests
         var client = CreateTestClient(new TestHttpMessageHandler());
 
         var byName = client.Action("new_Touch");
-        byName.ToRequest();
+        await byName.ToRequestAsync(Ct);
         await Assert.ThrowsAsync<InvalidOperationException>(() => byName.ExecuteAsync<ScoreResult>());
 
         var byRequest = client.Action<RecalculateRequest>("new_Recalculate");
-        byRequest.ToRequest();
-        Assert.Throws<InvalidOperationException>(() => byRequest.ToRequest());
+        await byRequest.ToRequestAsync(Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => byRequest.ToRequestAsync(Ct));
     }
 
     [Fact]
-    public void ActionByName_SendsThroughAClientWithOptions()
+    public async Task ActionByName_SendsThroughAClientWithOptions()
     {
         var client = CreateTestClient(new TestHttpMessageHandler()).WithOptions(o => o.BypassPowerAutomateFlows = true);
 
-        var request = client.Action("new_Touch").ToRequest();
+        var request = await client.Action("new_Touch").ToRequestAsync(Ct);
 
         Assert.Equal("new_Touch", request.Url);
     }

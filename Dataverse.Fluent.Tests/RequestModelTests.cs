@@ -107,11 +107,11 @@ public class RequestModelTests
     }
 
     [Fact]
-    public void Action_ToRequest_IsTheBoundActionPost()
+    public async Task Action_ToRequestAsync_IsTheBoundActionPost()
     {
         var client = new DataverseClient(new FakeTransport());
 
-        var request = client.ForEntity<TestAccount>(Id).Action<Req, object>("Close").WithParameter(r => r.Status, 3).ToRequest();
+        var request = await client.ForEntity<TestAccount>(Id).Action<Req, object>("Close").WithParameter(r => r.Status, 3).ToRequestAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal($"testaccounts({Id})/Microsoft.Dynamics.CRM.Close", request.Url);

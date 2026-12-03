@@ -1,10 +1,5 @@
 namespace Dataverse.Fluent
 {
-    public static class ActionRecord
-    {
-        public static System.Text.Json.Nodes.JsonObject Reference(string logicalName, System.Guid id) { }
-        public static System.Text.Json.Nodes.JsonObject Reference<T>(System.Guid id) { }
-    }
     public sealed class AttributeNameResolver : Dataverse.Fluent.IDataverseNameResolver
     {
         public static readonly Dataverse.Fluent.AttributeNameResolver Instance;
@@ -301,14 +296,14 @@ namespace Dataverse.Fluent.Builders
     {
         public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<TResponse?> ExecuteAsync<TResponse>(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.ActionBuilder WithParameter(string parameterName, object? value) { }
     }
     public sealed class ActionBuilder<TRequest>
         where TRequest :  class
     {
         public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter(string parameterName, object? value) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithRequest(TRequest request) { }
@@ -317,7 +312,7 @@ namespace Dataverse.Fluent.Builders
         where TRequest :  class
     {
         public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter(string parameterName, object? value) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithRequest(TRequest request) { }
@@ -631,7 +626,7 @@ namespace Dataverse.Fluent.Builders
     public sealed class FunctionBuilder<TResponse>
     {
         public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> WithParameter(string parameterName, object? value) { }
     }
     public sealed class QueryBuilder<T>

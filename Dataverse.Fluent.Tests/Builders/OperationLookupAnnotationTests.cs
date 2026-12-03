@@ -94,8 +94,8 @@ public class OperationLookupAnnotationTests
         await client.ForEntity<Order>(Id).Function<Order>("ABoundFunction").ExecuteAsync(Ct);
         var queued = new[]
         {
-            client.Action<Request, Order>("Queued").WithRequest(new Request()).ToRequest(),
-            client.Function<Order>("QueuedFunction").ToRequest()
+            await client.Action<Request, Order>("Queued").WithRequest(new Request()).ToRequestAsync(Ct),
+            await client.Function<Order>("QueuedFunction").ToRequestAsync(Ct)
         };
 
         Assert.All(transport.Requests.Concat(queued), r => Assert.Equal(Annotations, Prefer(r)));
@@ -128,7 +128,7 @@ public class OperationLookupAnnotationTests
         await client.Action<Request, Request>("AnUnmappedClass").WithRequest(new Request()).ExecuteAsync(Ct);
         await client.Function<int>("AValue").ExecuteAsync(Ct);
         await client.Function<List<string>>("Strings").ExecuteAsync(Ct);
-        var queued = client.Action("QueuedUntyped").ToRequest();
+        var queued = await client.Action("QueuedUntyped").ToRequestAsync(Ct);
 
         Assert.All(transport.Requests.Append(queued), r => Assert.Null(Prefer(r)));
     }

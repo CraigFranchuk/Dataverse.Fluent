@@ -15,7 +15,7 @@ namespace Dataverse.Fluent.Builders;
 /// </typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// <see cref="ExecuteAsync"/> and <see cref="ToRequest"/> mark the builder as consumed; subsequent calls will throw
+/// <see cref="ExecuteAsync"/> and <see cref="ToRequestAsync"/> mark the builder as consumed; subsequent calls will throw
 /// <see cref="InvalidOperationException"/>.
 /// </remarks>
 public sealed class FunctionBuilder<TResponse>
@@ -39,18 +39,16 @@ public sealed class FunctionBuilder<TResponse>
     /// Adds a parameter to the function call (appended as query string).
     /// </summary>
     /// <param name="parameterName">The parameter name</param>
-    /// <param name="value">The parameter value. A record is passed as
-    /// <see cref="ActionRecord.Reference(string, Guid)"/>, or as
-    /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
-    /// does not hold the entity set Dataverse needs.</exception>
+    /// <param name="value">The parameter value. A record is passed as a <see cref="DataverseReference"/>, such as
+    /// <c>DataverseReference.To&lt;Account&gt;(id)</c> or <c>new DataverseReference("campaign", id)</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/> read without
+    /// its table.</exception>
     public FunctionBuilder<TResponse> WithParameter(string parameterName, object? value)
     {
         if (string.IsNullOrWhiteSpace(parameterName))
             throw new ArgumentNullException(nameof(parameterName));
-        OperationParameters.ThrowIfReference(parameterName, value);
 
-        _parameters[parameterName] = value;
+        _parameters[parameterName] = value is DataverseReference record ? RecordParameters.ThrowIfNoTable(parameterName, record) : value;
         return this;
     }
 
@@ -65,7 +63,7 @@ public sealed class FunctionBuilder<TResponse>
     {
         // Built first: a parameter that cannot be formatted throws without consuming the builder.
         _guard.ThrowIfUsed();
-        var request = BuildRequest();
+        var request = BuildRequest(await WriteRecordsAsync(ct).ConfigureAwait(false));
         _guard.Use();
         using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResponse>(response, _functionName, ct).ConfigureAwait(false);
@@ -76,20 +74,30 @@ public sealed class FunctionBuilder<TResponse>
     /// in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. It is a GET, so it is added at the top
     /// level of the batch. The builder is consumed.
     /// </summary>
+    /// <remarks>
+    /// A record parameter is written with its table's primary key column, which is read from the environment's
+    /// metadata the first time the table is used; that is why this method is asynchronous.
+    /// </remarks>
+    /// <param name="ct">Optional cancellation token</param>
     /// <exception cref="NotSupportedException">A parameter is NaN or an infinity.</exception>
-    public DataverseRequest ToRequest()
+    /// <exception cref="InvalidOperationException">A record parameter names a table the environment does not have.</exception>
+    public async Task<DataverseRequest> ToRequestAsync(CancellationToken ct = default)
     {
         _guard.ThrowIfUsed();
-        var request = BuildRequest();
+        var request = BuildRequest(await WriteRecordsAsync(ct).ConfigureAwait(false));
         _guard.Use();
         return request;
     }
 
+    private Task<Dictionary<string, JsonObject>> WriteRecordsAsync(CancellationToken ct)
+        => RecordParameters.WriteAllAsync(_client,
+            _parameters.Where(p => p.Value is DataverseReference).Select(p => KeyValuePair.Create(p.Key, (DataverseReference)p.Value!)), ct);
+
     // A response read as a record with a polymorphic lookup needs the lookup's table, which Dataverse sends only when
     // asked (see OperationResponse.PreferenceFor).
-    private DataverseRequest BuildRequest()
+    private DataverseRequest BuildRequest(Dictionary<string, JsonObject> records)
     {
-        var request = new DataverseRequest(HttpMethod.Get, BuildFunctionUrl());
+        var request = new DataverseRequest(HttpMethod.Get, BuildFunctionUrl(records));
         if (OperationResponse.PreferenceFor(typeof(TResponse)) is { } prefer)
             request.Headers["Prefer"] = prefer;
         return request;
@@ -97,8 +105,9 @@ public sealed class FunctionBuilder<TResponse>
 
     // Parameters are passed as OData parameter aliases: Func(Name=@p1,Amount=@p2)?@p1='a b'&@p2=1.5.
     // Aliases keep the function segment free of literals, so each value is escaped once as a
-    // query-string value and complex values can be sent as JSON (e.g. {"@odata.id":"accounts(...)"}).
-    private string BuildFunctionUrl()
+    // query-string value and complex values can be sent as JSON (e.g. a string array).
+    // A record is written as JSON with its type and primary key (see RecordParameters).
+    private string BuildFunctionUrl(Dictionary<string, JsonObject> records)
     {
         var baseUrl = _entitySet != null && _entityId.HasValue
             ? $"{_entitySet}({_entityId.Value})/Microsoft.Dynamics.CRM.{_functionName}"
@@ -116,7 +125,8 @@ public sealed class FunctionBuilder<TResponse>
         {
             var alias = $"@p{index++}";
             assignments.Add($"{name}={alias}");
-            aliasValues.Add($"{alias}={Uri.EscapeDataString(FormatLiteral(value))}");
+            var literal = value is DataverseReference ? records[name].ToJsonString() : FormatLiteral(value);
+            aliasValues.Add($"{alias}={Uri.EscapeDataString(literal)}");
         }
 
         return $"{baseUrl}({string.Join(",", assignments)})?{string.Join("&", aliasValues)}";

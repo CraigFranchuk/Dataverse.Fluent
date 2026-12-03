@@ -399,6 +399,21 @@ public class FakeDataverseTransportTests
     // ────────── Sales and other layers ──────────
 
     [Fact]
+    public async Task ARecordParameter_NeedsNoRouteForItsTablesKey_AndOnlyTheActionIsRecorded()
+    {
+        // The library reads a table's primary key column once per environment to send a record parameter (#196).
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("GenerateSharedLink").RespondWithNoContent();
+        var table = $"new_t{Guid.NewGuid():N}";
+
+        await fake.CreateClient().Action("GenerateSharedLink").WithParameter("Target", new DataverseReference(table, AccountId)).ExecuteAsync(Ct);
+
+        var action = Assert.Single(fake.Requests);
+        Assert.Equal(AccountId, action.Payload!["Target"]![$"{table}id"]!.GetValue<Guid>());
+        Assert.Equal(action, Assert.Single(fake.Operations));
+    }
+
+    [Fact]
     public async Task RawRequests_ThroughTheTransport_AreAnswered()
     {
         var fake = new FakeDataverseTransport();

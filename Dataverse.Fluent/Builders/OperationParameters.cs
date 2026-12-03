@@ -30,30 +30,4 @@ internal static class OperationParameters
     /// <summary>Writes a collection of enums as a JSON array of member names.</summary>
     public static JsonArray EnumMemberNamesArray(IEnumerable items)
         => new(items.Cast<Enum?>().Select(e => e is null ? null : (JsonNode)JsonValue.Create(EnumMemberNames.Format(e))).ToArray());
-
-    /// <summary>
-    /// Throws when <paramref name="value"/> is a <see cref="DataverseReference"/>, which cannot be written as a
-    /// parameter.
-    /// </summary>
-    /// <remarks>
-    /// Checked on 2026-12-02 (#164): an entity parameter of an action or a function is read as
-    /// <c>{"@odata.id":"accounts(id)"}</c> or as <c>{"accountid":"id","@odata.type":"Microsoft.Dynamics.CRM.account"}</c>.
-    /// A reference holds neither the entity set nor the primary key column, and serialized as it is
-    /// (<c>{"LogicalName":...,"Id":...}</c>) both reject it: "The property 'LogicalName' does not exist on type
-    /// 'Microsoft.Dynamics.CRM.crmbaseentity'".
-    /// </remarks>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>.</exception>
-    public static void ThrowIfReference(string parameterName, object? value)
-    {
-        if (value is not DataverseReference reference)
-            return;
-
-        var table = reference.LogicalName ?? "account";
-        throw new ArgumentException(
-            $"A DataverseReference cannot be passed as the parameter '{parameterName}': it holds the table's logical name, and " +
-            "Dataverse needs the record's entity set or primary key column. Pass the record as " +
-            $"ActionRecord.Reference(\"{table}\", id), or as " +
-            $"new Dictionary<string, object> {{ [\"@odata.id\"] = \"<entity set>({reference.Id})\" }}.",
-            nameof(value));
-    }
 }

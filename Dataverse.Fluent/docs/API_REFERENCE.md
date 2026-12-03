@@ -199,10 +199,10 @@ are `DeltaResults<T>`: `Value`, `Deleted` (`EntityReference` with `GetEntityId()
 
 | Builder | Methods |
 |---------|---------|
-| `ActionBuilder<TRequest, TResponse>` | `WithParameter(selector, value)`, `WithParameter(name, value)`, `WithRequest(request)`, `ExecuteAsync()`, `ToRequest()` |
+| `ActionBuilder<TRequest, TResponse>` | `WithParameter(selector, value)`, `WithParameter(name, value)`, `WithRequest(request)`, `ExecuteAsync()`, `ToRequestAsync()` |
 | `ActionBuilder<TRequest>` | The same, for an action that returns nothing: `ExecuteAsync()` returns a `Task` |
-| `ActionBuilder` | `WithParameter(name, value)`, `ExecuteAsync()`, `ExecuteAsync<TResponse>()`, `ToRequest()` |
-| `FunctionBuilder<TResponse>` | `WithParameter(name, value)`, `ExecuteAsync()`, `ToRequest()` |
+| `ActionBuilder` | `WithParameter(name, value)`, `ExecuteAsync()`, `ExecuteAsync<TResponse>()`, `ToRequestAsync()` |
+| `FunctionBuilder<TResponse>` | `WithParameter(name, value)`, `ExecuteAsync()`, `ToRequestAsync()` |
 
 ## Notes and attachments
 

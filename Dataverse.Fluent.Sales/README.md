@@ -45,7 +45,7 @@ await sales.QualifyLeadAsync(leadId, new QualifyLeadRequest
 {
     CreateOpportunity = true,
     Status = (int)LeadStatus.Qualified,
-    OpportunityCustomerId = ActionRecord.Reference<Account>(accountId)
+    OpportunityCustomerId = DataverseReference.To<Account>(accountId)
 });
 
 // Convert an active quote and close it as won in the same call
@@ -58,9 +58,10 @@ await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
 });
 ```
 
-The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum. The parameters an
-action needs (`Status`, the close record and its bind, the ID of the quote or order to convert) are `required`, so a
-request that leaves one out does not compile.
+The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum. A record parameter
+is a `DataverseReference`, and a close record names the record it closes by its ID (`OpportunityId`, `QuoteId`,
+`SalesOrderId`, `IncidentId`). The parameters an action needs (`Status`, the close record and the record it closes, the
+ID of the quote or order to convert) are `required`, so a request that leaves one out does not compile.
 
 The methods are virtual. To change an action everywhere, derive from `SalesClient` and override the overload that
 takes the request:
@@ -70,7 +71,7 @@ public class MySalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
 {
     public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
     {
-        request.SourceCampaignId = ActionRecord.Reference("campaign", CampaignId);
+        request.SourceCampaignId = new DataverseReference("campaign", CampaignId);
         return base.QualifyLeadAsync(leadId, request, ct);
     }
 }

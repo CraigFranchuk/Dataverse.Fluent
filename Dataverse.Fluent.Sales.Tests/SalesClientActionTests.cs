@@ -15,15 +15,31 @@ public class SalesClientActionTests
     private static readonly Guid Id = Guid.Parse("fa912732-6ad1-f111-a05c-001dd80a6896");
     private static readonly Guid OtherId = Guid.Parse("2b922732-6ad1-f111-a05c-001dd80a6896");
 
+    // The primary key columns, as Dataverse's metadata gives them, of the tables whose key is not "<logicalname>id".
+    private static readonly Dictionary<string, string> PrimaryKeys = new()
+    {
+        ["leadtoopportunitysalesprocess"] = "businessprocessflowinstanceid",
+    };
+
     private sealed class FakeTransport : IDataverseTransport
     {
         public string BaseUrl => "https://org.crm.dynamics.com/api/data/v9.2";
         public List<DataverseRequest> Requests { get; } = [];
+        public List<string> MetadataReads { get; } = [];
         public JsonObject Response { get; set; } = [];
         public bool NoBody { get; set; }
 
         public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
         {
+            // A record parameter is named by its table's primary key, read once from the metadata (#196).
+            if (request.Url.StartsWith("EntityDefinitions(", StringComparison.Ordinal))
+            {
+                MetadataReads.Add(request.Url);
+                var table = Uri.UnescapeDataString(request.Url).Split('\'')[1];
+                var key = PrimaryKeys.GetValueOrDefault(table, table + "id");
+                return Task.FromResult(DataverseResponse.FromJson(new JsonObject { ["PrimaryIdAttribute"] = key }));
+            }
+
             Requests.Add(request);
             return Task.FromResult(NoBody ? DataverseResponse.Empty() : DataverseResponse.FromJson(Response.DeepClone().AsObject()));
         }
@@ -363,8 +379,8 @@ public class SalesClientActionTests
     {
         var (sales, transport) = Create();
 
-        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<Invoice>(Id) }, Ct);
-        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = ActionRecord.Reference<SalesOrderDetail>(OtherId), ParentId = Id }, Ct);
+        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(Id) }, Ct);
+        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrderDetail>(OtherId), ParentId = Id }, Ct);
 
         Assert.Equal(
             $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.invoice","invoiceid":"{{{Id}}}"}}""",
@@ -386,17 +402,24 @@ public class SalesClientActionTests
         {
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
-            OpportunityCustomerId = ActionRecord.Reference<Account>(OtherId),
-            OpportunityCurrencyId = ActionRecord.Reference("transactioncurrency", OtherId)
+            OpportunityCustomerId = DataverseReference.To<Account>(OtherId),
+            OpportunityCurrencyId = new DataverseReference("transactioncurrency", OtherId),
+            ProcessInstanceId = new DataverseReference("leadtoopportunitysalesprocess", Id)
         }, Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal($"leads({Id})/Microsoft.Dynamics.CRM.QualifyLead", request.Url);
 
-        var customer = request.Payload!["OpportunityCustomerId"]!;
-        Assert.Equal("Microsoft.Dynamics.CRM.account", (string?)customer["@odata.type"]);
-        Assert.Equal(OtherId, customer["accountid"]!.GetValue<Guid>());
-        Assert.Equal(OtherId, request.Payload["OpportunityCurrencyId"]!["transactioncurrencyid"]!.GetValue<Guid>());
+        // Each record is named by its table and primary key, the key read from the metadata (#196).
+        Assert.Equal(
+            $$$"""{"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"{{{OtherId}}}"}""",
+            request.Payload!["OpportunityCustomerId"]!.ToJsonString());
+        Assert.Equal(
+            $$$"""{"@odata.type":"Microsoft.Dynamics.CRM.transactioncurrency","transactioncurrencyid":"{{{OtherId}}}"}""",
+            request.Payload["OpportunityCurrencyId"]!.ToJsonString());
+        Assert.Equal(
+            $$$"""{"@odata.type":"Microsoft.Dynamics.CRM.leadtoopportunitysalesprocess","businessprocessflowinstanceid":"{{{Id}}}"}""",
+            request.Payload["ProcessInstanceId"]!.ToJsonString());
         Assert.False(request.Payload["CreateAccount"]!.GetValue<bool>());
         Assert.False(request.Payload.ContainsKey("SourceCampaignId"));
     }
@@ -410,13 +433,13 @@ public class SalesClientActionTests
         await sales.LoseOpportunityAsync(Id, "s", close, "d", OpportunityStatus.OutSold, Ct);
         await sales.LoseOpportunityAsync(new LoseOpportunityRequest
         {
-            OpportunityClose = new OpportunityCloseRecord { Subject = "s", ActualEnd = close, Description = "d", OpportunityODataBind = $"/opportunities({Id})" },
+            OpportunityClose = new OpportunityCloseRecord { Subject = "s", ActualEnd = close, Description = "d", OpportunityId = Id },
             Status = 5
         }, Ct);
         await sales.CloseIncidentAsync(Id, "s", "d", 30, IncidentStatus.InformationProvided, Ct);
         await sales.CloseIncidentAsync(new CloseIncidentRequest
         {
-            IncidentResolution = new IncidentResolutionRecord { Subject = "s", Description = "d", TimeSpent = 30, IncidentODataBind = $"/incidents({Id})" },
+            IncidentResolution = new IncidentResolutionRecord { Subject = "s", Description = "d", TimeSpent = 30, IncidentId = Id },
             Status = 1000
         }, Ct);
 
@@ -441,7 +464,7 @@ public class SalesClientActionTests
     {
         public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
         {
-            request.SourceCampaignId = ActionRecord.Reference("campaign", campaignId);
+            request.SourceCampaignId = new DataverseReference("campaign", campaignId);
             return base.QualifyLeadAsync(leadId, request, ct);
         }
     }

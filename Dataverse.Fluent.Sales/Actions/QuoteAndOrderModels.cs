@@ -19,9 +19,10 @@ public class QuoteCloseRecord
     [JsonPropertyName("actualend")]
     public DateTime? ActualEnd { get; set; }
 
-    /// <summary>The quote to close, as <c>/quotes(&lt;id&gt;)</c>.</summary>
+    /// <summary>The ID of the quote to close.</summary>
     [JsonPropertyName("quoteid@odata.bind")]
-    public required string QuoteODataBind { get; set; }
+    [Bind("quotes")]
+    public required Guid QuoteId { get; set; }
 }
 
 /// <summary>
@@ -29,7 +30,7 @@ public class QuoteCloseRecord
 /// </summary>
 public class WinQuoteRequest
 {
-    /// <summary>The quote close activity the action creates. Its bind names the quote.</summary>
+    /// <summary>The quote close activity the action creates. It names the quote by its ID.</summary>
     [JsonPropertyName("QuoteClose")]
     public required QuoteCloseRecord QuoteClose { get; set; }
 
@@ -43,7 +44,7 @@ public class WinQuoteRequest
 /// </summary>
 public class CloseQuoteRequest
 {
-    /// <summary>The quote close activity the action creates. Its bind names the quote.</summary>
+    /// <summary>The quote close activity the action creates. It names the quote by its ID.</summary>
     [JsonPropertyName("QuoteClose")]
     public required QuoteCloseRecord QuoteClose { get; set; }
 
@@ -57,9 +58,10 @@ public class CloseQuoteRequest
 /// </summary>
 public class OrderCloseRecord
 {
-    /// <summary>The record's type. CancelSalesOrder declares the parameter as any record, so the type must be sent.</summary>
+    // CancelSalesOrder declares the parameter as any record, so the type must be sent.
+    [JsonInclude]
     [JsonPropertyName("@odata.type")]
-    public string ODataType { get; set; } = "Microsoft.Dynamics.CRM.orderclose";
+    internal string ODataType { get; } = "Microsoft.Dynamics.CRM.orderclose";
 
     /// <summary>The subject of the activity the action creates.</summary>
     [JsonPropertyName("subject")]
@@ -73,9 +75,10 @@ public class OrderCloseRecord
     [JsonPropertyName("actualend")]
     public DateTime? ActualEnd { get; set; }
 
-    /// <summary>The order to close, as <c>/salesorders(&lt;id&gt;)</c>.</summary>
+    /// <summary>The ID of the order to close.</summary>
     [JsonPropertyName("salesorderid@odata.bind")]
-    public required string SalesOrderODataBind { get; set; }
+    [Bind("salesorders")]
+    public required Guid SalesOrderId { get; set; }
 }
 
 /// <summary>
@@ -83,7 +86,7 @@ public class OrderCloseRecord
 /// </summary>
 public class FulfillSalesOrderRequest
 {
-    /// <summary>The order close activity the action creates. Its bind names the order.</summary>
+    /// <summary>The order close activity the action creates. It names the order by its ID.</summary>
     [JsonPropertyName("OrderClose")]
     public required OrderCloseRecord OrderClose { get; set; }
 
@@ -97,7 +100,7 @@ public class FulfillSalesOrderRequest
 /// </summary>
 public class CancelSalesOrderRequest
 {
-    /// <summary>The order close activity the action creates. Its bind names the order.</summary>
+    /// <summary>The order close activity the action creates. It names the order by its ID.</summary>
     [JsonPropertyName("OrderClose")]
     public required OrderCloseRecord OrderClose { get; set; }
 
@@ -118,4 +121,11 @@ public class ConvertSalesOrderToInvoiceRequest
     /// <summary>The columns of the created invoice to return.</summary>
     [JsonPropertyName("ColumnSet")]
     public ColumnSetPayload? ColumnSet { get; set; }
+
+    /// <summary>
+    /// The business process flow instance to carry over to the created invoice, such as
+    /// <c>new DataverseReference("opportunitysalesprocess", id)</c>.
+    /// </summary>
+    [JsonPropertyName("ProcessInstanceId")]
+    public DataverseReference? ProcessInstanceId { get; set; }
 }

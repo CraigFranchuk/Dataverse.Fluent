@@ -23,9 +23,10 @@ public class OpportunityCloseRecord
     [JsonPropertyName("description")]
     public string? Description { get; set; }
 
-    /// <summary>The opportunity to close, as <c>/opportunities(&lt;id&gt;)</c>.</summary>
+    /// <summary>The ID of the opportunity to close.</summary>
     [JsonPropertyName("opportunityid@odata.bind")]
-    public required string OpportunityODataBind { get; set; }
+    [Bind("opportunities")]
+    public required Guid OpportunityId { get; set; }
 }
 
 /// <summary>
@@ -33,7 +34,7 @@ public class OpportunityCloseRecord
 /// </summary>
 public class WinOpportunityRequest
 {
-    /// <summary>The opportunity close activity the action creates. Its bind names the opportunity.</summary>
+    /// <summary>The opportunity close activity the action creates. It names the opportunity by its ID.</summary>
     [JsonPropertyName("OpportunityClose")]
     public required OpportunityCloseRecord OpportunityClose { get; set; }
 
@@ -47,7 +48,7 @@ public class WinOpportunityRequest
 /// </summary>
 public class LoseOpportunityRequest
 {
-    /// <summary>The opportunity close activity the action creates. Its bind names the opportunity.</summary>
+    /// <summary>The opportunity close activity the action creates. It names the opportunity by its ID.</summary>
     [JsonPropertyName("OpportunityClose")]
     public required OpportunityCloseRecord OpportunityClose { get; set; }
 
