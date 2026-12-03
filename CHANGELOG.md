@@ -871,6 +871,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: the fake's `$batch` response differed from Dataverse's in three places
+  ([#208](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/208)). A batch that stopped at a failure was always
+  400; checked on 2026-12-03, Dataverse answers it with the failing operation's own status (404, 400, ...), and a new
+  contract test pins this. A conditional GET answered 304 without continue-on-error stopped the batch as a failure with
+  400; Dataverse answers the whole batch with 304 and no body. And the part of a top-level GET carried a Content-ID,
+  which Dataverse's never does. A transport that wraps the fake now sees the response Dataverse sends; results read
+  through `BatchBuilder` are unchanged.
 - Changed: the message for a request no route matches names the request's decoded query, marks a route narrowed with
   `When` as `(when …)`, and says when a route matched the method and path but its condition rejected the request
   ([#207](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/207)). It read *No route … matches GET accounts.
