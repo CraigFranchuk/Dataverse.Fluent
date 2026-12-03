@@ -4,6 +4,9 @@
 file attachments. File content is Base64-encoded on upload and decoded on download, and the MIME type is inferred from
 the file name when you do not give one.
 
+Only what you set is sent. A field set to `null` is sent as null, which on an update clears it; a field you never set is
+left out, so an update changes nothing else.
+
 ## Quick Start
 
 ### Creating an Annotation without a File
@@ -37,6 +40,8 @@ Console.WriteLine($"File size: {annotation.FileSize} bytes");
 
 ### Creating from a Stream
 
+The stream is read asynchronously when `CreateAsync` sends the request, so keep it open until then.
+
 ```csharp
 using var fileStream = File.OpenRead("document.docx");
 
@@ -47,17 +52,13 @@ var annotation = await client.Annotation()
     .CreateAsync();
 ```
 
-### Creating from a Stream (Async)
+### Clearing a Field and Removing an Attachment
 
 ```csharp
-using var fileStream = File.OpenRead("large-file.zip");
-
-var builder = await client.Annotation()
-    .Regarding<Account>(accountId)
-    .WithSubject("Data Archive")
-    .WithFileAsync("backup.zip", fileStream);
-
-var annotation = await builder.CreateAsync();
+await client.Annotation(annotationId)
+    .WithNoteText(null)   // clears the note text
+    .WithoutFile()        // removes the attachment
+    .UpdateAsync();
 ```
 
 ## API Reference
@@ -88,28 +89,31 @@ used. An `InvalidOperationException` is thrown when no entity set resolves.
 ```
 
 #### `WithId(Guid annotationId)`
-Sets the annotation ID for update/delete/retrieve operations.
+Sets the annotation ID: the note to retrieve, update, delete or download, or the ID a new note is created with.
+`client.Annotation(id)` does the same.
 
 ```csharp
 .WithId(existingAnnotationId)
 ```
 
-#### `WithSubject(string subject)`
-Sets the annotation subject (title).
+#### `WithSubject(string? subject)`
+Sets the annotation subject (title). `null` clears it on an update.
 
 ```csharp
 .WithSubject("Q4 Sales Report")
 ```
 
 #### `WithNoteText(string? noteText)`
-Sets the annotation note text (description/body).
+Sets the annotation note text (description/body). `null` clears it on an update.
 
 ```csharp
 .WithNoteText("Detailed analysis of Q4 performance metrics...")
 ```
 
 #### `WithFile(string fileName, byte[] content, string? mimeType = null)`
-Attaches a file from a byte array. MIME type is optional and will be inferred if not provided.
+Attaches a file from a byte array, replacing any attachment the note has. MIME type is optional and will be inferred if
+not provided. The file name must not be empty, and a directory in it is dropped: `C:\docs\report.pdf` is sent as
+`report.pdf` (Dataverse would otherwise store `Cdocsreport.pdf`). The content may be empty.
 
 ```csharp
 var bytes = File.ReadAllBytes("report.pdf");
@@ -117,24 +121,25 @@ var bytes = File.ReadAllBytes("report.pdf");
 .WithFile("data.json", jsonBytes, "application/json")
 ```
 
-#### `WithFile(string fileName, Stream stream, string? mimeType = null)`
-Attaches a file from a stream (synchronous read).
+#### `WithFile(string fileName, Stream content, string? mimeType = null)`
+Attaches a file from a stream. The stream is read asynchronously from its current position when `CreateAsync` or
+`UpdateAsync` sends the request, so it must stay open until then. The builder does not dispose it.
 
 ```csharp
 using var stream = File.OpenRead("image.png");
 .WithFile("photo.png", stream)
 ```
 
-#### `WithFileAsync(string fileName, Stream stream, string? mimeType = null, CancellationToken ct = default)`
-Attaches a file from a stream asynchronously.
+#### `WithoutFile()`
+Removes the note's attachment on update: its content, file name and MIME type. `CreateAsync` throws when it was called.
 
 ```csharp
-using var stream = await GetFileStreamAsync();
-var builder = await annotationBuilder.WithFileAsync("document.pdf", stream);
+await client.Annotation(annotationId).WithoutFile().UpdateAsync();
 ```
 
 #### `ReturnRepresentation(bool returnIt = true)`
-Requests the full annotation record in the response after creation.
+Requests the full annotation record in the response after creation. `UpdateAsync` returns nothing and throws when it is
+set.
 
 ```csharp
 .ReturnRepresentation()  // Returns full annotation
@@ -152,10 +157,11 @@ var annotation = await builder.CreateAsync(cancellationToken);
 ```
 
 **Throws:**
-- `InvalidOperationException` - When `Regarding()` was not called
+- `InvalidOperationException` - When `Regarding()` was not called, or `WithoutFile()` was
 
 #### `UpdateAsync(CancellationToken ct = default)`
-Updates an existing annotation.
+Updates an existing annotation: the fields that were set, the attachment, and with `Regarding()` the record the note is
+attached to, which moves it.
 
 ```csharp
 await client.Annotation()
@@ -165,7 +171,8 @@ await client.Annotation()
 ```
 
 **Throws:**
-- `InvalidOperationException` - When `WithId()` was not called
+- `InvalidOperationException` - When `WithId()` was not called, nothing was set to change, or `ReturnRepresentation()`
+  was requested
 
 #### `DeleteAsync(CancellationToken ct = default)`
 Deletes the annotation specified by `WithId()`.
@@ -179,13 +186,6 @@ await client.Annotation()
 **Throws:**
 - `InvalidOperationException` - When `WithId()` was not called
 
-#### `DeleteAsync(Guid annotationId, CancellationToken ct = default)`
-Deletes an annotation by ID.
-
-```csharp
-await client.Annotation().DeleteAsync(annotationId);
-```
-
 #### `RetrieveAsync(CancellationToken ct = default)`
 Retrieves the annotation specified by `WithId()`.
 
@@ -198,38 +198,19 @@ var annotation = await client.Annotation()
 **Throws:**
 - `InvalidOperationException` - When `WithId()` was not called
 
-#### `RetrieveAsync(Guid annotationId, CancellationToken ct = default)`
-Retrieves an annotation by ID.
-
-```csharp
-var annotation = await client.Annotation().RetrieveAsync(annotationId);
-```
-
 #### `DownloadFileAsync(CancellationToken ct = default)`
-Downloads file content from the annotation specified by `WithId()`.
+Downloads the attachment of the annotation specified by `WithId()`.
 
 ```csharp
-var (fileName, mimeType, content) = await client.Annotation()
-    .WithId(annotationId)
-    .DownloadFileAsync();
-
-File.WriteAllBytes(fileName, content);
+if (await client.Annotation(annotationId).DownloadFileAsync() is (var fileName, var mimeType, var content))
+    File.WriteAllBytes(fileName, content);
 ```
 
-**Returns:** `(string FileName, string MimeType, byte[] Content)`
+**Returns:** `(string FileName, string MimeType, byte[] Content)?`: `null` when the note has no attachment. An empty
+file has empty content.
 
 **Throws:**
 - `InvalidOperationException` - When `WithId()` was not called
-
-#### `DownloadFileAsync(Guid annotationId, CancellationToken ct = default)`
-Downloads file content from an annotation by ID.
-
-```csharp
-var (fileName, mimeType, content) = await client.Annotation()
-    .DownloadFileAsync(annotationId);
-
-Console.WriteLine($"Downloaded: {fileName} ({mimeType}, {content.Length} bytes)");
-```
 
 ## Complete Examples
 
@@ -294,8 +275,8 @@ public async Task DownloadAllAccountAttachments(Guid accountId, string downloadP
 
     foreach (var annotation in annotations)
     {
-        var (fileName, mimeType, content) = await _client.Annotation()
-            .DownloadFileAsync(annotation.AnnotationId);
+        if (await _client.Annotation(annotation.AnnotationId).DownloadFileAsync() is not (var fileName, var mimeType, var content))
+            continue;
 
         var filePath = Path.Combine(downloadPath, fileName);
         await File.WriteAllBytesAsync(filePath, content);
@@ -386,12 +367,11 @@ public async Task UploadLargeFile(Guid accountId, string largeFilePath)
         bufferSize: 4096,
         useAsync: true);
 
-    var builder = await _client.Annotation()
+    // The full path is fine: the directory is dropped.
+    var annotation = await _client.Annotation()
         .Regarding<Account>(accountId)
         .WithSubject(Path.GetFileName(largeFilePath))
-        .WithFileAsync(Path.GetFileName(largeFilePath), fileStream);
-
-    var annotation = await builder
+        .WithFile(largeFilePath, fileStream)
         .ReturnRepresentation()
         .CreateAsync();
 
@@ -460,7 +440,9 @@ public class Annotation
 
 ## Best Practices
 
-### 1. Always Dispose Streams
+### 1. Dispose Streams After the Request Is Sent
+
+The builder reads the stream when `CreateAsync` or `UpdateAsync` sends the request, and does not dispose it.
 
 ```csharp
 using var fileStream = File.OpenRead("document.pdf");
@@ -558,13 +540,8 @@ await foreach (var annotation in client.Query<Annotation>()
     .Where(a => a.ObjectId == accountId)
     .StreamAsync())
 {
-    if (annotation.IsDocument == true)
-    {
-        var (fileName, mimeType, content) = await client.Annotation()
-            .DownloadFileAsync(annotation.AnnotationId);
-        
+    if (await client.Annotation(annotation.AnnotationId).DownloadFileAsync() is (var fileName, var mimeType, var content))
         await ProcessFileAsync(fileName, content);
-    }
 }
 ```
 
@@ -592,8 +569,13 @@ await builder.Regarding<Account>(id2).CreateAsync(); // throws InvalidOperationE
 
 2. **Base64 overhead**: Files are Base64-encoded, which adds about a third: a 3 MB file becomes about 4 MB on the wire.
 
-3. **Memory**: The encoded file is part of the request body, so every overload holds the whole file in memory.
-   `WithFileAsync(Stream)` only avoids blocking a thread while the stream is read.
+3. **Memory**: The encoded file is part of the JSON request body, so every overload holds the whole file in memory,
+   several times over while the request is built: the bytes, the Base64 text, the JSON text and the encoded body come
+   to roughly eight times the file's size at the peak. A 5 MB file needs about 40 MB, which is fine; a 100 MB file needs
+   most of a gigabyte for that one request. Past a few tens of megabytes, upload in blocks with Dataverse's
+   `InitializeAnnotationBlocksUpload`, `UploadBlock` and `CommitAnnotationBlocksUpload` messages instead, through
+   `client.Action(...)`. A stream overload avoids blocking a thread while the stream is read, and reads a seekable
+   stream into a single array of its length.
 
 4. **Batches**: Uploading files one request at a time keeps each request small; a batch of attachments can exceed
    request size limits.

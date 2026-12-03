@@ -336,17 +336,11 @@ namespace Dataverse.Fluent.Builders
     {
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> CreateAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task DeleteAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "FileName",
                 "MimeType",
                 "Content"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>> DownloadFileAsync(System.Threading.CancellationToken ct = default) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "FileName",
-                "MimeType",
-                "Content"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>> DownloadFileAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>?> DownloadFileAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, System.Guid entityId, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, string keyName, object keyValue, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T>(System.Guid entityId)
@@ -354,18 +348,17 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
             where T :  class { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> RetrieveAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder ReturnRepresentation(bool returnIt = true) { }
         public System.Threading.Tasks.Task UpdateAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey(string keyName, object keyValue) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
             where T :  class { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, System.IO.Stream stream, string? mimeType = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, System.IO.Stream content, string? mimeType = null) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, byte[] content, string? mimeType = null) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Builders.AnnotationBuilder> WithFileAsync(string fileName, System.IO.Stream stream, string? mimeType = null, System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithId(System.Guid annotationId) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder WithNoteText(string? noteText) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithSubject(string subject) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithSubject(string? subject) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithoutFile() { }
     }
     public class AssociationBuilder
     {

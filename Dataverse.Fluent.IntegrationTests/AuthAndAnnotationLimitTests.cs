@@ -103,7 +103,7 @@ public class AuthAndAnnotationLimitTests : IClassFixture<DataverseTestFixture>
         var note = await _fixture.Client.Annotation().Regarding<Account>(account).WithSubject("id check").CreateAsync(Ct);
 
         Assert.NotEqual(Guid.Empty, note.AnnotationId);
-        var read = await _fixture.Client.Annotation().RetrieveAsync(note.AnnotationId, Ct);
+        var read = await _fixture.Client.Annotation(note.AnnotationId).RetrieveAsync(Ct);
         Assert.Equal("id check", read.Subject);
     }
 
@@ -118,7 +118,7 @@ public class AuthAndAnnotationLimitTests : IClassFixture<DataverseTestFixture>
 
         var note = await _fixture.Client.Annotation().Regarding<Account>(account).WithFile(fileName, content, mimeType)
             .ReturnRepresentation().CreateAsync(Ct);
-        var (name, mime, body) = await _fixture.Client.Annotation().DownloadFileAsync(note.AnnotationId, Ct);
+        var (name, mime, body) = Assert.NotNull(await _fixture.Client.Annotation(note.AnnotationId).DownloadFileAsync(Ct));
 
         Assert.Equal(fileName, name);
         Assert.Equal(expectedMime, mime);
