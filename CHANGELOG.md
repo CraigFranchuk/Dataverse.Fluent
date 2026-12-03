@@ -704,6 +704,32 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   key twice, in `@odata.id` and as the record's own column, which Dataverse rejects on a create. The key columns are
   now left out of each target: Dataverse creates the record with its key set from `@odata.id`.
 
+- Changed (**breaking**): `object` as the response type of an action or a function now gives the response as raw JSON
+  (a `JsonElement`) through every entry point ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)).
+  `Function<object>(...)` and `Action<TRequest, object>(...)` returned `null` whatever the response held, while
+  `Action(name).ExecuteAsync<object>()` returned the `JsonElement`. For an action without a response, use
+  `Action<TRequest>(name)` or `Action(name)`.
+- Added: a function or an action that returns a collection or a single value can be read as one
+  ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). `Function<List<Queue>>("RetrieveUserQueues")`
+  reads the `value` array of the response, and `Function<int>(...)` its `value`; it threw a bare `JsonException`
+  before, and needed a wrapper class with a `value` property.
+- Fixed (**breaking**): a response that could not be read as the response type was not reported
+  ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). A body that was not a JSON object returned
+  `null`. It now throws `JsonException` that names the operation and the type, as a body that does not fit the type
+  does.
+- Fixed: `Function<T>().WithParameter` wrote a `char` as the JSON string `"a"`, which Dataverse rejects as a syntax
+  error ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). It is written as `'a'`, as a string
+  is. A `TimeOnly` is written as `12:30:05`, not a JSON string; NaN and infinity throw `NotSupportedException`, not
+  `NaN` in the URL; and a collection of enums is written by member name, `["Entity","Attributes"]`, not as numbers.
+- Fixed (**breaking**): a `DataverseReference` passed as an action or function parameter was sent as
+  `{"LogicalName":"account","Id":"..."}`, which Dataverse rejects
+  ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). `WithParameter` and `WithRequest` now throw
+  `ArgumentException` that shows the two forms Dataverse reads: `{"@odata.id":"accounts(<id>)"}`, or the primary key
+  with `@odata.type`. A reference holds neither the entity set nor the key column, so it cannot be converted.
+- Fixed: `Action<TRequest>().WithParameter(r => r.Property, value)` ignored a `[JsonConverter]` on the property, which
+  `WithRequest` honours ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). Both now send the
+  same value.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an

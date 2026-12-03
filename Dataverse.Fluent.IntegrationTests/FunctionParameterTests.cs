@@ -77,6 +77,19 @@ public class FunctionParameterTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
+    public async Task ACharParameter_IsReadAsText()
+    {
+        // A char was written as the JSON string "P", which Dataverse rejects as a syntax error (#164). No time zone is
+        // named "P", so the function finds none; that it answers at all shows the literal was read.
+        var ex = await Record.ExceptionAsync(() => _fixture.Client.Function<JsonObject>("GetTimeZoneCodeByLocalizedName")
+            .WithParameter("LocalizedStandardName", 'P')
+            .WithParameter("LocaleId", 1033)
+            .ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain("Syntax error", ex?.Message ?? string.Empty);
+    }
+
+    [Fact]
     public async Task AStringCollection_IsPassedAsACollection()
     {
         var result = await _fixture.Client.Function<JsonObject>("RetrieveTotalRecordCount")

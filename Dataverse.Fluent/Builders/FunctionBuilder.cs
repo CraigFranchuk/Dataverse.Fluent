@@ -8,7 +8,11 @@ namespace Dataverse.Fluent.Builders;
 /// Implementation of fluent builder for executing Dataverse functions.
 /// Supports both bound and unbound functions with query string parameters.
 /// </summary>
-/// <typeparam name="TResponse">The response POCO type for the function result.</typeparam>
+/// <typeparam name="TResponse">
+/// The type the response is read as. A class is read from the response object; a collection or a single value
+/// (<c>List&lt;T&gt;</c>, <c>int</c>, <c>string</c>) is read from its <c>value</c> property, where Dataverse puts one.
+/// <c>JsonObject</c>, <c>JsonElement</c> or <c>object</c> give the response as raw JSON.
+/// </typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
 /// Terminal methods (e.g., <see cref="ExecuteAsync"/>) mark the builder as consumed; subsequent calls will throw
@@ -35,11 +39,15 @@ public sealed class FunctionBuilder<TResponse>
     /// Adds a parameter to the function call (appended as query string).
     /// </summary>
     /// <param name="parameterName">The parameter name</param>
-    /// <param name="value">The parameter value</param>
+    /// <param name="value">The parameter value. A record is passed as
+    /// <c>new Dictionary&lt;string, object&gt; { ["@odata.id"] = "accounts(id)" }</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a <see cref="DataverseReference"/>, which
+    /// does not hold the entity set Dataverse needs.</exception>
     public FunctionBuilder<TResponse> WithParameter(string parameterName, object? value)
     {
         if (string.IsNullOrWhiteSpace(parameterName))
             throw new ArgumentNullException(nameof(parameterName));
+        OperationParameters.ThrowIfReference(parameterName, value);
 
         _parameters[parameterName] = value;
         return this;
@@ -49,20 +57,17 @@ public sealed class FunctionBuilder<TResponse>
     /// Executes the function and returns the response.
     /// </summary>
     /// <param name="ct">Optional cancellation token</param>
+    /// <returns>The response, or <c>default</c> when it has no body or is an empty object.</returns>
+    /// <exception cref="JsonException">The response cannot be read as <typeparamref name="TResponse"/>.</exception>
+    /// <exception cref="NotSupportedException">A parameter is NaN or an infinity.</exception>
     public async Task<TResponse?> ExecuteAsync(CancellationToken ct = default)
     {
         // Built first: a parameter that cannot be formatted throws without consuming the builder.
         _guard.ThrowIfUsed();
         var url = BuildFunctionUrl();
         _guard.Use();
-        var resultJson = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, url, null, null, ct).ConfigureAwait(false);
-
-        if (typeof(TResponse) == typeof(object))
-        {
-            return default;
-        }
-
-        return DataverseClient.DeserializeEntity<TResponse>(resultJson);
+        using var response = await RequestSender.SendAsync(_client, new DataverseRequest(HttpMethod.Get, url), ct).ConfigureAwait(false);
+        return await OperationResponse.ReadAsync<TResponse>(response, _functionName, ct).ConfigureAwait(false);
     }
 
     // Parameters are passed as OData parameter aliases: Func(Name=@p1,Amount=@p2)?@p1='a b'&@p2=1.5.
@@ -95,10 +100,14 @@ public sealed class FunctionBuilder<TResponse>
     // Formats a parameter value as an OData literal (before URL encoding). Checked against Dataverse on 2026-11-18:
     // GUIDs and dates must be unquoted ("Edm.String cannot be converted to Edm.Guid"), and an enum must be the
     // qualified member, Microsoft.Dynamics.CRM.Type'Member' ("Edm.Int32 cannot be converted to ...").
-    internal static string FormatLiteral(object? value) => value switch
+    // Checked on 2026-12-02 (#164): text must be in single quotes; the JSON form "a" is a syntax error, which is how a
+    // char was written. A time of day and a collection of enums are written as OData defines them and have not been
+    // checked: no function that takes one was found.
+    internal static string FormatLiteral(object? value) => ODataLiteral.ThrowIfNotFinite(value) switch
     {
         null => "null",
         string s => ODataLiteral.Quote(s),
+        char or TimeOnly => ODataLiteral.Format(value),
         Guid g => g.ToString(),
         bool b => b ? "true" : "false",
         // Converted to UTC before the 'Z' is appended (see ODataLiteral).
@@ -108,7 +117,10 @@ public sealed class FunctionBuilder<TResponse>
         Enum e => FormatEnum(e),
         sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float
             => Convert.ToString(value, CultureInfo.InvariantCulture)!,
-        _ => JsonSerializer.Serialize(value, value.GetType(), JsonDefaults.PayloadSerialization)
+        // In JSON an enum is its member name; the qualified form above is the URL literal of a single enum.
+        System.Collections.IEnumerable items when OperationParameters.IsEnumParameter(value)
+            => OperationParameters.EnumMemberNamesArray(items).ToJsonString(),
+        var other => JsonSerializer.Serialize(other, other.GetType(), JsonDefaults.PayloadSerialization)
     };
 
     // Microsoft.Dynamics.CRM.EntityFilters'Entity,Attributes': the C# enum's type and member names must match the

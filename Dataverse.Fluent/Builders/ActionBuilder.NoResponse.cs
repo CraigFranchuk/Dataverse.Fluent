@@ -55,7 +55,7 @@ public sealed class ActionBuilder<TRequest> where TRequest : class
     /// Executes the action. Any response body is ignored.
     /// </summary>
     /// <param name="ct">Optional cancellation token.</param>
-    public Task ExecuteAsync(CancellationToken ct = default) => _inner.ExecuteAsync(ct);
+    public Task ExecuteAsync(CancellationToken ct = default) => _inner.ExecuteWithoutResponseAsync(ct);
 
     /// <summary>
     /// Builds the request <see cref="ExecuteAsync"/> would send, without sending it, so the action can be
@@ -74,14 +74,10 @@ public sealed class ActionBuilder<TRequest> where TRequest : class
 /// </remarks>
 public sealed class ActionBuilder
 {
-    private readonly IDataverseTransport _client;
     private readonly ActionBuilder<object, object> _inner;
 
     internal ActionBuilder(IDataverseTransport client, string actionName, string? entitySet = null, Guid? entityId = null)
-    {
-        _client = client ?? throw new ArgumentNullException(nameof(client));
-        _inner = new ActionBuilder<object, object>(client, actionName, entitySet, entityId);
-    }
+        => _inner = new ActionBuilder<object, object>(client, actionName, entitySet, entityId);
 
     /// <summary>
     /// Sets a parameter value by name.
@@ -98,18 +94,17 @@ public sealed class ActionBuilder
     /// Executes the action. Any response body is ignored.
     /// </summary>
     /// <param name="ct">Optional cancellation token.</param>
-    public Task ExecuteAsync(CancellationToken ct = default) => _inner.ExecuteAsync(ct);
+    public Task ExecuteAsync(CancellationToken ct = default) => _inner.ExecuteWithoutResponseAsync(ct);
 
     /// <summary>
     /// Executes the action and returns its response.
     /// </summary>
-    /// <typeparam name="TResponse">The response POCO type for the action result.</typeparam>
+    /// <typeparam name="TResponse">The type the response is read as, as for
+    /// <see cref="ActionBuilder{TRequest, TResponse}"/>.</typeparam>
     /// <param name="ct">Optional cancellation token.</param>
-    public async Task<TResponse?> ExecuteAsync<TResponse>(CancellationToken ct = default)
-    {
-        using var response = await _client.SendAsync(_inner.ToRequest(), ct).ConfigureAwait(false);
-        return await response.ReadEntityAsync<TResponse>(ct).ConfigureAwait(false);
-    }
+    /// <returns>The response, or <c>default</c> when it has no body or is an empty object.</returns>
+    /// <exception cref="System.Text.Json.JsonException">The response cannot be read as <typeparamref name="TResponse"/>.</exception>
+    public Task<TResponse?> ExecuteAsync<TResponse>(CancellationToken ct = default) => _inner.ExecuteAsync<TResponse>(ct);
 
     /// <summary>
     /// Builds the request the <c>ExecuteAsync</c> methods would send, without sending it, so the action can be

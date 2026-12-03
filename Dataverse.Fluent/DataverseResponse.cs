@@ -152,6 +152,19 @@ public sealed class DataverseResponse : IDisposable
     }
 
     /// <summary>
+    /// Parses the body as JSON, whatever it is. Returns <see langword="null"/> when the response has no body or the
+    /// body is the JSON <c>null</c>.
+    /// </summary>
+    internal async Task<JsonNode?> ReadJsonNodeAsync(CancellationToken ct = default)
+    {
+        if (!HasBody)
+            return null;
+
+        var stream = await OpenBodyAsync(ct).ConfigureAwait(false);
+        return await JsonNode.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Deserializes the body to <typeparamref name="TResult"/>, directly from the content stream, using the
     /// library's naming rules. Returns <c>default</c> when the response has no body.
     /// </summary>
