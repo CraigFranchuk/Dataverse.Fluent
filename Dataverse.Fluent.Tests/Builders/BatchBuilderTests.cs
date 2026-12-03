@@ -1375,6 +1375,19 @@ public class BatchBuilderTests
         Assert.Throws<ArgumentNullException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), null!));
     }
 
+    [Fact]
+    public async Task AddGet_WritesTheUrlAsGiven_NeitherEncodingNorDoubleEncodingIt()
+    {
+        // Dataverse reads raw spaces and non-ASCII text in a batch request line (checked live, #161), so the URL
+        // is passed through: encoding it would double-encode one the caller had already encoded.
+        var body = await CaptureBatchBodyAsync(b => b
+            .AddGet("accounts?$filter=name eq 'Café'")
+            .AddGet("accounts?$filter=name%20eq%20'Caf%C3%A9'"));
+
+        Assert.Contains($"GET {BaseUrl}/accounts?$filter=name eq 'Café' HTTP/1.1\r\n", body);
+        Assert.Contains($"GET {BaseUrl}/accounts?$filter=name%20eq%20'Caf%C3%A9' HTTP/1.1\r\n", body);
+    }
+
     // ────────── Impersonation inside a batch (#86) ──────────
 
     [Theory]
