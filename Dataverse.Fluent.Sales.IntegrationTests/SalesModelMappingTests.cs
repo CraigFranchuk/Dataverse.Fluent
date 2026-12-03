@@ -114,6 +114,35 @@ public class SalesModelMappingTests(DataverseTestFixture fixture)
         Assert.Equal("CEO", stored.JobTitle);
     }
 
+    // ───────── State and status reason ─────────
+
+    [Fact]
+    public async Task AStatusReasonSetOnAModel_IsWritten_AndARecordWithItsStateCanBeWrittenBack()
+    {
+        // Until #182 SetFrom never wrote StatusCode, so this lead was created as New. Created records are deleted by the
+        // fixture.
+        var created = await fixture.Client.Entity<Lead>()
+            .SetFrom(new Lead { Subject = $"Status {Guid.NewGuid():N}", LastName = "Status", StatusCode = LeadStatus.Contacted })
+            .CreateAsync(Ct);
+        var id = created.Id!.Value;
+
+        var lead = (await fixture.Client.Entity<Lead>(id).RetrieveAsync(Ct))!;
+        Assert.Equal(LeadState.Open, lead.StateCode);
+        Assert.Equal(LeadStatus.Contacted, lead.StatusCode);
+
+        // Written back with a status reason of the same state; the state is not sent.
+        lead.StatusCode = LeadStatus.New;
+        await fixture.Client.Entity<Lead>(id).SetFrom(lead).UpdateAsync(Ct);
+
+        var stored = (await fixture.Client.Entity<Lead>(id).Select(l => new { l.StateCode, l.StatusCode }).RetrieveAsync(Ct))!;
+        Assert.Equal(LeadState.Open, stored.StateCode);
+        Assert.Equal(LeadStatus.New, stored.StatusCode);
+
+        var partial = (await fixture.Client.Entity<Lead>(id).Select(l => l.Subject).RetrieveAsync(Ct))!;
+        Assert.Null(partial.StateCode);
+        Assert.Null(partial.StatusCode);
+    }
+
     // ───────── Date-only columns ─────────
 
     [Fact]
