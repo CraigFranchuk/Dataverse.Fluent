@@ -76,7 +76,7 @@ result.ThrowIfAnyFailed(); // BulkOperationException listing the records not wri
 |----------|---------|
 | `Succeeded` | Every record in the chunk was written. `Ids` holds the created IDs for a create. |
 | `Failed` | The request failed, and `Error` holds the exception (usually a `DataverseException`). When the error is a timeout or a network failure, the chunk's outcome is unknown. |
-| `NotSent` | An earlier chunk failed, so this one was not sent. |
+| `NotSent` | An earlier chunk failed, or the operation was cancelled, so this one was not sent. |
 
 By default, no new chunk is sent after a failure; chunks already in flight still complete. `ContinueOnError()` sends
 every chunk regardless.
@@ -84,6 +84,27 @@ every chunk regardless.
 If you need per-record error handling on a standard table, retry the failed chunk's records with a
 [batch](../README.md#batches) and continue-on-error. Microsoft suggests this fallback only when most records are
 expected to succeed.
+
+## Cancellation
+
+Cancelling the token stops the operation: no new chunk is sent, and the chunks already written stay written. The call
+throws `BulkOperationCanceledException`, an `OperationCanceledException` whose `Result` reports each chunk, so the
+records already created are not lost:
+
+```csharp
+try
+{
+    await client.Bulk<Account>().CreateAsync(accounts, ct);
+}
+catch (BulkOperationCanceledException ex)
+{
+    var created = ex.Result.Chunks.Where(c => c.IsSuccess).SelectMany(c => c.Ids); // already in Dataverse
+    var unknown = ex.Result.Failures;                                              // cancelled in flight
+}
+```
+
+A chunk whose request was in flight when the token was cancelled is `Failed` with the cancellation as its `Error`.
+Dataverse may or may not have applied it, so check before sending those records again.
 
 ## With request options
 

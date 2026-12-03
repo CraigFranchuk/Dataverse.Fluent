@@ -6,8 +6,8 @@ namespace Dataverse.Fluent.Models;
 public enum BulkChunkStatus
 {
     /// <summary>
-    /// The chunk was not sent, because an earlier chunk failed and <see cref="Builders.BulkBuilder{T}.ContinueOnError"/>
-    /// was not set.
+    /// The chunk was not sent: an earlier chunk failed and <see cref="Builders.BulkBuilder{T}.ContinueOnError"/>
+    /// was not set, or the operation was cancelled first.
     /// </summary>
     NotSent = 0,
 
@@ -17,7 +17,7 @@ public enum BulkChunkStatus
     /// <summary>
     /// The request for the chunk failed. On a standard table Dataverse rolled back every record in it. On an elastic
     /// table some records may have been written. When the failure is not a <see cref="DataverseException"/> (for
-    /// example a timeout), the outcome is unknown.
+    /// example a timeout, or a cancellation while the request was in flight), the outcome is unknown.
     /// </summary>
     Failed = 2
 }
@@ -128,5 +128,38 @@ public sealed class BulkOperationException : AggregateException
         return first == null
             ? message + "."
             : $"{message}. First failure, records {first.StartIndex} to {first.StartIndex + first.Count - 1}: {first.Error!.Message}";
+    }
+}
+
+/// <summary>
+/// Thrown by a bulk operation whose <see cref="CancellationToken"/> was cancelled after it started. Chunks sent before
+/// the cancellation stay written, so <see cref="Result"/> reports them: read the IDs of the records already created
+/// from it before retrying, or the retry creates them again.
+/// </summary>
+/// <remarks>
+/// A chunk that completed is <see cref="BulkChunkStatus.Succeeded"/>, a chunk cancelled while its request was in flight
+/// is <see cref="BulkChunkStatus.Failed"/> with the cancellation as its error (Dataverse may or may not have applied
+/// it), and the rest are <see cref="BulkChunkStatus.NotSent"/>.
+/// </remarks>
+public sealed class BulkOperationCanceledException : OperationCanceledException
+{
+    internal BulkOperationCanceledException(BulkResult result, CancellationToken token)
+        : base(BuildMessage(result), token)
+    {
+        Result = result;
+    }
+
+    /// <summary>What happened to each chunk before the operation stopped.</summary>
+    public BulkResult Result { get; }
+
+    private static string BuildMessage(BulkResult result)
+    {
+        var total = result.Chunks.Sum(c => c.Count);
+        var unknown = result.Failures.Sum(c => c.Count);
+        var message = $"The bulk operation was canceled after {result.SucceededCount} of {total} records were written";
+        if (unknown > 0)
+            message += $"; {unknown} more were in a request that was in flight and may have been written";
+
+        return message + ". See Result for the chunks that completed.";
     }
 }

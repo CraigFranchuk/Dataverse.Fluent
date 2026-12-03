@@ -639,6 +639,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     when the configure lambda compiles against the collection type itself, such as `e => e.Select(l => l.Capacity)`; the
     collection overload is preferred whenever both compile.
 
+- Fixed: cancelling a bulk operation discarded its result
+  ([#157](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/157)). `CreateAsync`, `UpdateAsync`, `UpsertAsync`
+  and `UpsertByAlternateKeyAsync` threw a plain `OperationCanceledException`, so the IDs of the chunks already written
+  were lost and a retry created those records again. They now throw `BulkOperationCanceledException`, which derives
+  from `OperationCanceledException` and carries the `BulkResult` in `Result`: chunks that completed are `Succeeded`
+  with their IDs, a chunk cancelled while its request was in flight is `Failed` with the cancellation as its `Error`
+  (Dataverse may or may not have applied it), and the rest are `NotSent`. An existing
+  `catch (OperationCanceledException)` still catches it.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
