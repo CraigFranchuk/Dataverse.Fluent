@@ -21,7 +21,7 @@ Guid firstId = result.Ids[0]; // in the order passed in
 | `CreateAsync(records)` | `CreateMultiple` | (new records; the result holds their IDs) |
 | `UpdateAsync(records, a => a.AccountId)` | `UpdateMultiple` | Primary key |
 | `UpsertAsync(records, a => a.AccountId)` | `UpsertMultiple` | Primary key: updated when it exists, otherwise created with that ID |
-| `UpsertByAlternateKeyAsync(records, a => a.AccountNumber)` | `UpsertMultiple` | Alternate key, sent as `@odata.id` |
+| `UpsertByAlternateKeyAsync(records, a => a.AccountNumber)` | `UpsertMultiple` | Alternate key, sent as `@odata.id` only: the key columns are left out of the record |
 
 A composite alternate key is written as an anonymous type: `UpsertByAlternateKeyAsync(records, a => new { a.Code, a.Region })`.
 The Web API does not support alternate keys with `UpdateMultiple`.

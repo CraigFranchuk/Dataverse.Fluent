@@ -699,6 +699,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). The chunk is now `Failed`, with an
   `InvalidOperationException` that says the records may have been written.
 
+- Fixed: `Bulk<T>().UpsertByAlternateKeyAsync` failed for every record that did not exist yet, with "An unexpected
+  error occurred" (0x80040216) ([#163](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/163)). It sent the
+  key twice, in `@odata.id` and as the record's own column, which Dataverse rejects on a create. The key columns are
+  now left out of each target: Dataverse creates the record with its key set from `@odata.id`.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
