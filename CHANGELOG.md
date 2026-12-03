@@ -550,6 +550,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
     `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
     `ViaSingleValued(string)`, as before.
+- Fixed (**breaking**): smaller defects in the write builders' requests
+  ([#144](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/144)). Each was checked on 2026-12-02.
+  - **`WithPrefer` throws `ArgumentException` for a `return=` preference**, on `Entity<T>()` and its read and write
+    stages and on `DeepInsert()`. `ReturnRepresentation(a => new { a.Name }).WithPrefer("return=minimal")` sent
+    `return=representation,return=minimal` and kept the `$select`. Use `ReturnRepresentation()` or `ReturnMinimal()`.
+    A blank value throws too; the deep insert builder ignored one, and the others sent an empty preference.
+  - An `odata.include-annotations` preference given to `WithPrefer` is merged with the annotations the library
+    requests into one list. Given two, Dataverse returns only the first one's annotations, although
+    `Preference-Applied` lists both. The caller's was sent first, so reading a polymorphic lookup
+    (`DataverseReference`) lost its table.
+  - `Annotation()` and `DeepInsert()` send their requests through the same path as the other builders, which moves a
+    request into `$batch` when Dataverse would reject it directly. Their requests do not need it today.
+  - `Annotation().Regarding<T>()` keeps the documented convention for a type without a mapped logical name (the
+    lowercased type name, as for FetchXML and bulk operations). Its documentation now says so, and that a wrong name
+    fails with HTTP 400 naming the undeclared `objectid_` property.
 - Fixed (**breaking**): a value set explicitly before `SetFrom` could be lost
   ([#142](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/142)). `SetFrom` copied over it, and for a
   `[DataverseReadOnly]` property then left it out of the request, so `Set("createdon", x).SetFrom(account)` sent no

@@ -120,7 +120,7 @@ the rows, every page is read.
 | Method | Purpose |
 |--------|---------|
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
-| `WithPrefer(value)` | Add a `Prefer` value |
+| `WithPrefer(value)` | Add a `Prefer` value. `odata.include-annotations` is merged with the library's; `return=` is set with `ReturnRepresentation()` or `ReturnMinimal()` and throws here |
 | `DeleteAsync()`, `ToDeleteRequest()` | Delete |
 | `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
 
