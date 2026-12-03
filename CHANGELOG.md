@@ -871,6 +871,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: an operation in a `$batch` that no route matched did not fail the test when an earlier failure stopped the
+  batch or its changeset before it ran ([#206](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/206)), so a
+  test of a failure path passed whatever else the code put in the batch. The fake now finds a route for every
+  operation before running any, and throws `InvalidOperationException` naming the first that has none.
 - Changed (**breaking**): a route's path pattern is compared with its case
   ([#205](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/205)). Routes ignored case, so code that sent
   `Accounts` or `whoami` passed against the fake. Checked on 2026-12-03, Dataverse answers an entity set, function,

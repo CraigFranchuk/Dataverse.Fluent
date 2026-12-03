@@ -135,6 +135,8 @@ and the fake returns the multipart response Dataverse would send:
 - A failed operation fails its changeset. The other operations in it are reported as rolled back, and the operations
   after it in that changeset are not run.
 - Without `ContinueOnError()`, the batch stops at the first failure. With it, later changesets still run.
+- Every operation needs a route, even one that a failure stops before it runs: the batch throws
+  `InvalidOperationException` for an operation no route matches, as a request sent on its own would.
 
 `fake.Requests` holds the batch as one request, with its operations in `BatchOperations`. `fake.Operations` holds
 every operation, whether it was sent on its own or inside a batch, so a test can assert on what was written without
