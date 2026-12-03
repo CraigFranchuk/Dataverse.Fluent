@@ -65,8 +65,9 @@ fake.OnGet("accounts")
 ```
 
 When several routes match a request, the one added last answers it. A test can therefore override a default route
-set up in a shared fixture. A request that no route matches throws `InvalidOperationException`, and the message names
-the request and lists the routes. A test cannot pass on a request it did not expect.
+set up in a shared fixture. A request that no route matches throws `InvalidOperationException`. The message names
+the request with its query, says which route matched the method and path but not its `When` condition, and lists the
+routes. A test cannot pass on a request it did not expect.
 
 ## Responses
 
