@@ -86,7 +86,7 @@ public class BatchResponseParsingTests
 
         Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
-        Assert.True(result.Results[1].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[1].Outcome);
         Assert.Equal(HttpStatusCode.NoContent, result.Results[2].StatusCode);
     }
 
@@ -166,10 +166,11 @@ public class BatchResponseParsingTests
 
         Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[0].Outcome);
         Assert.All(result.Results.Skip(1), r =>
         {
             Assert.Equal(HttpStatusCode.FailedDependency, r.StatusCode);
-            Assert.False(r.WasRolledBack); // never executed, rather than rolled back
+            Assert.Equal(BatchOperationOutcome.NotExecuted, r.Outcome); // never executed, rather than rolled back
             Assert.Contains("No response", r.Body);
         });
         Assert.False(result.AllSucceeded);
@@ -184,7 +185,8 @@ public class BatchResponseParsingTests
 
         Assert.Equal(2, result.Results.Count);
         Assert.False(result.AllSucceeded);
-        Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        Assert.All(result.Results, r => Assert.Equal(BatchOperationOutcome.NotExecuted, r.Outcome));
+        Assert.Empty(Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions);
     }
 
     // ────────── Lookup bindings to earlier operations ──────────

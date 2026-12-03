@@ -102,7 +102,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
 
         // Dataverse stopped at the failure: the third operation has no response and never ran.
         Assert.Equal(System.Net.HttpStatusCode.FailedDependency, result.Results[2].StatusCode);
-        Assert.False(result.Results[2].WasRolledBack);
+        Assert.Equal(Dataverse.Fluent.Models.BatchOperationOutcome.NotExecuted, result.Results[2].Outcome);
         Assert.Empty(last);
     }
 
@@ -329,7 +329,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         Assert.Equal(2, response.Results.Count);
         Assert.True(response.Results[0].IsSuccess);
         Assert.False(response.Results[1].IsSuccess);
-        Assert.False(response.Results[1].WasRolledBack);
+        Assert.Equal(Dataverse.Fluent.Models.BatchOperationOutcome.Failed, response.Results[1].Outcome);
 
         // The valid account should have been created despite the failed update
         var accounts = await _fixture.Client.Query<Account>()

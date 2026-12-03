@@ -376,8 +376,8 @@ public sealed partial class BatchBuilder
     /// </summary>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>A <see cref="BatchResult"/> containing per-operation results. Call
-    /// <see cref="BatchResult.ThrowIfAnyFailed"/> to throw a <see cref="DataverseException"/>
-    /// if any individual operation failed.</returns>
+    /// <see cref="BatchResult.ThrowIfAnyFailed"/> to throw a <see cref="BatchOperationException"/>
+    /// if any individual operation did not succeed.</returns>
     /// <exception cref="DataverseException">Thrown when the overall batch HTTP request fails (non-2xx).</exception>
     public async Task<BatchResult> ExecuteAsync(CancellationToken ct = default)
     {
@@ -479,7 +479,7 @@ public sealed partial class BatchBuilder
     // A transactional changeset is atomic: on success Dataverse returns one response part per
     // operation; on failure it returns a SINGLE error part tagged with the failing Content-ID, and
     // every other operation in that changeset is rolled back. This method correlates the error to
-    // its operation and synthesizes HTTP 424 (Failed Dependency) results for the rolled-back siblings
+    // its operation and synthesizes rolled-back (HTTP 424) results for the siblings
     // so callers get one result per queued operation, correctly ordered and correlated.
     private static List<BatchOperationResult> ReconcileResults(
         IReadOnlyList<BatchGroup> layout,
@@ -527,7 +527,7 @@ public sealed partial class BatchBuilder
                             string.Empty,
                             entityId: null,
                             location: null,
-                            wasRolledBack: true));
+                            outcome: BatchOperationOutcome.RolledBack));
                     }
                 }
             }
@@ -567,7 +567,8 @@ public sealed partial class BatchBuilder
         => new(
             contentId,
             HttpStatusCode.FailedDependency,
-            "No response was returned for this operation: the batch stopped at an earlier failure, or the response could not be parsed.");
+            "No response was returned for this operation: the batch stopped at an earlier failure, or the response could not be parsed.",
+            outcome: BatchOperationOutcome.NotExecuted);
 
     // Returns the result with its Content-ID forced to the authoritative layout value when the
     // parsed value is missing (0) or does not match; otherwise returns it unchanged.
@@ -582,7 +583,7 @@ public sealed partial class BatchBuilder
             result.Body,
             result.EntityId,
             result.Location,
-            result.WasRolledBack) { RequestId = result.RequestId, Headers = result.Headers };
+            result.Outcome) { RequestId = result.RequestId, Headers = result.Headers };
     }
 
     private static void ParseMultipartParts(string body, string boundary, List<BatchOperationResult> results)

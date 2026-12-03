@@ -648,6 +648,22 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   (Dataverse may or may not have applied it), and the rest are `NotSent`. An existing
   `catch (OperationCanceledException)` still catches it.
 
+- Changed (**breaking**): `BatchResult.ThrowIfAnyFailed()` always throws `BatchOperationException`, and each result
+  says what happened to its operation ([#158](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/158)).
+  - It threw `DataverseException` when exactly one result was not 2xx and `BatchOperationException` otherwise. Rolled
+    back and not-executed operations counted, so one rejected operation in a changeset of several, or anywhere but
+    last without `ContinueOnError()`, threw the aggregate, and a `catch (DataverseException)` silently missed it.
+    **Catch `BatchOperationException` instead**; the rejected operation's `DataverseException` is its first inner
+    exception.
+  - `InnerExceptions` now hold only the operations Dataverse rejected, in batch order. They held a synthetic HTTP 424
+    exception for every rolled-back or not-executed operation too, often ahead of the cause. `FailedOperations` lists
+    the rejected operations first, then the others.
+  - `Message` names each rejected operation with its Dataverse error and counts the rest. It listed status codes only.
+  - `BatchOperationResult.Outcome` (`Succeeded`, `Failed`, `RolledBack`, `NotExecuted`) replaces `WasRolledBack`. A
+    not-executed operation could be told from a 424 Dataverse returned only by the text of its `Body`. The
+    constructor's `wasRolledBack` parameter is now `outcome`; left out, the outcome follows from the status code.
+    **Replace `op.WasRolledBack` with `op.Outcome == BatchOperationOutcome.RolledBack`.**
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
