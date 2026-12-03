@@ -50,23 +50,37 @@ internal static class BatchFormat
         if (lines.Count == 0)
             throw new InvalidOperationException("A $batch operation has no request line.");
 
-        var requestLine = lines[0].Split(' ');
-        if (requestLine.Length < 2)
-            throw new InvalidOperationException($"A $batch operation has an invalid request line: '{lines[0]}'.");
+        var requestLine = SplitRequestLine(lines[0]);
 
         var headers = ParseHeaders(lines.Skip(1));
         int? contentId = partHeaders.TryGetValue("Content-ID", out var id) && int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
         var text = body.Length == 0 ? null : body;
 
         return new FakeRequest(
-            new HttpMethod(requestLine[0]),
-            requestLine[1],
+            new HttpMethod(requestLine.Method),
+            requestLine.Url,
             baseUrl,
             headers,
             FakeDataverseTransport.TryParseObject(text),
             text,
             contentId,
             batch);
+    }
+
+    // "GET <url> HTTP/1.1". The URL is everything between the method and the version: BatchContent writes it as it was
+    // given, so it can hold raw spaces, which Dataverse reads in a request line (checked 2026-12-02, #161).
+    private static (string Method, string Url) SplitRequestLine(string line)
+    {
+        const string Version = " HTTP/";
+        var methodEnd = line.IndexOf(' ', StringComparison.Ordinal);
+        var versionStart = line.LastIndexOf(Version, StringComparison.Ordinal);
+        var urlEnd = versionStart > methodEnd ? versionStart : line.Length;
+
+        var url = methodEnd > 0 ? line[(methodEnd + 1)..urlEnd].Trim() : string.Empty;
+        if (url.Length == 0)
+            throw new InvalidOperationException($"A $batch operation has an invalid request line: '{line}'.");
+
+        return (line[..methodEnd], url);
     }
 
     // The parts between "--boundary" delimiters, each split into its MIME headers and content.

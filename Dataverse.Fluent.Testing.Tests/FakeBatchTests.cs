@@ -184,6 +184,27 @@ public class FakeBatchTests
     }
 
     [Fact]
+    public async Task AnOperationUrlWithRawSpaces_IsReadWhole()
+    {
+        // #202: the request line was split at every space, so the URL ended at the first one. BatchContent writes the
+        // URL as given, and Dataverse reads raw spaces in it (#161).
+        var fake = new FakeDataverseTransport();
+        var accounts = fake.OnGet("accounts").RespondWithEntities(Array.Empty<Account>());
+        var byKey = fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso Ltd" });
+
+        var result = await fake.CreateClient().Batch()
+            .AddGet("accounts?$filter=name eq 'Contoso HTTP/1.1'&$top=1")
+            .AddGet("accounts(name='Contoso Ltd')")
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        var query = Assert.Single(accounts.Requests);
+        Assert.Equal("name eq 'Contoso HTTP/1.1'", query.Query["$filter"]);
+        Assert.Equal("1", query.Query["$top"]);
+        Assert.Equal("accounts(name='Contoso Ltd')", Assert.Single(byKey.Requests).Path);
+    }
+
+    [Fact]
     public async Task AnUnmatchedOperation_ThrowsNamingIt()
     {
         var fake = new FakeDataverseTransport();
