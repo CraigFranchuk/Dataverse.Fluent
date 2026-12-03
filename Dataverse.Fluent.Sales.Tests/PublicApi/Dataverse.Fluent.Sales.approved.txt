@@ -6,7 +6,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("ParentId")]
         public System.Guid? ParentId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Target")]
-        public System.Text.Json.Nodes.JsonObject? Target { get; set; }
+        public required Dataverse.Fluent.DataverseReference Target { get; set; }
     }
     public class CancelSalesOrderRequest
     {
@@ -45,6 +45,8 @@ namespace Dataverse.Fluent.Sales.Actions
         public ConvertQuoteToSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("ColumnSet")]
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseDate")]
         public System.DateTimeOffset? QuoteCloseDate { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseDescription")]
@@ -61,6 +63,8 @@ namespace Dataverse.Fluent.Sales.Actions
         public ConvertSalesOrderToInvoiceRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("ColumnSet")]
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SalesOrderId")]
         public required System.Guid SalesOrderId { get; set; }
     }
@@ -78,7 +82,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("incidentid@odata.bind")]
-        public required string IncidentODataBind { get; set; }
+        public required System.Guid IncidentId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string Subject { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("timespent")]
@@ -102,7 +106,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("opportunityid@odata.bind")]
-        public required string OpportunityODataBind { get; set; }
+        public required System.Guid OpportunityId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -113,10 +117,8 @@ namespace Dataverse.Fluent.Sales.Actions
         public System.DateTime? ActualEnd { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("@odata.type")]
-        public string ODataType { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("salesorderid@odata.bind")]
-        public required string SalesOrderODataBind { get; set; }
+        public required System.Guid SalesOrderId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -130,11 +132,13 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("CreateOpportunity")]
         public bool CreateOpportunity { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityCurrencyId")]
-        public System.Text.Json.Nodes.JsonObject? OpportunityCurrencyId { get; set; }
+        public Dataverse.Fluent.DataverseReference? OpportunityCurrencyId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityCustomerId")]
-        public System.Text.Json.Nodes.JsonObject? OpportunityCustomerId { get; set; }
+        public Dataverse.Fluent.DataverseReference? OpportunityCustomerId { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SourceCampaignId")]
-        public System.Text.Json.Nodes.JsonObject? SourceCampaignId { get; set; }
+        public Dataverse.Fluent.DataverseReference? SourceCampaignId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
         public required int Status { get; set; }
     }
@@ -151,7 +155,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("quoteid@odata.bind")]
-        public required string QuoteODataBind { get; set; }
+        public required System.Guid QuoteId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }

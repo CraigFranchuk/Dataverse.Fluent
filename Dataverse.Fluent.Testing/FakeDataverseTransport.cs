@@ -24,6 +24,11 @@ namespace Dataverse.Fluent.Testing;
 /// changeset with a failed operation reports that failure, and without <c>ContinueOnError</c> the batch stops at the first
 /// failure. Add a route for <c>POST $batch</c> to answer the batch request yourself instead.
 /// </para>
+/// <para>
+/// The fake answers the library's own read of a table's primary key column, which it makes the first time a record of
+/// that table is passed to an action or function, with <c>&lt;logicalname&gt;id</c>. The read is not recorded: the
+/// library keeps the key for the process, so whether a test would see it depends on the tests that ran before.
+/// </para>
 /// <para>The fake is thread-safe, so parallel bulk operations can use it.</para>
 /// </remarks>
 /// <example>
@@ -127,6 +132,9 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         // Like the HTTP transport, a cancelled request is never sent.
         ct.ThrowIfCancellationRequested();
 
+        if (PrimaryKeyRead(request) is { } table)
+            return DataverseResponse.FromJson(new JsonObject { ["PrimaryIdAttribute"] = table + "id" });
+
         var body = request.Content is null ? request.Payload?.ToJsonString() : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var recorded = new FakeRequest(
             request.Method,
@@ -154,6 +162,19 @@ public sealed class FakeDataverseTransport : IDataverseTransport
             _operations.Add(recorded);
 
         return Answer(recorded, route);
+    }
+
+    // The table whose primary key column the library reads for a record parameter (#196):
+    // EntityDefinitions(LogicalName='account')?$select=PrimaryIdAttribute.
+    private static string? PrimaryKeyRead(DataverseRequest request)
+    {
+        const string Prefix = "EntityDefinitions(LogicalName='", Suffix = "')?$select=PrimaryIdAttribute";
+        if (request.Method != HttpMethod.Get)
+            return null;
+        var url = Uri.UnescapeDataString(request.Url);
+        return url.StartsWith(Prefix, StringComparison.Ordinal) && url.EndsWith(Suffix, StringComparison.Ordinal)
+            ? url[Prefix.Length..^Suffix.Length]
+            : null;
     }
 
     private FakeRoute Add(FakeRoute route)

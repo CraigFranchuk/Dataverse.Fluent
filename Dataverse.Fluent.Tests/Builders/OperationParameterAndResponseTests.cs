@@ -82,77 +82,165 @@ public class OperationParameterAndResponseTests
         Assert.Equal("[\"Entity, Attributes\"]", FunctionBuilder<object>.FormatLiteral(new List<EntityFilters> { EntityFilters.Entity | EntityFilters.Attributes }));
     }
 
-    // ────────── A DataverseReference as a parameter ──────────
-
-    [Fact]
-    public void AReferenceParameter_IsRejected_WithTheFormsDataverseReads()
-    {
-        var (client, _) = ClientAnswering("{}");
-        var reference = new DataverseReference("account", Guid.NewGuid());
-
-        var function = Assert.Throws<ArgumentException>(() => client.Function<JsonObject>("CalculateRollupField").WithParameter("Target", reference));
-        var byName = Assert.Throws<ArgumentException>(() => client.Action("GenerateSharedLink").WithParameter("Target", reference));
-        var typed = Assert.Throws<ArgumentException>(() => client.Action<DatedRequest>("new_Do").WithParameter(r => r.Target, reference));
-        var request = Assert.Throws<ArgumentException>(() => client.Action<DatedRequest>("new_Do").WithRequest(new DatedRequest { Target = reference }));
-
-        Assert.All(new[] { function, byName, typed, request }, ex =>
-        {
-            Assert.Contains("'Target'", ex.Message);
-            Assert.Contains($"[\"@odata.id\"] = \"<entity set>({reference.Id})\"", ex.Message);
-            Assert.Contains("ActionRecord.Reference(\"account\", id)", ex.Message);
-        });
-    }
-
-    // ────────── ActionRecord ──────────
+    // ────────── A record as a parameter (#196) ──────────
 
     [DataverseEntity("account", "accounts")]
     private sealed class Account;
 
-    [Fact]
-    public void ActionRecord_IsTheTypeAndThePrimaryKey_WhichAnActionSends()
+    /// <summary>An environment of its own (the primary keys read are cached per environment), whose tables have these keys.</summary>
+    private sealed class FakeEnvironment(Dictionary<string, string> keys) : IDataverseTransport
     {
+        public string BaseUrl { get; } = $"https://t{Guid.NewGuid():N}.crm.dynamics.com/api/data/v9.2";
+        public List<DataverseRequest> Requests { get; } = [];
+        public IEnumerable<string> MetadataReads => Requests.Select(r => Uri.UnescapeDataString(r.Url)).Where(u => u.StartsWith("EntityDefinitions(", StringComparison.Ordinal));
+        public IEnumerable<DataverseRequest> Operations => Requests.Where(r => !r.Url.StartsWith("EntityDefinitions(", StringComparison.Ordinal));
+
+        public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            var url = Uri.UnescapeDataString(request.Url);
+            JsonObject body = url.StartsWith("EntityDefinitions(", StringComparison.Ordinal)
+                ? new() { ["PrimaryIdAttribute"] = keys[url.Split('\'')[1]] }
+                : [];
+            return Task.FromResult(DataverseResponse.FromJson(body));
+        }
+    }
+
+    private static string Record(string table, string key, Guid id) => $$$"""{"@odata.type":"Microsoft.Dynamics.CRM.{{{table}}}","{{{key}}}":"{{{id}}}"}""";
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    [Fact]
+    public async Task ARecord_IsSentAsItsTypeAndPrimaryKey_InEveryForm()
+    {
+        // Until #196 a DataverseReference was rejected, and the caller wrote {"@odata.id":...}, which QualifyLead ignores
+        // for SourceCampaignId (checked 2026-12-03), or ActionRecord's "<logicalname>id", the wrong key for a task.
         var id = Guid.NewGuid();
-        var (client, _) = ClientAnswering("{}");
+        var record = new DataverseReference("task", id);
+        var environment = new FakeEnvironment(new() { ["task"] = "activityid" });
+        var client = new DataverseClient(environment);
 
-        var request = client.Action("CalculatePrice").WithParameter("Target", ActionRecord.Reference<Account>(id)).ToRequest();
+        await client.Action("GenerateSharedLink").WithParameter("Target", record).ExecuteAsync(Ct);
+        await client.Function<JsonObject>("CalculateRollupField").WithParameter("Target", record).WithParameter("FieldName", "opendeals").ExecuteAsync(Ct);
+        var typed = await client.Action<DatedRequest>("new_Do").WithParameter(r => r.Target, record).ToRequestAsync(Ct);
+        var request = await client.Action<DatedRequest>("new_Do").WithRequest(new DatedRequest { Target = record }).ToRequestAsync(Ct);
+        var function = await client.Function<JsonObject>("new_Read").WithParameter("Target", record).ToRequestAsync(Ct);
 
-        Assert.Equal($$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"{{{id}}}"}}""", request.Payload!.ToJsonString());
+        var expected = Record("task", "activityid", id);
+        Assert.Equal(["EntityDefinitions(LogicalName='task')?$select=PrimaryIdAttribute"], environment.MetadataReads);
+        var (action, read) = (environment.Operations.First(), environment.Operations.Last());
+        Assert.Equal($$$"""{"Target":{{{expected}}}}""", action.Payload!.ToJsonString());
+        Assert.Contains("?@p1=" + Uri.EscapeDataString(expected), read.Url);
+        Assert.Equal(expected, typed.Payload!["Target"]!.ToJsonString());
+        Assert.Equal(expected, request.Payload!["Target"]!.ToJsonString());
+        Assert.Contains("?@p1=" + Uri.EscapeDataString(expected), function.Url);
     }
 
     [Fact]
-    public void ActionRecord_LowerCasesTheName_AndRejectsAnEmptyOne_OrAnEmptyId()
+    public async Task ARecordOfAMappedTable_IsNamedByItsMapping_AndItsKeyIsStillRead()
     {
-        // Until #185 (as Dataverse.Fluent.Sales.Actions.ActionRecord) "Account" gave "Microsoft.Dynamics.CRM.Account" and
-        // "Accountid", which Dataverse cannot read, and an empty ID was accepted.
+        // A mapping names the table but not its primary key column.
         var id = Guid.NewGuid();
+        var environment = new FakeEnvironment(new() { ["account"] = "accountid" });
 
-        Assert.Equal(ActionRecord.Reference("account", id).ToJsonString(), ActionRecord.Reference("Account", id).ToJsonString());
-        Assert.Throws<ArgumentException>(() => ActionRecord.Reference(" ", id));
-        Assert.Throws<ArgumentException>(() => ActionRecord.Reference("account", Guid.Empty));
-        Assert.Throws<ArgumentException>(() => ActionRecord.Reference<Account>(Guid.Empty));
+        var request = await new DataverseClient(environment).Action("new_Do").WithParameter("Target", DataverseReference.To<Account>(id)).ToRequestAsync(Ct);
+
+        Assert.Equal(Record("account", "accountid", id), request.Payload!["Target"]!.ToJsonString());
+        Assert.Single(environment.MetadataReads);
+    }
+
+    [Fact]
+    public async Task ATablesKey_IsReadOncePerEnvironment()
+    {
+        var keys = new Dictionary<string, string> { ["account"] = "accountid", ["contact"] = "contactid" };
+        var (first, second) = (new FakeEnvironment(keys), new FakeEnvironment(keys));
+
+        foreach (var environment in new[] { first, first, second })
+        {
+            await new DataverseClient(environment).Action("new_Do")
+                .WithParameter("Account", new DataverseReference("account", Guid.NewGuid()))
+                .WithParameter("Contact", new DataverseReference("contact", Guid.NewGuid()))
+                .WithParameter("Other", new DataverseReference("account", Guid.NewGuid()))
+                .ExecuteAsync(Ct);
+        }
+
+        Assert.Equal(2, first.MetadataReads.Count());
+        Assert.Equal(2, second.MetadataReads.Count());
+    }
+
+    [Fact]
+    public async Task ARecordOfATableTheEnvironmentDoesNotHave_Throws_NamingTheParameterAndTable()
+    {
+        var table = $"new_t{Guid.NewGuid():N}";
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, Json(
+            $$$"""{"error":{"code":"0x80060888","message":"EntityMetadata With Id = LogicalName='{{{table}}}' does not exist."}}""", HttpStatusCode.NotFound));
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.Action("new_Do").WithParameter("Target", new DataverseReference(table, Guid.NewGuid())).ExecuteAsync(Ct));
+
+        Assert.Equal($"The parameter 'Target' names a record of the table '{table}', which the environment does not have.", ex.Message);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public void ARecordReadWithoutItsTable_IsRejected()
+    {
+        var (client, _) = ClientAnswering("{}");
+        var record = DataverseReference.WithId(null, Guid.NewGuid());
+
+        var function = Assert.Throws<ArgumentException>(() => client.Function<JsonObject>("new_Read").WithParameter("Target", record));
+        var byName = Assert.Throws<ArgumentException>(() => client.Action("new_Do").WithParameter("Target", record));
+        var request = Assert.Throws<ArgumentException>(() => client.Action<DatedRequest>("new_Do").WithRequest(new DatedRequest { Target = record }));
+
+        Assert.All(new[] { function, byName, request }, ex => Assert.Contains("'Target' has no table", ex.Message));
+    }
+
+    [Fact]
+    public async Task ARecordParameter_KeepsItsPlace_AndIsReplacedByALaterValue()
+    {
+        var id = Guid.NewGuid();
+        var environment = new FakeEnvironment(new() { ["account"] = "accountid" });
+        var client = new DataverseClient(environment);
+
+        var replaced = await client.Action("new_Do")
+            .WithParameter("Target", new DataverseReference("account", id))
+            .WithParameter("Target", "text")
+            .ToRequestAsync(Ct);
+        Assert.Empty(environment.Requests);
+
+        var inPlace = await client.Action<DatedRequest>("new_Do")
+            .WithRequest(new DatedRequest { Target = new DataverseReference("account", id) })
+            .WithParameter("After", 1)
+            .ToRequestAsync(Ct);
+
+        Assert.Equal("""{"Target":"text"}""", replaced.Payload!.ToJsonString());
+        Assert.Equal($$$"""{"Target":{{{Record("account", "accountid", id)}}},"After":1}""", inPlace.Payload!.ToJsonString());
     }
 
     // ────────── A property's converter ──────────
 
     [Fact]
-    public void WithParameter_UsesThePropertysConverter_AsWithRequestDoes()
+    public async Task WithParameter_UsesThePropertysConverter_AsWithRequestDoes()
     {
         var (client, _) = ClientAnswering("{}");
         var on = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
 
-        var byParameter = client.Action<DatedRequest>("new_Do").WithParameter(r => r.On, on).ToRequest();
-        var byRequest = client.Action<DatedRequest>("new_Do").WithRequest(new DatedRequest { On = on }).ToRequest();
+        var byParameter = await client.Action<DatedRequest>("new_Do").WithParameter(r => r.On, on).ToRequestAsync(Ct);
+        var byRequest = await client.Action<DatedRequest>("new_Do").WithRequest(new DatedRequest { On = on }).ToRequestAsync(Ct);
 
         Assert.Equal("""{"On":"2026-01-02"}""", byParameter.Payload!.ToJsonString());
         Assert.Equal(byRequest.Payload!.ToJsonString(), byParameter.Payload.ToJsonString());
     }
 
     [Fact]
-    public void WithParameter_ANullValue_IsNull_WhateverTheConverter()
+    public async Task WithParameter_ANullValue_IsNull_WhateverTheConverter()
     {
         var (client, _) = ClientAnswering("{}");
 
-        var request = client.Action<DatedRequest>("new_Do").WithParameter(r => r.On, null).ToRequest();
+        var request = await client.Action<DatedRequest>("new_Do").WithParameter(r => r.On, null).ToRequestAsync(Ct);
 
         Assert.Equal("""{"On":null}""", request.Payload!.ToJsonString());
     }

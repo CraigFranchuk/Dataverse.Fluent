@@ -9,7 +9,7 @@ namespace Dataverse.Fluent.Builders;
 /// <typeparam name="TRequest">The request POCO type containing action parameters.</typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance is for a single operation: <see cref="ExecuteAsync"/> and
-/// <see cref="ToRequest"/> mark the builder as consumed, and a second call throws <see cref="InvalidOperationException"/>.
+/// <see cref="ToRequestAsync"/> mark the builder as consumed, and a second call throws <see cref="InvalidOperationException"/>.
 /// </remarks>
 public sealed class ActionBuilder<TRequest> where TRequest : class
 {
@@ -61,7 +61,10 @@ public sealed class ActionBuilder<TRequest> where TRequest : class
     /// Builds the request <see cref="ExecuteAsync"/> would send, without sending it, so the action can be
     /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    public DataverseRequest ToRequest() => _inner.ToRequest();
+    /// <remarks>A record parameter's table may first have its primary key column read from the environment.</remarks>
+    /// <param name="ct">Optional cancellation token</param>
+    /// <exception cref="InvalidOperationException">A record parameter names a table the environment does not have.</exception>
+    public Task<DataverseRequest> ToRequestAsync(CancellationToken ct = default) => _inner.ToRequestAsync(ct);
 }
 
 /// <summary>
@@ -70,7 +73,7 @@ public sealed class ActionBuilder<TRequest> where TRequest : class
 /// </summary>
 /// <remarks>
 /// This type is not thread-safe. Each instance is for a single operation: the <c>ExecuteAsync</c> methods and
-/// <see cref="ToRequest"/> mark the builder as consumed, and a second call throws <see cref="InvalidOperationException"/>.
+/// <see cref="ToRequestAsync"/> mark the builder as consumed, and a second call throws <see cref="InvalidOperationException"/>.
 /// </remarks>
 public sealed class ActionBuilder
 {
@@ -110,5 +113,8 @@ public sealed class ActionBuilder
     /// Builds the request the <c>ExecuteAsync</c> methods would send, without sending it, so the action can be
     /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    public DataverseRequest ToRequest() => _inner.ToRequest();
+    /// <remarks>A record parameter's table may first have its primary key column read from the environment.</remarks>
+    /// <param name="ct">Optional cancellation token</param>
+    /// <exception cref="InvalidOperationException">A record parameter names a table the environment does not have.</exception>
+    public Task<DataverseRequest> ToRequestAsync(CancellationToken ct = default) => _inner.ToRequestAsync(ct);
 }

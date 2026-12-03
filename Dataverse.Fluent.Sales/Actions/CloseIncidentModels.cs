@@ -19,9 +19,10 @@ public class IncidentResolutionRecord
     [JsonPropertyName("timespent")]
     public int? TimeSpent { get; set; }
 
-    /// <summary>The case to resolve, as <c>/incidents(&lt;id&gt;)</c>.</summary>
+    /// <summary>The ID of the case to resolve.</summary>
     [JsonPropertyName("incidentid@odata.bind")]
-    public required string IncidentODataBind { get; set; }
+    [Bind("incidents")]
+    public required Guid IncidentId { get; set; }
 }
 
 /// <summary>
@@ -29,7 +30,7 @@ public class IncidentResolutionRecord
 /// </summary>
 public class CloseIncidentRequest
 {
-    /// <summary>The case resolution activity the action creates. Its bind names the case.</summary>
+    /// <summary>The case resolution activity the action creates. It names the case by its ID.</summary>
     [JsonPropertyName("IncidentResolution")]
     public required IncidentResolutionRecord IncidentResolution { get; set; }
 

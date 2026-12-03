@@ -87,11 +87,11 @@ public class ActionAndFunctionTests : IAsyncDisposable
 
         _createdAccountIds.Add(account.AccountId);
 
-        // CalculateRollupField is a function; its entity-reference Target is sent as a JSON parameter alias:
-        // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(<id>)"}&@p2='opendeals'
+        // CalculateRollupField is a function; its record Target is sent as a JSON parameter alias (#196):
+        // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"<id>"}&@p2='opendeals'
         var response = await _fixture.Client
             .Function<RollupAccount>("CalculateRollupField")
-            .WithParameter("Target", new Dictionary<string, string> { ["@odata.id"] = $"accounts({account.AccountId})" })
+            .WithParameter("Target", new DataverseReference("account", account.AccountId))
             .WithParameter("FieldName", "opendeals")
             .ExecuteAsync();
 
@@ -104,7 +104,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
     [Fact]
     public async Task Function_WithARecordSentAsLogicalNameAndId_IsRejectedByDataverse()
     {
-        // Pins why the builders refuse a DataverseReference parameter: this is how one would be serialized (#164).
+        // Pins why a DataverseReference parameter is written as its table and key, not as its own properties (#164, #196).
         var target = new Dictionary<string, object> { ["LogicalName"] = "account", ["Id"] = Guid.NewGuid() };
 
         var ex = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client

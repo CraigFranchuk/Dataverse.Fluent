@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Dataverse.Fluent.Sales.Actions;
@@ -16,11 +15,10 @@ namespace Dataverse.Fluent.Sales.Actions;
 public class CalculatePriceRequest
 {
     /// <summary>
-    /// The record to recalculate. Build it with <see cref="ActionRecord.Reference{T}(Guid)"/>, such as
-    /// <c>ActionRecord.Reference&lt;Quote&gt;(id)</c>.
+    /// The record to recalculate, such as <c>DataverseReference.To&lt;Quote&gt;(id)</c>.
     /// </summary>
     [JsonPropertyName("Target")]
-    public JsonObject? Target { get; set; }
+    public required DataverseReference Target { get; set; }
 
     /// <summary>The record a product line belongs to, such as the quote of a <c>quotedetail</c> target.</summary>
     [JsonPropertyName("ParentId")]

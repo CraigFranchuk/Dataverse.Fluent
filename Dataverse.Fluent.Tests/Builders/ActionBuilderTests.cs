@@ -478,40 +478,40 @@ public class ActionBuilderTests
         [JsonPropertyName("prioritycode")] public Priority PriorityCode { get; set; }
     }
 
-    private static System.Text.Json.Nodes.JsonObject Payload(Func<ActionBuilder<SharedLinkRequest, object>, ActionBuilder<SharedLinkRequest, object>> configure)
+    private static async Task<System.Text.Json.Nodes.JsonObject> Payload(Func<ActionBuilder<SharedLinkRequest, object>, ActionBuilder<SharedLinkRequest, object>> configure)
     {
         var client = new ActionBuilderTests().CreateTestClient(new TestHttpMessageHandler());
-        return configure(client.Action<SharedLinkRequest, object>("GenerateSharedLink")).ToRequest().Payload!;
+        return (await configure(client.Action<SharedLinkRequest, object>("GenerateSharedLink")).ToRequestAsync(TestContext.Current.CancellationToken)).Payload!;
     }
 
     [Fact]
-    public void WithParameter_WritesAnEnumByMemberName()
+    public async Task WithParameter_WritesAnEnumByMemberName()
     {
-        var payload = Payload(a => a.WithParameter(p => p.SharedRights, AccessRights.ReadAccess));
+        var payload = await Payload(a => a.WithParameter(p => p.SharedRights, AccessRights.ReadAccess));
 
         Assert.Equal("ReadAccess", (string?)payload["SharedRights"]);
     }
 
     [Fact]
-    public void WithParameter_WritesFlagsAsCommaSeparatedNames()
+    public async Task WithParameter_WritesFlagsAsCommaSeparatedNames()
     {
-        var payload = Payload(a => a.WithParameter("SharedRights", AccessRights.ReadAccess | AccessRights.WriteAccess));
+        var payload = await Payload(a => a.WithParameter("SharedRights", AccessRights.ReadAccess | AccessRights.WriteAccess));
 
         Assert.Equal("ReadAccess, WriteAccess", (string?)payload["SharedRights"]);
     }
 
     [Fact]
-    public void WithParameter_WritesAnEnumCollectionByMemberName()
+    public async Task WithParameter_WritesAnEnumCollectionByMemberName()
     {
-        var payload = Payload(a => a.WithParameter(p => p.Levels, [Priority.High, Priority.Low]));
+        var payload = await Payload(a => a.WithParameter(p => p.Levels, [Priority.High, Priority.Low]));
 
         Assert.Equal("""["High","Low"]""", payload["Levels"]!.ToJsonString());
     }
 
     [Fact]
-    public void WithRequest_WritesEnumPropertiesByMemberName_ButNotChoiceColumnsInsideAnEntity()
+    public async Task WithRequest_WritesEnumPropertiesByMemberName_ButNotChoiceColumnsInsideAnEntity()
     {
-        var payload = Payload(a => a.WithRequest(new SharedLinkRequest
+        var payload = await Payload(a => a.WithRequest(new SharedLinkRequest
         {
             SharedRights = AccessRights.WriteAccess,
             Target = new ChoiceHolder { PriorityCode = Priority.High },

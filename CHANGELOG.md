@@ -721,11 +721,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   error ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). It is written as `'a'`, as a string
   is. A `TimeOnly` is written as `12:30:05`, not a JSON string; NaN and infinity throw `NotSupportedException`, not
   `NaN` in the URL; and a collection of enums is written by member name, `["Entity","Attributes"]`, not as numbers.
-- Fixed (**breaking**): a `DataverseReference` passed as an action or function parameter was sent as
+- Fixed: a `DataverseReference` passed as an action or function parameter was sent as
   `{"LogicalName":"account","Id":"..."}`, which Dataverse rejects
-  ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). `WithParameter` and `WithRequest` now throw
-  `ArgumentException` that shows the two forms Dataverse reads: `{"@odata.id":"accounts(<id>)"}`, or the primary key
-  with `@odata.type`. A reference holds neither the entity set nor the key column, so it cannot be converted.
+  ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). It is now sent as the record Dataverse
+  reads; see the entry for [#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196).
 - Fixed: `Action<TRequest>().WithParameter(r => r.Property, value)` ignored a `[JsonConverter]` on the property, which
   `WithRequest` honours ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). Both now send the
   same value.
@@ -747,9 +746,9 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   results would be lost.
 - Fixed (**breaking**): an operation added to a `BatchBuilder` after `ExecuteAsync` was accepted and never sent ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)).
   Every `Add*` method now throws `InvalidOperationException` on a consumed builder.
-- Added: `FunctionBuilder<TResponse>.ToRequest()`, so a function can be queued in a batch from its builder, as an
-  action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(client.Function<T>(name).WithParameter(...).ToRequest())`. It is a GET, so it is added
-  at the top level of the batch.
+- Added: `FunctionBuilder<TResponse>.ToRequestAsync()`, so a function can be queued in a batch from its builder, as an
+  action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(await client.Function<T>(name).WithParameter(...).ToRequestAsync())`. It is a GET, so it is
+  added at the top level of the batch.
 - Fixed: a polymorphic lookup in the record an action or a function returns was read without its table, so the record
   could not be written back ([#178](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/178)). Dataverse returns
   `_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname` on an action's response only when the request asks for
@@ -757,15 +756,24 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   did not ask. A `DataverseReference` read without its table made `SetFrom(record).UpdateAsync()` throw. Actions and
   functions whose response is read as a mapped record with a polymorphic lookup, or a collection of one, now send
   `Prefer: odata.include-annotations="Microsoft.Dynamics.CRM.lookuplogicalname"`, as queries already did. This includes
-  their `ToRequest()` for batches. In `Dataverse.Fluent.Sales`, the orders and invoices that `ConvertQuoteToSalesOrderAsync`
+  their `ToRequestAsync()` for batches. In `Dataverse.Fluent.Sales`, the orders and invoices that `ConvertQuoteToSalesOrderAsync`
   and `ConvertSalesOrderToInvoiceAsync` return now carry their customer's and owner's table.
-- Added: `ActionRecord.Reference(logicalName, id)` and `ActionRecord.Reference<T>(id)`, which build an action or
-  function parameter that is a record: `{"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"<id>"}`
-  ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). They were in `Dataverse.Fluent.Sales.Actions`, though any action with a record parameter needs them. The
-  logical name is now lower-cased and an empty name or ID throws `ArgumentException`, as `DataverseReference` does:
-  `Reference("Account", id)` wrote `Microsoft.Dynamics.CRM.Account` and `Accountid`, which Dataverse cannot read. The
-  `ArgumentException` that `WithParameter` throws for a `DataverseReference` now names `ActionRecord.Reference` in
-  place of a hand-built object.
+- Added: a record is passed to an action or function as a `DataverseReference`, through `WithParameter` or a property
+  of the request class: `.WithParameter("Target", DataverseReference.To<Account>(id))` or
+  `new DataverseReference("task", id)` ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)).
+  The library sends it as Dataverse reads it, by its table and primary key:
+  `{"@odata.type":"Microsoft.Dynamics.CRM.task","activityid":"<id>"}`. The key is not always `<logicalname>id`, and a
+  mapping does not hold it, so the library reads it from the table's metadata the first time the table is passed, and
+  keeps it for the environment: one extra request per table. A table the environment does not have throws
+  `InvalidOperationException` naming the parameter and the table; a reference read without its table throws
+  `ArgumentException`. The other form Dataverse accepts, `{"@odata.id":"campaigns(<id>)"}`, is not used: checked on
+  2026-12-03, `QualifyLead` accepts its `SourceCampaignId` in that form and ignores it, while the key form sets the
+  campaign. In the Testing package, `FakeDataverseTransport` answers the metadata read itself with `<logicalname>id`
+  and does not record it.
+- Changed (**breaking**): `ToRequest()` on `ActionBuilder<TRequest, TResponse>`, `ActionBuilder<TRequest>`,
+  `ActionBuilder` and `FunctionBuilder<TResponse>` is replaced by `ToRequestAsync(ct)` ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)),
+  because a record parameter may need its table's key read before the request can be built. Queue an operation in a
+  batch with `batch.Add(await builder.ToRequestAsync())`. Without a record parameter it sends nothing.
 
 ### Dataverse.Fluent.Sales
 
@@ -785,8 +793,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `QualifyLeadRequest`, `WinOpportunityRequest`, `LoseOpportunityRequest`, `CloseIncidentRequest`, `WinQuoteRequest`,
   `CloseQuoteRequest`, `FulfillSalesOrderRequest` and `CancelSalesOrderRequest`; `QuoteId` and `SalesOrderId` on the
   two convert requests; the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`),
-  which is no longer nullable; and its bind (`OpportunityODataBind`, `QuoteODataBind`, `SalesOrderODataBind`,
-  `IncidentODataBind`), now a non-nullable `string`. The short overloads already set all of them.
+  which is no longer nullable; and the ID of the record it closes (`OpportunityId`, `QuoteId`, `SalesOrderId`,
+  `IncidentId`; see [#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). The short overloads already set all of them.
 - Fixed: `AddDynamicsSalesClient()` and `AddKeyedDynamicsSalesClient(name)` replaced a `SalesClient` registered
   before them, and a second call added a second registration
   ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). A derived client registered with
@@ -821,18 +829,28 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   sent its empty ID: `ConvertSalesOrderToInvoice {"SalesOrderId":"00000000-0000-0000-0000-000000000000"}`. They now
   throw `JsonException` naming the action: *The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder:
   it holds no record.*
-- Changed (**breaking**): `CalculatePriceRequest.Target` is a `JsonObject` built with `ActionRecord.Reference<T>(id)`,
-  and `CalculatePriceTarget` is removed ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The
+- Changed (**breaking**): `CalculatePriceRequest.Target` is a required `DataverseReference`, and
+  `CalculatePriceTarget` is removed ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The
   target could name only an opportunity or a quote, and its `@odata.type` defaulted to `""`, which Dataverse rejects
   ("A type named '' could not be resolved"). `CalculatePriceAsync` now names any record, such as
-  `ActionRecord.Reference<SalesOrder>(id)` or `ActionRecord.Reference<Invoice>(id)`. Added
+  `DataverseReference.To<SalesOrder>(id)` or `DataverseReference.To<Invoice>(id)`. Added
   `CalculatePriceRequest.ParentId`, the record a product line belongs to, which the action's metadata has. The
   documentation said the action is bound; it is unbound. Checked against Dataverse on 2026-12-03: the request is
   accepted for an opportunity, a quote, a sales order, an invoice and a quote line. With the system pricing
   calculation, Dataverse already totals a record when a line changes; the action runs an organisation's custom
   pricing. `CalculateOpportunityPriceAsync` and `CalculateQuotePriceAsync` send the same request as before.
-- Changed (**breaking**): `ActionRecord` moved to the `Dataverse.Fluent` namespace and package ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). Code that
-  already has `using Dataverse.Fluent;` needs no change; see the core entry for the name and ID checks it gained.
+- Changed (**breaking**): a record parameter is a `DataverseReference`, and `ActionRecord` is removed
+  ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). `QualifyLeadRequest.OpportunityCustomerId`,
+  `OpportunityCurrencyId` and `SourceCampaignId` were a `JsonObject` built with `ActionRecord.Reference`; write
+  `DataverseReference.To<Account>(id)` or `new DataverseReference("campaign", id)`. The close records name the record
+  they close by its ID: `OpportunityCloseRecord.OpportunityId`, `QuoteCloseRecord.QuoteId`,
+  `OrderCloseRecord.SalesOrderId` and `IncidentResolutionRecord.IncidentId` replace the `OpportunityODataBind`,
+  `QuoteODataBind`, `SalesOrderODataBind` and `IncidentODataBind` strings, which had to be written as
+  `"/opportunities(<id>)"`. `OrderCloseRecord.ODataType`, which had to stay `Microsoft.Dynamics.CRM.orderclose`, is no
+  longer public. The short forms send the same requests as before.
+- Added: `ProcessInstanceId` on `QualifyLeadRequest`, `ConvertQuoteToSalesOrderRequest` and
+  `ConvertSalesOrderToInvoiceRequest`, the business process flow to carry over to the new record
+  ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). Without it, `QualifyLead` carries over the lead's own flow (checked 2026-12-03).
 - Changed (**breaking**): `QualifyLeadResponse.CreatedEntities` is an `IReadOnlyList<DataverseReference>` that is never
   `null`, and `CreatedEntityReference` is removed ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). It duplicated `DataverseReference`, and a created record
   without `@odata.type` or without its `<logicalname>id` key was returned with an empty ID. `QualifyLeadAsync` now
@@ -846,8 +864,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Fixed: the README said each request class carries every parameter its action has
   ([#186](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/186)). Checked against `$metadata` on 2026-12-03,
   three are left out: `ProcessInstanceId` on `QualifyLead` and the two conversions, and the undocumented `Caller` and
-  `LeadQualificationV2Param`; the README no longer claims otherwise. `ProcessInstanceId` is to be added once a record
-  can be passed without OData syntax ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). The
+  `LeadQualificationV2Param`; the README no longer claims otherwise. `ProcessInstanceId` is added by
+  [#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196). The
   quote-to-invoice example, which fulfils the order after invoicing it, is now run by an integration test: invoicing
   leaves the order active.
 
