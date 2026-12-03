@@ -53,8 +53,8 @@ public sealed class FakeRequest
     /// </summary>
     public IReadOnlyDictionary<string, string> Query { get; }
 
-    /// <summary>The request headers, such as <c>Prefer</c>, <c>If-Match</c> and <c>MSCRM.BypassBusinessLogic</c>.
-    /// Names are case-insensitive.</summary>
+    /// <summary>The request headers, such as <c>Prefer</c>, <c>If-Match</c> and
+    /// <c>MSCRM.BypassBusinessLogicExecution</c>. Names are case-insensitive.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; }
 
     /// <summary>The JSON body of a create, update or action, or <see langword="null"/>. A copy: changing it does not

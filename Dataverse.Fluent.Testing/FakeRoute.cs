@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Testing;
@@ -122,15 +123,69 @@ public sealed class FakeRoute
 
     /// <summary>
     /// Queues a response with a page of records (<c>{ "value": [...] }</c>), for a query, FetchXML or a delta query.
+    /// A page that is not the last says so the way its kind of query reads it: <paramref name="nextLink"/> for a query
+    /// or a delta query, <paramref name="moreRecords"/> for FetchXML. The last page of a delta query carries
+    /// <paramref name="deltaLink"/>.
     /// </summary>
     /// <param name="entities">The records.</param>
-    /// <param name="nextLink">The <c>@odata.nextLink</c> of a page that is not the last. The request that follows it has
-    /// the same path, so queue the next page on the same route.</param>
+    /// <param name="nextLink">The <c>@odata.nextLink</c> of a page of a query or delta query that is not the last. The
+    /// request that follows it has the same path, so queue the next page on the same route.</param>
     /// <param name="totalCount">The <c>@odata.count</c>, for a query that asked for it.</param>
-    public FakeRoute RespondWithEntities<T>(IEnumerable<T> entities, string? nextLink = null, long? totalCount = null)
+    /// <param name="deltaLink">The <c>@odata.deltaLink</c> of the last page of a delta query, read as
+    /// <c>DeltaResults.DeltaLink</c>: the whole URL, holding a <c>$deltatoken</c>, such as
+    /// <c>$"{fake.BaseUrl}/accounts?$deltatoken=1"</c>.</param>
+    /// <param name="moreRecords">Whether a FetchXML query has another page: the response carries
+    /// <c>@Microsoft.Dynamics.CRM.morerecords</c> and a paging cookie of its own, so the query asks for the next page,
+    /// which the same route answers. Assert on the page with the request's <c>fetchXml</c> query option.</param>
+    /// <exception cref="ArgumentException">More than one of <paramref name="nextLink"/>, <paramref name="deltaLink"/>
+    /// and <paramref name="moreRecords"/> is given: a page has one of them at most.</exception>
+    public FakeRoute RespondWithEntities<T>(
+        IEnumerable<T> entities, string? nextLink = null, long? totalCount = null, string? deltaLink = null, bool moreRecords = false)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        return RespondWithJson(ToJson(DataverseResponse.FromEntities(entities, nextLink, totalCount)));
+        if ((nextLink is null ? 0 : 1) + (deltaLink is null ? 0 : 1) + (moreRecords ? 1 : 0) > 1)
+            throw new ArgumentException(
+                "A page has one of nextLink (a query or delta query with more pages), deltaLink (the last page of a delta " +
+                "query) and moreRecords (a FetchXML query with more pages) at most.", nameof(moreRecords));
+
+        var json = ToJson(DataverseResponse.FromEntities(entities, nextLink, totalCount));
+        if (deltaLink != null)
+            json["@odata.deltaLink"] = deltaLink;
+        if (!moreRecords)
+            return RespondWithJson(json);
+
+        // Each page gets a cookie of its own: the library stops a query that is handed one it has already used.
+        var text = json.ToJsonString();
+        return Respond(request =>
+        {
+            var page = JsonNode.Parse(text)!.AsObject();
+            page["@Microsoft.Dynamics.CRM.morerecords"] = true;
+            page["@Microsoft.Dynamics.CRM.fetchxmlpagingcookie"] = PagingCookie(request);
+            return DataverseResponse.FromJson(page);
+        });
+    }
+
+    // The annotation Dataverse sends with a FetchXML page that is not the last: a cookie element whose pagingcookie
+    // attribute is URL-encoded twice and names the next page.
+    private static string PagingCookie(FakeRequest request)
+    {
+        var page = 1;
+        try
+        {
+            if (request.GetQueryOption("fetchXml") is { } fetchXml
+                && int.TryParse((string?)XElement.Parse(fetchXml).Attribute("page"), out var requested))
+                page = requested;
+        }
+        catch (System.Xml.XmlException)
+        {
+            // Not a FetchXML query: the first page.
+        }
+
+        var cookie = $"<cookie page=\"{page}\"><fake id=\"{Guid.NewGuid()}\" /></cookie>";
+        return new XElement("cookie",
+            new XAttribute("pagenumber", page + 1),
+            new XAttribute("pagingcookie", Uri.EscapeDataString(Uri.EscapeDataString(cookie))),
+            new XAttribute("istracking", "False")).ToString(SaveOptions.DisableFormatting);
     }
 
     /// <summary>
@@ -138,9 +193,17 @@ public sealed class FakeRoute
     /// <c>OData-EntityId</c> header, which is where <c>CreateAsync</c> reads the new ID from.
     /// </summary>
     /// <param name="id">The new record's ID. When omitted each request gets a new ID.</param>
+    /// <remarks>A request that asked for the record back (<c>ReturnRepresentation()</c>, sent as
+    /// <c>Prefer: return=representation</c>) throws <see cref="InvalidOperationException"/>: Dataverse answers it with
+    /// the record, so answer it with <see cref="RespondWithEntity{T}"/> and 201 Created.</remarks>
     public FakeRoute RespondWithCreated(Guid? id = null)
         => Respond(request =>
         {
+            if (request.GetHeader("Prefer")?.Contains("return=representation", StringComparison.OrdinalIgnoreCase) == true)
+                throw new InvalidOperationException(
+                    $"{request} asked for the record back (Prefer: return=representation), which Dataverse answers with 201 " +
+                    "and the record, not with RespondWithCreated's 204. Answer it with RespondWithEntity(record, HttpStatusCode.Created).");
+
             var recordId = id ?? Guid.NewGuid();
             // A create is POST accounts; an upsert is PATCH accounts(<key>), whose key is replaced by the ID.
             var path = request.Path;
@@ -254,12 +317,44 @@ public sealed class FakeRoute
     // function's Microsoft.Dynamics.CRM namespace or name, a parameter name, a navigation property and an
     // EntityDefinitions key in another case are each a 404 or 400 (0x80060888), so a route that ignored case would let
     // a test pass on a request that fails against Dataverse.
-    private static Regex ToRegex(string pattern)
+    private static Regex ToRegex(string pathPattern)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
-        var escaped = Regex.Escape(pattern.TrimStart('/'))
+        ArgumentException.ThrowIfNullOrWhiteSpace(pathPattern);
+        ThrowIfNeverMatches(pathPattern);
+        var escaped = Regex.Escape(pathPattern.TrimStart('/'))
             .Replace("\\*\\*", ".*", StringComparison.Ordinal)
             .Replace("\\*", "[^/]*", StringComparison.Ordinal);
         return new Regex($"^{escaped}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    }
+
+    // A pattern is matched against FakeRequest.Path, which is relative, decoded, without the query and never ends in
+    // '/'. A pathPattern that holds one of those can never match, so it is refused rather than left to fail as unmatched.
+    private static void ThrowIfNeverMatches(string pathPattern)
+    {
+        if (pathPattern.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || pathPattern.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(
+                $"The path pathPattern '{pathPattern}' is a URL; a route matches the path relative to the base URL, such as 'accounts'.",
+                nameof(pathPattern));
+
+        if (pathPattern.Length > 1 && pathPattern.EndsWith('/'))
+            throw new ArgumentException(
+                $"The path pathPattern '{pathPattern}' ends in '/', which no request path does. Leave it out, or use '**' for what follows.",
+                nameof(pathPattern));
+
+        // A '?' inside parentheses is part of a key or parameter value; outside them it starts a query.
+        var depth = 0;
+        foreach (var c in pathPattern)
+        {
+            if (c == '(')
+                depth++;
+            else if (c == ')' && depth > 0)
+                depth--;
+            else if (c == '?' && depth == 0)
+                throw new ArgumentException(
+                    $"The path pathPattern '{pathPattern}' holds a query; a route matches the path only. Match a query option with " +
+                    "When(r => r.GetQueryOption(\"$top\") == \"1\").",
+                    nameof(pathPattern));
+        }
     }
 }

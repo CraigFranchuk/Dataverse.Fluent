@@ -40,7 +40,7 @@ namespace Dataverse.Fluent.Testing
         public Dataverse.Fluent.Testing.FakeRoute Respond(System.Func<Dataverse.Fluent.Testing.FakeRequest, Dataverse.Fluent.DataverseResponse> responder) { }
         public Dataverse.Fluent.Testing.FakeRoute RespondWithBulkCreated() { }
         public Dataverse.Fluent.Testing.FakeRoute RespondWithCreated(System.Guid? id = default) { }
-        public Dataverse.Fluent.Testing.FakeRoute RespondWithEntities<T>(System.Collections.Generic.IEnumerable<T> entities, string? nextLink = null, long? totalCount = default) { }
+        public Dataverse.Fluent.Testing.FakeRoute RespondWithEntities<T>(System.Collections.Generic.IEnumerable<T> entities, string? nextLink = null, long? totalCount = default, string? deltaLink = null, bool moreRecords = false) { }
         public Dataverse.Fluent.Testing.FakeRoute RespondWithEntity<T>(T entity, System.Net.HttpStatusCode statusCode = 200, string? etag = null) { }
         public Dataverse.Fluent.Testing.FakeRoute RespondWithError(System.Net.HttpStatusCode statusCode, string? errorCode = null, string? message = null) { }
         public Dataverse.Fluent.Testing.FakeRoute RespondWithJson(System.Text.Json.Nodes.JsonNode? body, System.Net.HttpStatusCode statusCode = 200) { }

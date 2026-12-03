@@ -121,6 +121,8 @@ public sealed class FakeDataverseTransport : IDataverseTransport
     /// within one path segment, <c>**</c> any text including <c>/</c>, and the rest is compared with its case, as Dataverse compares it. For example
     /// <c>accounts</c>, <c>accounts(*)</c>, <c>accounts(*)/**</c> or <c>WhoAmI</c>. Only <c>$batch</c> itself matches
     /// a batch request.</param>
+    /// <exception cref="ArgumentException"><paramref name="pathPattern"/> could never match a request: it is blank, is
+    /// a URL, ends in <c>/</c>, or holds a query (a <c>?</c> outside parentheses).</exception>
     public FakeRoute On(HttpMethod method, string pathPattern)
     {
         ArgumentNullException.ThrowIfNull(method);
