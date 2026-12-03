@@ -465,6 +465,59 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task ARouteForThePrimaryKeyRead_AnswersIt_AndRecordsIt()
+    {
+        // #201: the fake answered taskid before consulting routes; a task's key is activityid.
+        var fake = new FakeDataverseTransport();
+        var metadata = fake.OnGet("EntityDefinitions(LogicalName='task')")
+            .RespondWithJson(new JsonObject { ["PrimaryIdAttribute"] = "activityid" });
+        fake.OnPost("SomeAction").RespondWithNoContent();
+
+        await fake.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        var read = Assert.Single(metadata.Requests);
+        Assert.Equal("PrimaryIdAttribute", read.Query["$select"]);
+        Assert.Equal([read, fake.Requests[1]], fake.Requests);
+        Assert.Equal([read, fake.Requests[1]], fake.Operations);
+        var target = fake.Requests[1].Payload!["Target"]!.AsObject();
+        Assert.Equal(AccountId, target["activityid"]!.GetValue<Guid>());
+        Assert.False(target.ContainsKey("taskid"));
+    }
+
+    [Fact]
+    public async Task APrimaryKeyReadAnswered404_FailsAsForATableTheEnvironmentDoesNotHave()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("EntityDefinitions(*)").RespondWithError(HttpStatusCode.NotFound, "0x80060888", "Does not exist");
+        var action = fake.OnPost("SomeAction").RespondWithNoContent();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => fake.CreateClient().Action("SomeAction")
+            .WithParameter("Target", new DataverseReference("new_missing", AccountId)).ExecuteAsync(Ct));
+
+        Assert.Contains("'Target'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("'new_missing'", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(action.Requests);
+    }
+
+    [Fact]
+    public async Task EachFake_HasItsOwnBaseUrl_SoAKeyReadThroughOneIsNotReusedByAnother()
+    {
+        var first = new FakeDataverseTransport();
+        first.OnGet("EntityDefinitions(*)").RespondWithJson(new JsonObject { ["PrimaryIdAttribute"] = "activityid" });
+        first.OnPost("SomeAction").RespondWithNoContent();
+        await first.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        var second = new FakeDataverseTransport();
+        second.OnPost("SomeAction").RespondWithNoContent();
+        await second.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        Assert.NotEqual(first.BaseUrl, second.BaseUrl);
+        Assert.StartsWith("https://", second.BaseUrl, StringComparison.Ordinal);
+        Assert.EndsWith(".fake.crm.dynamics.com/api/data/v9.2", second.BaseUrl, StringComparison.Ordinal);
+        Assert.True(Assert.Single(second.Requests).Payload!["Target"]!.AsObject().ContainsKey("taskid"));
+    }
+
+    [Fact]
     public async Task RawRequests_ThroughTheTransport_AreAnswered()
     {
         var fake = new FakeDataverseTransport();

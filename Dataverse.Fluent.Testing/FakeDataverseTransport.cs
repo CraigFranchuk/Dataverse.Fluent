@@ -26,9 +26,12 @@ namespace Dataverse.Fluent.Testing;
 /// failure. Add a route for <c>POST $batch</c> to answer the batch request yourself instead.
 /// </para>
 /// <para>
-/// The fake answers the library's own read of a table's primary key column, which it makes the first time a record of
-/// that table is passed to an action or function, with <c>&lt;logicalname&gt;id</c>. The read is not recorded: the
-/// library keeps the key for the process, so whether a test would see it depends on the tests that ran before.
+/// The first time a record of a table is passed to an action or function, the library reads the table's primary key
+/// column, <c>GET EntityDefinitions(LogicalName='task')?$select=PrimaryIdAttribute</c>, and keeps it for the base URL.
+/// A route that matches the read answers it and records it like any request, so a test can give a table whose key is
+/// not <c>&lt;logicalname&gt;id</c> (a task's is <c>activityid</c>) or one the environment does not have (404). Without
+/// such a route the fake answers <c>&lt;logicalname&gt;id</c> and does not record the read. Each fake created without a
+/// base URL has one of its own, so a key read through one fake is never reused by another.
 /// </para>
 /// <para>The fake is thread-safe, so parallel bulk operations can use it.</para>
 /// </remarks>
@@ -47,20 +50,23 @@ namespace Dataverse.Fluent.Testing;
 /// </example>
 public sealed class FakeDataverseTransport : IDataverseTransport
 {
-    /// <summary>The base URL a fake uses when none is given.</summary>
-    public const string DefaultBaseUrl = "https://fake.crm.dynamics.com/api/data/v9.2";
-
     private readonly List<FakeRoute> _routes = [];
     private readonly List<FakeRequest> _requests = [];
     private readonly List<FakeRequest> _operations = [];
 
     /// <summary>Creates a fake transport.</summary>
-    /// <param name="baseUrl">The Web API URL the builders see, e.g. for the <c>OData-EntityId</c> of a create. Default:
-    /// <see cref="DefaultBaseUrl"/>.</param>
-    public FakeDataverseTransport(string baseUrl = DefaultBaseUrl)
+    /// <param name="baseUrl">
+    /// The Web API URL the builders see, e.g. for the <c>OData-EntityId</c> of a create. Default: a URL of this fake's
+    /// own, <c>https://&lt;guid&gt;.fake.crm.dynamics.com/api/data/v9.2</c>; build expected URLs from
+    /// <see cref="BaseUrl"/>. The library keeps what it reads about an environment (a table's primary key column) for
+    /// the base URL, so fakes that are given the same one share it.
+    /// </param>
+    public FakeDataverseTransport(string? baseUrl = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
-        BaseUrl = baseUrl.TrimEnd('/');
+        if (baseUrl is not null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
+
+        BaseUrl = baseUrl?.TrimEnd('/') ?? $"https://{Guid.NewGuid():N}.fake.crm.dynamics.com/api/data/v9.2";
     }
 
     internal object Sync { get; } = new();
@@ -133,9 +139,6 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         // Like the HTTP transport, a cancelled request is never sent.
         ct.ThrowIfCancellationRequested();
 
-        if (PrimaryKeyRead(request) is { } table)
-            return DataverseResponse.FromJson(new JsonObject { ["PrimaryIdAttribute"] = table + "id" });
-
         var body = request.Content is null ? request.Payload?.ToJsonString() : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var recorded = new FakeRequest(
             request.Method,
@@ -148,8 +151,13 @@ public sealed class FakeDataverseTransport : IDataverseTransport
         FakeRoute? route;
         lock (Sync)
         {
-            _requests.Add(recorded);
             route = Find(recorded);
+
+            // The library's read of a table's primary key column (#196), which no route answers: the usual key, unrecorded.
+            if (route is null && PrimaryKeyRead(recorded) is { } table)
+                return DataverseResponse.FromJson(new JsonObject { ["PrimaryIdAttribute"] = table + "id" });
+
+            _requests.Add(recorded);
         }
 
         if (recorded.IsBatch && request.Content != null)
@@ -167,14 +175,15 @@ public sealed class FakeDataverseTransport : IDataverseTransport
 
     // The table whose primary key column the library reads for a record parameter (#196):
     // EntityDefinitions(LogicalName='account')?$select=PrimaryIdAttribute.
-    private static string? PrimaryKeyRead(DataverseRequest request)
+    private static string? PrimaryKeyRead(FakeRequest request)
     {
-        const string Prefix = "EntityDefinitions(LogicalName='", Suffix = "')?$select=PrimaryIdAttribute";
-        if (request.Method != HttpMethod.Get)
-            return null;
-        var url = Uri.UnescapeDataString(request.Url);
-        return url.StartsWith(Prefix, StringComparison.Ordinal) && url.EndsWith(Suffix, StringComparison.Ordinal)
-            ? url[Prefix.Length..^Suffix.Length]
+        const string Prefix = "EntityDefinitions(LogicalName='", Suffix = "')";
+        return request.Method == HttpMethod.Get
+               && request.Path.StartsWith(Prefix, StringComparison.Ordinal)
+               && request.Path.EndsWith(Suffix, StringComparison.Ordinal)
+               && request.Query.Count == 1
+               && request.GetQueryOption("$select") == "PrimaryIdAttribute"
+            ? request.Path[Prefix.Length..^Suffix.Length]
             : null;
     }
 
