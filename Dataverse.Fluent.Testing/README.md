@@ -135,7 +135,10 @@ and the fake returns the multipart response Dataverse would send:
 
 - A failed operation fails its changeset. The other operations in it are reported as rolled back, and the operations
   after it in that changeset are not run.
-- Without `ContinueOnError()`, the batch stops at the first failure. With it, later changesets still run.
+- Without `ContinueOnError()`, the batch stops at the first failure, and the batch response has that operation's
+  status, as Dataverse's does. With it, later changesets still run and the batch response is 200.
+- A conditional GET answered 304 Not Modified stops a batch without `ContinueOnError()`, which is then a 304 with no
+  body; with it, the GET's part is the 304.
 - Every operation needs a route, even one that a failure stops before it runs: the batch throws
   `InvalidOperationException` for an operation no route matches, as a request sent on its own would.
 

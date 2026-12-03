@@ -871,6 +871,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Testing
 
+- Fixed: the fake's `$batch` response differed from Dataverse's in three places
+  ([#208](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/208)). A batch that stopped at a failure was always
+  400; checked on 2026-12-03, Dataverse answers it with the failing operation's own status (404, 400, ...), and a new
+  contract test pins this. A conditional GET answered 304 without continue-on-error stopped the batch as a failure with
+  400; Dataverse answers the whole batch with 304 and no body. And the part of a top-level GET carried a Content-ID,
+  which Dataverse's never does. A transport that wraps the fake now sees the response Dataverse sends; results read
+  through `BatchBuilder` are unchanged.
 - Fixed: `FakeRequest.Body` of a JSON request was not the text the HTTP transport sends
   ([#209](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/209)). It escaped characters the transport writes
   as they are, so a name `O'Brien & Søn` was recorded as `O\u0027Brien \u0026 S\u00F8n` and
