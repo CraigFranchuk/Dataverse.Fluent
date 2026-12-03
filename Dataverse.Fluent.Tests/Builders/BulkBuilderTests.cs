@@ -489,6 +489,65 @@ public class BulkBuilderTests
         Assert.Equal([id], result.Ids);
     }
 
+    // ────────── Serialization and ID count (#162) ──────────
+
+    [Fact]
+    public async Task ARecordInALaterChunkThatCannotBeSerialized_SendsNothing_AndLeavesTheBuilderUsable()
+    {
+        // Serialized per chunk, the third record failed chunk 1 after chunk 0 had been written.
+        var transport = new FakeTransport();
+        var builder = new DataverseClient(transport).Bulk<ThrowingRecord>().ChunkSize(2);
+        var records = Enumerable.Range(0, 4).Select(i => new ThrowingRecord { Name = $"r{i}", Throw = i == 2 }).ToList();
+
+        var ex = Assert.Throws<ArgumentException>(() => { _ = builder.CreateAsync(records, TestContext.Current.CancellationToken); });
+
+        Assert.Contains("index 2", ex.Message);
+        Assert.NotNull(ex.InnerException);
+        Assert.Empty(transport.Requests);
+
+        records[2].Throw = false;
+        var result = await builder.CreateAsync(records, TestContext.Current.CancellationToken);
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(2, transport.Requests.Count);
+    }
+
+    [Fact]
+    public void ARecordThatCannotBeSerialized_IsRejectedByEveryOperation()
+    {
+        var transport = new FakeTransport();
+        var records = new List<ThrowingRecord> { new() { Id = Guid.NewGuid(), Name = "a", Throw = true } };
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpdateAsync(records, r => r.Id, ct); });
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpsertAsync(records, r => r.Id, ct); });
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpsertByAlternateKeyAsync(records, r => r.Name, ct); });
+        Assert.Empty(transport.Requests);
+
+        Dataverse.Fluent.Builders.BulkBuilder<ThrowingRecord> Builder() => new DataverseClient(transport).Bulk<ThrowingRecord>();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(null)]
+    public async Task Create_AResponseWithTheWrongNumberOfIds_IsAFailedChunk(int? idsReturned)
+    {
+        // Three records and one ID was AllSucceeded with Ids.Count 1, which breaks "Ids[i] is record i".
+        var transport = new FakeTransport { IdsReturned = idsReturned ?? -1 };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(3)
+            .CreateAsync(Accounts(6), TestContext.Current.CancellationToken);
+
+        Assert.False(result.AllSucceeded);
+        Assert.Empty(result.Ids);
+        Assert.Single(transport.Requests); // the failure stops the next chunk, as any other does
+        var failure = Assert.Single(result.Failures);
+        var error = Assert.IsType<InvalidOperationException>(failure.Error);
+        Assert.Contains($"returned {idsReturned ?? 0} ID(s) for the 3 record(s) at index 0 to 2", error.Message);
+        Assert.Contains("may have been written", error.Message);
+        Assert.Equal(BulkChunkStatus.NotSent, result.Chunks[1].Status);
+    }
+
     // ────────── Builder rules ──────────
 
     [Fact]
@@ -566,6 +625,23 @@ public class BulkBuilderTests
         public string? Name { get; set; }
     }
 
+    [DataverseEntity("new_record", "new_records")]
+    private sealed class ThrowingRecord
+    {
+        [DataverseReadOnly(DataverseOperation.Create)]
+        [JsonPropertyName("new_recordid")]
+        public Guid? Id { get; set; }
+
+        [JsonPropertyName("new_name")]
+        public string? Name { get; set; }
+
+        [JsonIgnore]
+        public bool Throw { get; set; }
+
+        [JsonPropertyName("new_code")]
+        public string? Code => Throw ? throw new NotSupportedException("no code") : null;
+    }
+
     // Answers CreateMultiple with new IDs, and other messages with 204. Optionally fails the Nth request (1-based),
     // delays each response, and records the highest number of requests in flight at once.
     private sealed class FakeTransport : IDataverseTransport
@@ -579,6 +655,9 @@ public class BulkBuilderTests
         public int? FailOnRequest { get; init; }
         public TimeSpan Delay { get; init; }
         public Action<int>? OnSend { get; init; }
+
+        // The number of IDs a CreateMultiple response holds instead of one per record; -1 leaves Ids out.
+        public int? IdsReturned { get; init; }
         public int MaxConcurrency { get; private set; }
 
         public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
@@ -615,6 +694,13 @@ public class BulkBuilderTests
                         CreatedIds.Add(id);
                         ids.Add(id.ToString());
                     }
+                }
+                if (IdsReturned is { } wanted)
+                {
+                    if (wanted < 0)
+                        return DataverseResponse.FromJson(new JsonObject());
+                    while (ids.Count > wanted) ids.RemoveAt(ids.Count - 1);
+                    while (ids.Count < wanted) ids.Add(Guid.NewGuid().ToString());
                 }
                 return DataverseResponse.FromJson(new JsonObject { ["Ids"] = ids });
             }

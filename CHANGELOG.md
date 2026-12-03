@@ -689,6 +689,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   a column named `accounts`: move the entity set in front of the ID.** A call that named the
   `entitySet:` argument no longer compiles; one that named `select:` is unaffected.
 
+- Fixed (**breaking**): `Bulk<T>()` serialized each chunk's records just before sending it, so a record that could
+  not be serialized (a lookup that cannot be bound, a getter that throws) failed its own chunk after the chunks before
+  it had been written ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). Every record is now
+  serialized before the first request: the call throws `ArgumentException` naming the record's index, with the cause
+  as its inner exception, sends nothing and leaves the builder usable. It was a `Failed` chunk before.
+- Fixed: a `CreateMultiple` response whose `Ids` did not hold one ID per record was reported as `Succeeded`, with
+  `SucceededCount` 3 and `Ids.Count` 1 for three records and one ID, which broke "`Ids[i]` is record `StartIndex + i`"
+  ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). The chunk is now `Failed`, with an
+  `InvalidOperationException` that says the records may have been written.
+
 ### Dataverse.Fluent.Schema
 
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
