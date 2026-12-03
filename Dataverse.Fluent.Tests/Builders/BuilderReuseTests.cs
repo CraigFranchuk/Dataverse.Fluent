@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Dataverse.Fluent.Builders;
 
 namespace Dataverse.Fluent.Tests.Builders;
 
@@ -95,6 +96,50 @@ public class BuilderReuseTests
         var callsAfterFirst = handler.Calls;
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(call);
+        Assert.Contains("already been executed", ex.Message);
+        Assert.Equal(callsAfterFirst, handler.Calls);
+    }
+
+    // ────────── To*Request and *Async share the builder: either one consumes it (#143) ──────────
+
+    public static TheoryData<string, string> EntityRequestPairs => new()
+    {
+        { "ToCreateRequest", "CreateAsync" }, { "CreateAsync", "ToCreateRequest" }, { "ToCreateRequest", "ToCreateRequest" },
+        { "ToUpdateRequest", "UpdateAsync" }, { "UpdateAsync", "ToUpdateRequest" }, { "ToUpdateRequest", "ToUpdateRequest" },
+        { "ToUpsertRequest", "UpsertAsync" }, { "UpsertAsync", "ToUpsertRequest" }, { "ToUpsertRequest", "ToUpsertRequest" },
+        { "ToDeleteRequest", "DeleteAsync" }, { "DeleteAsync", "ToDeleteRequest" }, { "ToDeleteRequest", "ToDeleteRequest" },
+        { "ToUpdateRequest", "ToUpsertRequest" }, { "ToCreateRequest", "DeleteAsync" }, { "RetrieveAsync", "ToUpdateRequest" },
+    };
+
+    // The named call on the stages of ONE entity builder, so calls share its single-use state.
+    private static Func<Task> EntityCall(EntityBuilder<TestAccount> entity, EntityWriteBuilder<TestAccount> write, string name) => name switch
+    {
+        "ToCreateRequest" => () => Task.FromResult(write.ToCreateRequest()),
+        "ToUpdateRequest" => () => Task.FromResult(write.ToUpdateRequest()),
+        "ToUpsertRequest" => () => Task.FromResult(write.ToUpsertRequest()),
+        "ToDeleteRequest" => () => Task.FromResult(entity.ToDeleteRequest()),
+        "CreateAsync" => () => write.CreateAsync(),
+        "UpdateAsync" => () => write.UpdateAsync(),
+        "UpsertAsync" => () => write.UpsertAsync(),
+        "DeleteAsync" => () => entity.DeleteAsync(),
+        "RetrieveAsync" => () => entity.RetrieveAsync(),
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, null)
+    };
+
+    [Theory]
+    [MemberData(nameof(EntityRequestPairs))]
+    public async Task ARequestBuiltOrSent_ConsumesTheBuilder_ForEveryOtherTerminal(string first, string second)
+    {
+        var handler = new StubHandler();
+        var client = new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(handler));
+        // A create takes no ID; every other first call needs one. The second call is refused before it validates.
+        var entity = first.Contains("Create") ? client.Entity<TestAccount>() : client.Entity<TestAccount>(Guid.NewGuid());
+        var write = entity.Set("name", "x");
+
+        await EntityCall(entity, write, first)();
+        var callsAfterFirst = handler.Calls;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(EntityCall(entity, write, second));
         Assert.Contains("already been executed", ex.Message);
         Assert.Equal(callsAfterFirst, handler.Calls);
     }

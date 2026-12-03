@@ -234,6 +234,24 @@ public class AlternateKeyTests : IClassFixture<DataverseTestFixture>
         Assert.Contains("cannot be used to bind or link", ex.Message);
     }
 
+    [Fact]
+    public async Task Update_ByAMissingAlternateKey_Is404_AndCreatesNothing()
+    {
+        // #143: UpdateAsync sends If-Match: *, so a key that matches nothing is not an upsert.
+        var column = RequireAlternateKeyColumn();
+        var ct = TestContext.Current.CancellationToken;
+        var key = Key("missing");
+
+        var ex = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => _fixture.Client.Entity<Account>()
+            .UsingAlternateKey(column, key).Set(a => a.Name, $"AK missing {key}").UpdateAsync(ct));
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, ex.StatusCode);
+        Assert.Equal("0x80060891", ex.ErrorCode); // "A record with the specified key values does not exist"
+        var found = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"accounts?$select=accountid&$filter={column} eq '{key}'", ct: ct);
+        Assert.Empty(found["value"]!.AsArray());
+    }
+
     private string RequireAlternateKeyColumn()
     {
         var column = _fixture.Configuration.AccountAlternateKeyColumn;

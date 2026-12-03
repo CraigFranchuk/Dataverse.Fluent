@@ -414,6 +414,28 @@ public class DeepOperationsTests : IAsyncDisposable
         // Deleting the account deletes its contacts, and their tasks with them.
     }
 
+    [Fact]
+    public async Task DeepInsert_SingleValued_CreatesTheRelatedRecordAndLinksIt()
+    {
+        // #143: a record given for a single-valued navigation property is created and set as the lookup.
+        var ct = TestContext.Current.CancellationToken;
+        var lastName = $"Deep single {Guid.NewGuid():N}";
+
+        var created = await _fixture.Client
+            .DeepInsert(new LookupMappingTests.LookupAccount { Name = $"Deep single {Guid.NewGuid()}" })
+            .WithRelated(a => a.PrimaryContact, new LookupMappingTests.LookupContact { LastName = lastName })
+            .ExecuteAsync(ct);
+        _createdAccountIds.Add(created.Id!.Value);
+
+        var account = await _fixture.Client.Entity<LookupMappingTests.LookupAccount>(created.Id.Value)
+            .Select(a => a.PrimaryContactId)
+            .Expand(a => a.PrimaryContact, e => e.Select(c => c.LastName))
+            .RetrieveAsync(ct);
+        Assert.NotNull(account!.PrimaryContactId);
+        _createdContactIds.Add(account.PrimaryContactId!.Value);
+        Assert.Equal(lastName, account.PrimaryContact!.LastName);
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (var contactId in _createdContactIds)

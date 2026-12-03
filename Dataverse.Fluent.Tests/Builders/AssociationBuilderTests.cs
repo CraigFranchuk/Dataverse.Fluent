@@ -320,6 +320,30 @@ public class AssociationBuilderTests
             .DisassociateAsync();
     }
 
+    // ───────────────────────── Associate single-valued ─────────────────────────
+
+    [Fact]
+    public async Task AssociateAsync_SingleValued_PostsTheTargetToTheRef()
+    {
+        // #143: the method was asserted nowhere. Dataverse sets the lookup with POST as with PUT (checked 2026-12-02, #136).
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        var contactId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await client.Associate()
+            .From<TestContact>(contactId)
+            .ViaSingleValued("parentcustomerid_account")
+            .To<TestAccount>(accountId)
+            .AssociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal($"/api/data/v9.2/testcontacts({contactId})/parentcustomerid_account/$ref", request.Uri.AbsolutePath);
+        Assert.Equal($"https://test.crm.dynamics.com/api/data/v9.2/testaccounts({accountId})", request.Json.GetProperty("@odata.id").GetString());
+    }
+
     // ───────────────────────── Disassociate single-valued ─────────────────────────
 
     [Fact]
