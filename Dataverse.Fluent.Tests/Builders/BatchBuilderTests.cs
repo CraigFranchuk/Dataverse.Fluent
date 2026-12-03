@@ -530,7 +530,7 @@ public class BatchBuilderTests
         );
 
         var batch = client.Batch();
-        batch.AddRetrieve<TestAccount>(Guid.NewGuid(), select: "name");
+        batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name");
 
         var response = await batch.ExecuteAsync();
 
@@ -1334,11 +1334,45 @@ public class BatchBuilderTests
     }
 
     [Fact]
-    public async Task AddRetrieve_EscapesSelect()
+    public async Task AddRetrieve_ColumnsGivenPositionally_AreSelectedFromTheTypesEntitySet()
     {
-        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(Guid.NewGuid(), null, "name", "revenue"));
+        // The first column was read as the entity set: GET name(<id>)?$select=revenue (#160).
+        var id = Guid.NewGuid();
 
-        Assert.Contains("?$select=name%2Crevenue HTTP/1.1", body);
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(id, "name", "revenue"));
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts({id})?$select=name%2Crevenue HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public async Task AddRetrieve_WithoutColumns_HasNoSelect()
+    {
+        var id = Guid.NewGuid();
+
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(id));
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts({id}) HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public async Task AddRetrieve_WithAnEntitySet_ReadsFromIt()
+    {
+        var id = Guid.NewGuid();
+
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>("custom_accounts", id, "name"));
+
+        Assert.Contains($"GET {BaseUrl}/custom_accounts({id})?$select=name HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public void AddRetrieve_ABlankEntitySetOrColumn_IsRejected()
+    {
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(" ", Guid.NewGuid()));
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name", " "));
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name", null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), null!));
     }
 
     // ────────── Impersonation inside a batch (#86) ──────────

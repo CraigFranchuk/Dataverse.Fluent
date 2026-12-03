@@ -403,7 +403,8 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.BatchBuilder AddDelete(string entitySet, System.Guid id) { }
         public Dataverse.Fluent.Builders.BatchBuilder AddDelete<T>(System.Guid id, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.BatchBuilder AddGet(string relativeUrl) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(System.Guid id, string? entitySet = null, params string[] select) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(System.Guid id, params string[] select) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(string entitySet, System.Guid id, params string[] select) { }
         public Dataverse.Fluent.Builders.BatchBuilder AddUpdate<T>(System.Guid id, T entity, string? entitySet = null)
             where T :  class { }
         public Dataverse.Fluent.Builders.BatchBuilder AddUpsert<T>(System.Guid id, T entity, string? entitySet = null)

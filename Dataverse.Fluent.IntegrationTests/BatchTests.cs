@@ -135,7 +135,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var result = await _fixture.Client.Batch()
             .ContinueOnError()
             .AddGet("WhoAmI")
-            .AddRetrieve<Account>(Guid.NewGuid(), "accounts", "name") // the record does not exist
+            .AddRetrieve<Account>(Guid.NewGuid(), "name") // the record does not exist
             .AddGet("accounts?$top=1&$select=name")
             .ExecuteAsync();
 

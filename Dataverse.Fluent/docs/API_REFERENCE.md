@@ -163,7 +163,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `AddCreate(entity)`, `AddCreate(entity, out reference)`, `AddCreate(entity, lookupBindings)` | Create; a `BatchReference` lets later operations in the changeset bind to the new record |
 | `AddUpdate(id, entity)`, `AddUpsert(id, entity)`, `AddDelete<T>(id)`, `AddDelete(entitySet, id)` | Write by ID |
 | `AddDeepInsert(parent, navigation, children)`, `AddAssociate(...)` | Related records |
-| `AddRetrieve<T>(id, entitySet?, select)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
+| `AddRetrieve<T>(id, select...)`, `AddRetrieve<T>(entitySet, id, select...)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
 | `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()` |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation |
