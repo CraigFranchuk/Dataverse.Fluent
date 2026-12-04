@@ -382,6 +382,116 @@ public class ModelLoaderTests
         Assert.False(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("Newtonsoft.Json") { Version = new Version(13, 0, 0, 0) }));
     }
 
+    // A class library's output folder holds the library and its .deps.json, and not the assemblies of its packages:
+    // a model that used a package's type could not be read (#254).
+    private const string PropertyModel = """
+        namespace Models;
+
+        [Dataverse.Fluent.DataverseEntity("contact", "contacts")]
+        public class Contact
+        {
+            [Labels.Label("Full name")] public string? Name { get; set; }
+        }
+        """;
+
+    private const string ClassModel = """
+        namespace Models;
+
+        [Labels.Label("Contact")]
+        [Dataverse.Fluent.DataverseEntity("contact", "contacts")]
+        public class Contact
+        {
+            public string? Name { get; set; }
+        }
+        """;
+
+    // The library in bin, and the package it uses in packages/labels/1.0.0, as a restore lays it out.
+    private static string LibraryWithAPackage(CompiledProject project, string model)
+    {
+        var package = project.Compile("Labels", """
+            namespace Labels;
+
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Property)]
+            public sealed class LabelAttribute(string text) : System.Attribute
+            {
+                public string Text { get; } = text;
+            }
+            """, CompiledProject.Framework, Path.Combine("packages", "labels", "1.0.0", "lib", "net10.0"));
+        var path = project.Compile("Models", model, CompiledProject.Framework.Append(package).Append(typeof(DataverseClient).Assembly.Location), "bin");
+        File.WriteAllText(Path.ChangeExtension(path, ".deps.json"), """
+            {
+              "runtimeTarget": { "name": ".NETCoreApp,Version=v10.0" },
+              "targets": {
+                ".NETCoreApp,Version=v10.0": {
+                  "Models/1.0.0": { "dependencies": { "Labels": "1.0.0" }, "runtime": { "Models.dll": {} } },
+                  "Labels/1.0.0": { "runtime": { "lib/net10.0/Labels.dll": { "assemblyVersion": "0.0.0.0" } } }
+                }
+              },
+              "libraries": {
+                "Models/1.0.0": { "type": "project", "serviceable": false, "sha512": "" },
+                "Labels/1.0.0": { "type": "package", "serviceable": true, "sha512": "", "path": "labels/1.0.0" }
+              }
+            }
+            """);
+        return path;
+    }
+
+    [Theory]
+    [InlineData(PropertyModel)]
+    [InlineData(ClassModel)]
+    public void Load_FindsAPackagesAssembly_InTheProjectsPackageFolders(string source)
+    {
+        using var project = new CompiledProject();
+        var path = LibraryWithAPackage(project, source);
+
+        // The first folder does not hold the package: a fallback folder is tried after the global one.
+        var assembly = ModelLoader.Load(path, [Path.Combine(project.Directory, "empty"), Path.Combine(project.Directory, "packages")]);
+
+        var model = Assert.Single(ModelLoader.FindModels(assembly, []));
+        Assert.Equal("contacts", DataverseEntityMapping.For(model).EntitySet);
+        var attributes = model.GetCustomAttributes(inherit: false).Concat(model.GetProperty("Name")!.GetCustomAttributes(inherit: false));
+        Assert.Contains(attributes, a => a.GetType().FullName == "Labels.LabelAttribute");
+    }
+
+    [Fact]
+    public void AModelThatUsesAnAssemblyThatIsNotFound_StopsTheRun_AndNamesTheAssembly()
+    {
+        using var project = new CompiledProject();
+        var path = LibraryWithAPackage(project, PropertyModel);
+
+        // The assembly on its own, as 'validate bin/Models.dll' gives it: there is no project to ask for the folders.
+        var alone = Assert.Throws<ToolException>(() => ModelLoader.FindModels(ModelLoader.Load(path), []));
+        Assert.Equal(
+            "Contact cannot be read: Labels 0.0.0.0 could not be loaded. Pass the project (.csproj) in place of the assembly: the tool then finds the assemblies of its NuGet packages.",
+            alone.Message);
+
+        // The project, with a package that is not restored.
+        var unrestored = Assert.Throws<ToolException>(() => ModelLoader.FindModels(ModelLoader.Load(path, [Path.Combine(project.Directory, "empty")]), []));
+        Assert.Equal("Contact cannot be read: Labels 0.0.0.0 could not be loaded. Restore the project's packages and build it, then run again.", unrestored.Message);
+    }
+
+    [Fact]
+    public void AClassAttributeFromAnAssemblyThatIsNotFound_StopsTheRun_AndNamesTheAssembly()
+    {
+        using var project = new CompiledProject();
+        var assembly = ModelLoader.Load(LibraryWithAPackage(project, ClassModel));
+
+        var ex = Record.Exception(() => ModelLoader.FindModels(assembly, ["Contact"]));
+
+        Assert.Equal(
+            "Models.dll cannot be read: Labels 0.0.0.0 could not be loaded. Pass the project (.csproj) in place of the assembly: the tool then finds the assemblies of its NuGet packages.",
+            Assert.IsType<ToolException>(ex).Message);
+    }
+
+    [Fact]
+    public void MissingNote_IsEmpty_WhenEveryAssemblyWasFound()
+    {
+        var assembly = ModelLoader.Load(typeof(RunnerCase).Assembly.Location);
+        ModelLoader.FindModels(assembly, [nameof(RunnerCase)]);
+
+        Assert.Equal("", ModelLoader.MissingNote(assembly));
+    }
+
     /// <summary>A folder of assemblies compiled in the test, as a project's output folder.</summary>
     private sealed class CompiledProject : IDisposable
     {
@@ -394,7 +504,7 @@ public class ModelLoaderTests
 
         public string Directory { get; } = System.IO.Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"loader-{Guid.NewGuid():N}")).FullName;
 
-        public string Compile(string name, string source, IEnumerable<string> references)
+        public string Compile(string name, string source, IEnumerable<string> references, string folder = "")
         {
             var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
                 name,
@@ -403,7 +513,7 @@ public class ModelLoaderTests
                 new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
                     Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: Microsoft.CodeAnalysis.NullableContextOptions.Enable));
 
-            var path = Path.Combine(Directory, name + ".dll");
+            var path = Path.Combine(System.IO.Directory.CreateDirectory(Path.Combine(Directory, folder)).FullName, name + ".dll");
             using var file = File.Create(path);
             var result = compilation.Emit(file, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
@@ -479,6 +589,50 @@ public class ProjectResolverTests : IDisposable
 
         var model = Assert.Single(ModelLoader.FindModels(ModelLoader.Load(output.AssemblyPath), []));
         Assert.Equal("Models.Account", model.FullName);
+    }
+
+    [Fact]
+    public async Task AClassLibrarysPackages_AreFoundInThePackageFolders()
+    {
+        Directory.CreateDirectory(_directory);
+        var core = typeof(DataverseClient).Assembly.Location;
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Nullable>enable</Nullable>
+              </PropertyGroup>
+              <ItemGroup>
+                <Reference Include="Dataverse.Fluent" HintPath="{core}" />
+                <PackageReference Include="MessagePack.Annotations" Version="2.5.187" />
+              </ItemGroup>
+            </Project>
+            """, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Contact.cs"), """
+            namespace Models;
+
+            [MessagePack.MessagePackObject]
+            [Dataverse.Fluent.EntitySet("contacts")]
+            public class Contact
+            {
+                [MessagePack.Key(0)]
+                public string? FullName { get; set; }
+            }
+            """, TestContext.Current.CancellationToken);
+
+        var output = await new DotnetProjectResolver(TextWriter.Null).ResolveAsync(
+            new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" }, build: true, TestContext.Current.CancellationToken);
+
+        // A class library: the package's assembly is not copied beside it.
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(output.AssemblyPath)!, "MessagePack.Annotations.dll")));
+        Assert.NotEmpty(output.PackageFolders!);
+        // Not an assembly the test host has itself, which would be found without the folders.
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "MessagePack.Annotations");
+
+        var model = Assert.Single(ModelLoader.FindModels(ModelLoader.Load(output.AssemblyPath, output.PackageFolders), []));
+        Assert.Single(DataverseEntityMapping.For(model).Members);
+        Assert.Contains(model.GetCustomAttributes(inherit: false), a => a.GetType().FullName == "MessagePack.MessagePackObjectAttribute");
+        Assert.Contains(model.GetProperty("FullName")!.GetCustomAttributes(inherit: false), a => a.GetType().FullName == "MessagePack.KeyAttribute");
     }
 
     [Fact]

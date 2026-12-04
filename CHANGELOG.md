@@ -1225,6 +1225,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   `[JsonIgnore]` were not seen. The tool now reads a model with the assemblies of its own .NET runtime, whatever
   copies the output folder holds. A project that needs a newer `System.Text.Json` than that runtime has is not
   checked: the tool stops with both versions and exit code 2. (#253)
+- Fixed: a model in a class library that used a type from a NuGet package (an attribute from Newtonsoft.Json, say)
+  could not be read, because a library's output folder does not hold its packages' assemblies. The run ended with
+  `DVS003 ... cannot be read (FileNotFoundException)` or a bare `FileNotFoundException`. The tool now finds those
+  assemblies in the project's NuGet package folders. An assembly that is still not found stops the run with exit code
+  2 and a message that names it, in place of a finding on the model; for a `.dll` target the message says to pass the
+  project. (#254)
 
 ### Dataverse.Fluent
 

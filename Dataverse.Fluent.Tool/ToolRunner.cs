@@ -324,13 +324,13 @@ internal sealed class ToolRunner(
 
     private async Task<(SchemaReport Report, int Models)> ValidateProjectAsync(ToolSettings settings, ProjectOutput project, CancellationToken ct)
     {
-        var assembly = ModelLoader.Load(project.AssemblyPath);
+        var assembly = ModelLoader.Load(project.AssemblyPath, project.PackageFolders);
         if (settings.Resolver is { } resolver)
             ModelLoader.RegisterResolver(assembly, resolver);
 
         var models = ModelLoader.FindModels(assembly, settings.Types);
         if (models.Count == 0)
-            throw new ToolException($"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet]{(settings.Resolver is null ? " (use --resolver for models mapped by a resolver)" : "")}.");
+            throw new ToolException($"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet]{(settings.Resolver is null ? " (use --resolver for models mapped by a resolver)" : "")}.{ModelLoader.MissingNote(assembly)}");
 
         var options = new SchemaValidationOptions { CheckSelect = !settings.NoSelectCheck };
         foreach (var ignore in settings.Ignore)

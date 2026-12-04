@@ -6,7 +6,11 @@ using System.Text.Json.Nodes;
 namespace Dataverse.Fluent.Tool.Projects;
 
 /// <summary>A built project: the assembly that holds its models, and the source files they are declared in.</summary>
-internal sealed record ProjectOutput(string AssemblyPath, IReadOnlyList<string> SourceFiles);
+/// <param name="AssemblyPath">The assembly that holds the models.</param>
+/// <param name="SourceFiles">The project's source files; none for an assembly given on its own.</param>
+/// <param name="PackageFolders">The folders the project's NuGet packages are restored to, where the assemblies a class
+/// library's output folder does not hold are found; none for an assembly given on its own.</param>
+internal sealed record ProjectOutput(string AssemblyPath, IReadOnlyList<string> SourceFiles, IReadOnlyList<string>? PackageFolders = null);
 
 /// <summary>A project's own source, read without building it.</summary>
 /// <param name="SourceFiles">The project's source files.</param>
@@ -71,8 +75,12 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
                 : $"{targetPath} does not exist. Build the project, or leave out --no-build.");
         }
 
-        return new ProjectOutput(targetPath, Sources(project, properties));
+        return new ProjectOutput(targetPath, Sources(project, properties), PackageFolders(properties));
     }
+
+    // Set by the restore (obj/*.nuget.g.props): the global packages folder, then the fallback folders.
+    private static List<string> PackageFolders(JsonObject properties)
+        => [.. ((string?)properties["Properties"]?["NuGetPackageFolders"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     public async Task<ProjectSources> ReadSourcesAsync(ToolSettings settings, CancellationToken ct)
     {
@@ -145,7 +153,7 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
 
     private static async Task<JsonObject> QueryAsync(string project, string configuration, string? framework, CancellationToken ct)
     {
-        var args = new List<string> { "msbuild", project, "-getProperty:TargetPath", "-getProperty:TargetFrameworks", "-getProperty:Nullable", "-getItem:Compile", "-getItem:Using", $"-p:Configuration={configuration}", "-nologo" };
+        var args = new List<string> { "msbuild", project, "-getProperty:TargetPath", "-getProperty:TargetFrameworks", "-getProperty:Nullable", "-getProperty:NuGetPackageFolders", "-getItem:Compile", "-getItem:Using", $"-p:Configuration={configuration}", "-nologo" };
         if (framework is not null)
             args.Add($"-p:TargetFramework={framework}");
 
