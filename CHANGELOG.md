@@ -1269,6 +1269,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   project's global usings on every run (not only with `--change-types`), so `<Using Include="Dataverse.Fluent" />`
   gives an unqualified attribute, and it copies the qualifier of an existing attribute only when that attribute is
   one of Dataverse.Fluent's. (#261)
+- Fixed: `fix` found the declaration to edit by name alone, so it could edit the wrong one and report the fix as
+  applied. An explicit interface implementation of the same name (`string? INamed.Name => Name;`) is no longer taken
+  for the property; a type is matched by its name and its number of type parameters, so the fix for `Twin.Name` no
+  longer lands on `Twin<T>.Name`; and a property inherited from a generic base class (`EntityBase<TKey>`), which was
+  reported as "EntityBase`1 is not declared in the project's source", is fixed once in the base class. A generic type
+  is named in messages as its source writes it. (#262)
 
 ### Dataverse.Fluent
 

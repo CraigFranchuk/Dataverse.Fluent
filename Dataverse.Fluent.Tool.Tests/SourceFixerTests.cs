@@ -27,6 +27,37 @@ namespace Dataverse.Fluent.Tool.Tests.Fixtures
 
     public class SharedOnTask : SharedBase;
 
+    // Members and types that share a name with the one a fix is for (#262).
+    public interface INamed
+    {
+        string? Name { get; }
+    }
+
+    public class Explicit : INamed
+    {
+        string? INamed.Name => Name;
+        public string? Name { get; set; }
+    }
+
+    public class Twin<T>
+    {
+        public string? Name { get; set; }
+    }
+
+    public class Twin
+    {
+        public string? Name { get; set; }
+    }
+
+    public abstract class KeyedBase<TKey>
+    {
+        public string? TicketNumber { get; set; }
+    }
+
+    public class KeyedOnGuid : KeyedBase<Guid>;
+
+    public class KeyedOnInt : KeyedBase<int>;
+
     // Text on an ID and on a date, which a SetType fix declares as the typed form.
     public class TextIds
     {
@@ -604,6 +635,110 @@ namespace Dataverse.Fluent.Tool.Tests
             var (text, _) = Fix(N(source), Finding<Elsewhere.Plain>(nameof(Elsewhere.Plain.Name), SchemaFix.SetReadOnly(DataverseOperation.Create)));
 
             Assert.Contains("    [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]\n    [System.Text.Json", text);
+        }
+
+        // ───────── The declaration a fix is for, not one that shares its name (#262) ─────────
+
+        private const string Fixtures = "using Dataverse.Fluent;\nnamespace Dataverse.Fluent.Tool.Tests.Fixtures;\n\n";
+
+        // The first property named Name was taken: the attribute went on the interface implementation, where it does
+        // nothing, and the fix was reported as applied.
+        [Fact]
+        public void AnExplicitInterfaceImplementationOfTheSameName_IsNotTheProperty()
+        {
+            var source = Fixtures + N("""
+                public class Explicit : INamed
+                {
+                    string? INamed.Name => Name;
+
+                    public string? Name { get; set; }
+                }
+                """);
+
+            var (text, plan) = Fix(source, Finding<Explicit>(nameof(Explicit.Name), SchemaFix.SetReadOnly(DataverseOperation.Update)));
+
+            Assert.True(Assert.Single(plan.Outcomes).Applied);
+            Assert.Null(plan.Files[Path].Verify());
+            Assert.Contains("    string? INamed.Name => Name;\n\n    [DataverseReadOnly(DataverseOperation.Update)]\n    public string? Name { get; set; }", text);
+        }
+
+        [Fact]
+        public void WithOnlyAnExplicitInterfaceImplementationInSource_ThePropertyIsNotDeclared()
+        {
+            var source = Fixtures + "public class Explicit : INamed\n{\n    string? INamed.Name => null;\n}\n";
+
+            var (text, plan) = Fix(source, Finding<Explicit>(nameof(Explicit.Name), SchemaFix.SetReadOnly(DataverseOperation.Update)));
+
+            Assert.Equal(source, text);
+            Assert.Equal("Explicit.Name is not declared in the project's source.", Assert.Single(plan.Outcomes).NotAppliedBecause);
+        }
+
+        // Twin<T> and Twin are two types. By name alone, both fixes went to the first declaration.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AGenericTypeOfTheSameName_IsAnotherType(bool generic)
+        {
+            var source = Fixtures + N("""
+                public class Twin<T>
+                {
+                    public string? Name { get; set; }
+                }
+
+                public class Twin
+                {
+                    public string? Name { get; set; }
+                }
+                """);
+            var finding = generic
+                ? Finding<Twin<int>>(nameof(Twin<>.Name), SchemaFix.SetReadOnly(DataverseOperation.Update))
+                : Finding<Twin>(nameof(Twin.Name), SchemaFix.SetReadOnly(DataverseOperation.Update));
+
+            var (text, plan) = Fix(source, finding);
+
+            Assert.True(Assert.Single(plan.Outcomes).Applied);
+            Assert.Null(plan.Files[Path].Verify());
+            Assert.Contains($"public class Twin{(generic ? "<T>" : "")}\n{{\n    [DataverseReadOnly(DataverseOperation.Update)]\n", text);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "DataverseReadOnly"));
+        }
+
+        // KeyedBase<Guid> and KeyedBase<int> are one declaration, KeyedBase<TKey>: it was "KeyedBase`1 is not declared".
+        [Fact]
+        public void APropertyInheritedFromAGenericBaseClass_IsFixedOnceInTheBaseClass()
+        {
+            var source = Fixtures + N("""
+                public abstract class KeyedBase<TKey>
+                {
+                    public string? TicketNumber { get; set; }
+                }
+
+                public class KeyedOnGuid : KeyedBase<System.Guid>;
+
+                public class KeyedOnInt : KeyedBase<int>;
+                """);
+
+            var (text, plan) = Fix(source,
+                Finding<KeyedOnGuid>(nameof(KeyedOnGuid.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)),
+                Finding<KeyedOnInt>(nameof(KeyedOnInt.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)));
+
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied, o.NotAppliedBecause));
+            Assert.Null(plan.Files[Path].Verify());
+            Assert.Contains("public abstract class KeyedBase<TKey>\n{\n    [DataverseReadOnly(DataverseOperation.Update)]\n    public string? TicketNumber", text);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "DataverseReadOnly"));
+        }
+
+        [Fact]
+        public void AGenericType_IsNamedAsItsSourceWritesIt()
+        {
+            var source = Fixtures + "public abstract class KeyedBase<TKey>\n{\n    public string? TicketNumber { get; set; }\n}\n";
+
+            var (_, differing) = Fix(source,
+                Finding<KeyedOnGuid>(nameof(KeyedOnGuid.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)),
+                Finding<KeyedOnInt>(nameof(KeyedOnInt.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate)));
+            var (_, missing) = Fix(Fixtures, Finding<KeyedOnGuid>(nameof(KeyedOnGuid.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)));
+
+            Assert.Equal("KeyedBase<TKey>.TicketNumber is inherited by KeyedOnGuid as well, which needs a different change to it.", differing.Outcomes[1].NotAppliedBecause);
+            Assert.Equal("KeyedBase<TKey> is not declared in the project's source.", Assert.Single(missing.Outcomes).NotAppliedBecause);
         }
 
         // ───────── The qualifier is the least that binds where it is written (#261) ─────────
