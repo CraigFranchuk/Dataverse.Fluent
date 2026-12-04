@@ -48,6 +48,11 @@ internal static class ClrTypeRules
     /// The problem with holding <paramref name="column"/> in <paramref name="propertyType"/>, or <see langword="null"/>
     /// when it fits or the column's type is one the rules do not know.
     /// </summary>
+    /// <remarks>
+    /// <c>string</c> fits every column the Web API sends as a JSON string: text, a uniqueidentifier, a lookup read by
+    /// its value name, a date and a date and time (#227). The client reads each as its text, and writes the text back
+    /// in the same form a <see cref="Guid"/> or a <see cref="DateTime"/> is sent in.
+    /// </remarks>
     public static TypeProblem? Check(ColumnSchema column, Type propertyType)
     {
         var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
@@ -74,10 +79,7 @@ internal static class ClrTypeRules
                 return type == typeof(bool) ? null : Incompatible($"'{column.LogicalName}' is a Boolean column; {typeName} cannot hold it.", "bool?");
 
             case "Uniqueidentifier":
-                if (type == typeof(Guid))
-                    return null;
-                return type == typeof(string)
-                    ? Lossy($"'{column.LogicalName}' is a uniqueidentifier column held as text.", "Guid?")
+                return type == typeof(Guid) || type == typeof(string) ? null
                     : Incompatible($"'{column.LogicalName}' is a uniqueidentifier column; {typeName} cannot hold it.", "Guid?");
 
             case "Integer" or "Picklist" or "State" or "Status":
@@ -108,7 +110,7 @@ internal static class ClrTypeRules
                 return CheckDateTime(column, type, typeName);
 
             case "Lookup" or "Customer" or "Owner":
-                return type == typeof(Guid) || type == typeof(DataverseReference) ? null
+                return type == typeof(Guid) || type == typeof(DataverseReference) || type == typeof(string) ? null
                     : Incompatible($"'{column.LogicalName}' is a lookup, read as an ID; {typeName} cannot hold it.", "Guid?");
 
             case "Virtual" when column.AttributeTypeName == "ImageType":
@@ -139,6 +141,9 @@ internal static class ClrTypeRules
 
     private static TypeProblem? CheckDateTime(ColumnSchema column, Type type, string typeName)
     {
+        if (type == typeof(string))
+            return null;
+
         if (column.DateTimeBehavior == "DateOnly")
         {
             if (type == typeof(DateOnly))

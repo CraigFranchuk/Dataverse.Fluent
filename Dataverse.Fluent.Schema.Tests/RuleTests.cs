@@ -21,6 +21,13 @@ public class RuleTests
         { "EntityName", null, typeof(string) },
         { "Boolean", null, typeof(bool?) },
         { "Uniqueidentifier", null, typeof(Guid) },
+        // Text holds whatever the Web API sends as a JSON string: an ID, a lookup's value, a date (#227).
+        { "Uniqueidentifier", null, typeof(string) },
+        { "Lookup", null, typeof(string) },
+        { "Owner", null, typeof(string) },
+        { "DateTime", "DateOnly", typeof(string) },
+        { "DateTime", "UserLocal", typeof(string) },
+        { "DateTime", "TimeZoneIndependent", typeof(string) },
         { "Integer", null, typeof(int?) },
         { "Integer", null, typeof(long) },
         { "Picklist", null, typeof(int?) },
@@ -50,7 +57,8 @@ public class RuleTests
     {
         { "String", null, typeof(int?), SchemaCodes.IncompatibleType, "Use string." },
         { "Boolean", null, typeof(string), SchemaCodes.IncompatibleType, "Use bool?." },
-        { "Uniqueidentifier", null, typeof(string), SchemaCodes.LossyType, "Use Guid?." },
+        { "Uniqueidentifier", null, typeof(int), SchemaCodes.IncompatibleType, "Use Guid?." },
+        { "DateTime", "UserLocal", typeof(int?), SchemaCodes.IncompatibleType, "Use DateTime?." },
         { "Integer", null, typeof(short?), SchemaCodes.LossyType, "Use int?." },
         { "Picklist", null, typeof(string), SchemaCodes.IncompatibleType, "Use int? or an enum." },
         { "Picklist", null, typeof(ByteEnum), SchemaCodes.LossyType, "Use an enum based on int." },
@@ -61,7 +69,7 @@ public class RuleTests
         { "DateTime", "DateOnly", typeof(DateTime?), SchemaCodes.IncompatibleType, "Use DateOnly?." },
         { "DateTime", "DateOnly", typeof(DateTimeOffset), SchemaCodes.IncompatibleType, "Use DateOnly?." },
         { "DateTime", "UserLocal", typeof(DateOnly?), SchemaCodes.IncompatibleType, "Use DateTime?." },
-        { "Lookup", null, typeof(string), SchemaCodes.IncompatibleType, "Use Guid?." }
+        { "Lookup", null, typeof(int), SchemaCodes.IncompatibleType, "Use Guid?." }
     };
 
     [Theory]
