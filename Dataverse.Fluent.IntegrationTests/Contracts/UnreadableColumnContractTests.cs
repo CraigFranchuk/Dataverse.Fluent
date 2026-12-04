@@ -3,12 +3,11 @@ using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.IntegrationTests.Contracts;
 
-// Not yet run: a hypothesis for #226, to be established before the scaffolder acts on it. The scaffolder answers
-// Kind = Column for a PartyList column (email's "to") and for a column whose metadata says IsValidForRead = false
-// (contact's "isprivate"). If Dataverse rejects such a column in a $select, the validator reports DVS013 on a model
-// scaffolded from that answer, and the scaffolder should answer NotFound instead. This asks Dataverse: a retrieve of an
-// ID that does not exist answers 404 when every selected column is accepted, and 400 when one is not. The metadata of
-// each column is written to the test output. Read-only.
+// Checked 2026-12-03 (#226): both columns are rejected in a $select with 400 "Could not find a property named …".
+// email's "to" is a PartyList whose metadata says IsValidForRead = true; contact's "isprivate" says IsValidForRead =
+// false. The scaffolder answers NotFound for such a column (ColumnSchema.IsProperty). This asks Dataverse: a retrieve of
+// an ID that does not exist answers 404 when every selected column is accepted, and 400 when one is not. The metadata
+// of each column is written to the test output. Read-only.
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class UnreadableColumnContractTests(DataverseTestFixture fixture)

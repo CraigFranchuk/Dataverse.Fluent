@@ -62,6 +62,18 @@ internal sealed record ColumnSchema(
     public string? SchemaName { get; init; }
 
     /// <summary>
+    /// Whether the Web API returns the column as a property. One whose metadata says it cannot be read, and an activity
+    /// party list (<c>to</c>, <c>cc</c>, <c>requiredattendees</c>), which the metadata does say can be read, are not
+    /// properties: a <c>$select</c> naming one fails.
+    /// </summary>
+    /// <remarks>
+    /// Checked 2026-12-03 (UnreadableColumnContractTests): <c>contacts(id)?$select=isprivate</c> (<c>IsValidForRead</c>
+    /// false) and <c>emails(id)?$select=to</c> (<c>PartyList</c>, <c>IsValidForRead</c> true) both answer 400 "Could not
+    /// find a property named …", where a selectable column answers 404 for an ID that does not exist.
+    /// </remarks>
+    public bool IsProperty => IsValidForRead && AttributeType != "PartyList";
+
+    /// <summary>
     /// The column's requirement level: <c>None</c>, <c>Recommended</c>, <c>ApplicationRequired</c> or
     /// <c>SystemRequired</c>; <see langword="null"/> when the metadata does not give one.
     /// </summary>
