@@ -167,11 +167,11 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
-        public void AddLookupTarget_GoesAfterTheLastTarget_InTheOrderTheFixesCame()
+        public void AddLookupTargets_GoesAfterTheLastTarget_InTheOrderTheFixesCame()
         {
             var (text, _) = Fix(Model,
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")),
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("lead", "leads", "customerid_lead")));
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))),
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("lead", "leads", "customerid_lead"))));
 
             Assert.Contains(N("""
                     [DataverseLookupTarget("account", "account", "customerid")]
@@ -182,7 +182,23 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
-        public void AddLookupTarget_StaysOnTheProperty_WhenItsAttributesShareItsLine()
+        public void AddLookupTargets_AddsEveryTargetOfTheOneFix_InItsOrder()
+        {
+            var (text, plan) = Fix(Model, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(
+                new SchemaLookupTarget("contact", "contacts", "customerid_contact"),
+                new SchemaLookupTarget("lead", "leads", "customerid_lead"))));
+
+            Assert.True(Assert.Single(plan.Outcomes).Applied);
+            Assert.Contains(N("""
+                    [DataverseLookupTarget("account", "account", "customerid")]
+                    [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
+                    [DataverseLookupTarget("lead", "leads", "customerid_lead")]
+                    public DataverseReference? CustomerId { get; set; }
+                """), text);
+        }
+
+        [Fact]
+        public void AddLookupTargets_StaysOnTheProperty_WhenItsAttributesShareItsLine()
         {
             var source = Model.Replace(
                 "[DataverseLookup(\"customerid\")]\n    [DataverseLookupTarget(\"account\", \"account\", \"customerid\")]\n    public",
@@ -191,8 +207,8 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.NotEqual(Model, source);
 
             var (text, plan) = Fix(source,
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")),
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("lead", "leads", "customerid_lead")));
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))),
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("lead", "leads", "customerid_lead"))));
 
             Assert.All(plan.Outcomes, o => Assert.True(o.Applied));
             Assert.Contains(
@@ -204,7 +220,7 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
-        public void AddLookupTarget_OnAnOverrideThatKeepsTheOverriddenTargets_IsNotApplied()
+        public void AddLookupTargets_OnAnOverrideThatKeepsTheOverriddenTargets_IsNotApplied()
         {
             // Its own target would replace the inherited list rather than add to it.
             var source = Model.Replace(
@@ -213,7 +229,7 @@ namespace Dataverse.Fluent.Tool.Tests
                 StringComparison.Ordinal);
             Assert.NotEqual(Model, source);
 
-            var (text, plan) = Fix(source, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")));
+            var (text, plan) = Fix(source, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))));
 
             Assert.Equal("the property overrides one whose [DataverseLookupTarget] attributes it keeps: add the target to the overridden property.",
                 Assert.Single(plan.Outcomes).NotAppliedBecause);
@@ -229,11 +245,11 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
-        public void SetLookupTarget_AndAddLookupTarget_OnOneProperty_BothApply()
+        public void SetLookupTarget_AndAddLookupTargets_OnOneProperty_BothApply()
         {
             var (text, plan) = Fix(Model,
                 Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.SetLookupTarget("account", "accounts", "customerid_account")),
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")));
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))));
 
             Assert.All(plan.Outcomes, o => Assert.True(o.Applied));
             Assert.Contains(N("""
@@ -402,7 +418,7 @@ namespace Dataverse.Fluent.Tool.Tests
                 """;
 
             var (text, _) = Fix(N(source),
-                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")),
+                Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))),
                 Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.SetReadOnly(DataverseOperation.Update)));
 
             Assert.Contains("[global::Dataverse.Fluent.DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")]", text);
@@ -414,7 +430,7 @@ namespace Dataverse.Fluent.Tool.Tests
         {
             var crlf = Model.ReplaceLineEndings("\r\n");
 
-            var (text, _) = Fix(crlf, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact")));
+            var (text, _) = Fix(crlf, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact"))));
 
             Assert.Contains("\"customerid\")]\r\n    [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")]\r\n    public", text);
             Assert.DoesNotContain("\r\r", text);

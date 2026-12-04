@@ -145,7 +145,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS021 | error | `NavigationProperty` is not the one Dataverse binds the lookup with. Custom lookups usually bind with the schema name (`new_RegionId`). | Yes |
 | DVS022 | error | The target entity set is not the entity set of the table the lookup points at. | Yes, for a single-table lookup |
 | DVS023 | warning | A single-table lookup (`Guid`) is mapped on a column that can point at several tables. A record pointing at another table is read without it. | |
-| DVS024 | warning | A polymorphic lookup is missing a table the column can point at, so a retrieved record pointing at it cannot be written back. | Yes |
+| DVS024 | warning | A polymorphic lookup is missing tables the column can point at, so a retrieved record pointing at one of them cannot be written back. One finding per property, naming the tables. | Yes: adds a `[DataverseLookupTarget]` for each |
 | DVS025 | error | A polymorphic lookup maps a table the column cannot point at. | |
 | DVS026 | error | A polymorphic target's entity set or navigation property is wrong. | Yes |
 | DVS027 | error | A lookup is mapped as a plain column under its logical name (`[JsonPropertyName("primarycontactid")]`). Dataverse returns it as `_primarycontactid_value`, so the property is never filled. | |

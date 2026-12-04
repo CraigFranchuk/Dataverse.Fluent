@@ -956,6 +956,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Changed (**breaking**): DVS024 is one warning per property, not one per table the polymorphic lookup leaves out
+  ([#225](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/225)). A regarding lookup can point at every table
+  enabled for activities, so one mapping decision gave a warning per table, and one more whenever a table was enabled
+  in the environment. The finding names the tables (*'regardingobjectid' can also point at contact, task, lead, queue
+  and 12 more*) and its fix adds them all: `SchemaFixKind.AddLookupTarget` is renamed to `AddLookupTargets`, and the
+  targets are in the new `SchemaFix.Targets` instead of `TargetLogicalName`, `EntitySet` and `NavigationProperty`.
+  `ScaffoldedLookupTarget`, which a fix and a scaffolded property now share, is renamed to `SchemaLookupTarget`.
+  `dataverse-fluent fix` adds a `[DataverseLookupTarget]` for each, as before.
 - Fixed: a model with two properties under one name is reported as DVS003, once, against the model
   ([#224](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/224)). It passed validation, because the live
   `$select` check kept the first of the two, although the client can neither read nor write it. The rejection is the

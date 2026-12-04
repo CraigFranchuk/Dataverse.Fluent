@@ -203,7 +203,7 @@ internal sealed class SourceFixer
         {
             SchemaFixKind.SetLookupTargetEntitySet => WithAttribute(file, property, "DataverseLookup", a => ReplaceStringArgument(file, a, 1, fix.EntitySet!)),
             SchemaFixKind.SetLookupNavigationProperty => WithAttribute(file, property, "DataverseLookup", a => SetNamedArgument(file, a, "NavigationProperty", fix.NavigationProperty!)),
-            SchemaFixKind.AddLookupTarget => AddLookupTarget(file, property, fix),
+            SchemaFixKind.AddLookupTargets => AddLookupTargets(file, property, fix),
             SchemaFixKind.SetLookupTarget => SetLookupTarget(file, property, fix),
             SchemaFixKind.SetReadOnly => SetReadOnly(file, property, fix.ReadOnlyFor),
             SchemaFixKind.MapAsLookup => MapAsLookup(file, property, fix),
@@ -265,7 +265,7 @@ internal sealed class SourceFixer
         return (declarations[0].File, "the model has no [DataverseEntity] or [EntitySet] attribute in source (is it mapped by a resolver?).");
     }
 
-    private static string? AddLookupTarget(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
+    private static string? AddLookupTargets(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
     {
         var lookup = FindAttribute(property.AttributeLists, "DataverseLookup");
         if (lookup is null)
@@ -278,8 +278,14 @@ internal sealed class SourceFixer
         // After the last target, or after the lookup when it has none yet.
         var anchor = property.AttributeLists.LastOrDefault(l => l.Attributes.Any(a => IsNamed(a, "DataverseLookupTarget")))
             ?? (AttributeListSyntax)lookup.Parent!;
-        var text = $"{Qualifier(lookup)}DataverseLookupTarget({Literal(fix.TargetLogicalName!)}, {Literal(fix.EntitySet!)}, {Literal(fix.NavigationProperty!)})";
-        return InsertLineAfter(file, anchor, $"[{text}]");
+        foreach (var target in fix.Targets)
+        {
+            var text = $"{Qualifier(lookup)}DataverseLookupTarget({Literal(target.LogicalName)}, {Literal(target.EntitySet)}, {Literal(target.NavigationProperty)})";
+            if (InsertLineAfter(file, anchor, $"[{text}]") is { } reason)
+                return reason;
+        }
+
+        return null;
     }
 
     private static string? SetLookupTarget(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
