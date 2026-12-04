@@ -618,5 +618,108 @@ namespace Dataverse.Fluent.Tool.Tests
                 File.Delete(path);
             }
         }
+
+        // A file that is not UTF-8 builds, because the compiler falls back to a code page. Read as UTF-8 it lost every
+        // byte that is not ASCII, and the write put U+FFFD in their place (#252).
+        private const string LegacySource = "// Copyright © Contoso\r\nnamespace Elsewhere;\r\npublic class Plain\r\n{\r\n    public string? Name { get; set; } = \"café\";\r\n}\r\n";
+
+        private const string AddedLine = "    [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]\r\n";
+
+        private static readonly byte[] Legacy = Encoding.Latin1.GetBytes(LegacySource);
+
+        private static byte[] FixAndWrite(byte[] source, out SourceFile file)
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"fixer-{Guid.NewGuid():N}.cs");
+            try
+            {
+                File.WriteAllBytes(path, source);
+                var plan = SourceFixer.Load([path]).Plan([Finding<Elsewhere.Plain>(nameof(Elsewhere.Plain.Name), SchemaFix.SetReadOnly(DataverseOperation.Update))]);
+                file = plan.Files[path];
+                Assert.True(Assert.Single(plan.Outcomes).Applied);
+                Assert.Null(file.Verify());
+
+                SourceFixer.Write(plan);
+                return File.ReadAllBytes(path);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        // What was written, less the one line the fix adds (ASCII, so one byte a character in these encodings).
+        private static byte[] WithoutAddedLine(byte[] written)
+        {
+            var added = Encoding.ASCII.GetBytes(AddedLine);
+            var at = written.AsSpan().IndexOf(added);
+            Assert.True(at >= 0, "The fix was not written.");
+            return [.. written[..at], .. written[(at + added.Length)..]];
+        }
+
+        [Fact]
+        public void Write_LeavesEveryByteOfACodePageFile_OutsideTheEdit()
+        {
+            var written = FixAndWrite(Legacy, out var file);
+
+            Assert.Equal(Legacy, WithoutAddedLine(written));
+            // Read as the compiler reads it, so the diff of a dry run shows the text as it is.
+            Assert.Equal("windows-1252", file.Text.Encoding?.WebName);
+            Assert.Contains("// Copyright © Contoso", file.Text.ToString());
+            Assert.DoesNotContain('�', file.Edited().ToString());
+        }
+
+        [Fact]
+        public void Write_LeavesEveryByte_OfAFileInNoEncodingTheToolKnows()
+        {
+            // 0x81 is no character of Windows-1252, and the bytes are not UTF-8: they are still written back as they were.
+            byte[] source = [.. Legacy, 0x2F, 0x2F, 0x20, 0x81, 0xE9, 0x0D, 0x0A];
+
+            var written = FixAndWrite(source, out _);
+
+            Assert.Equal(source, WithoutAddedLine(written));
+        }
+
+        [Theory]
+        [InlineData("utf-16")]
+        [InlineData("utf-16BE")]
+        [InlineData("utf-32")]
+        [InlineData("utf-32BE")]
+        public void Write_KeepsAFileWithAByteOrderMark_InItsEncoding(string name)
+        {
+            var encoding = Encoding.GetEncoding(name);
+            var source = LegacySource.Replace(" = \"café\"", "", StringComparison.Ordinal);
+
+            var written = FixAndWrite([.. encoding.GetPreamble(), .. encoding.GetBytes(source)], out _);
+
+            Assert.True(written.AsSpan().StartsWith(encoding.GetPreamble()));
+            Assert.Equal(source.Replace("    public", AddedLine + "    public", StringComparison.Ordinal), encoding.GetString(written.AsSpan(encoding.GetPreamble().Length)));
+        }
+
+        [Fact]
+        public void AnEditTheFilesEncodingCannotHold_IsHeldBack_AndNeverWritten()
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"fixer-{Guid.NewGuid():N}.cs");
+            try
+            {
+                File.WriteAllBytes(path, Legacy);
+                var file = SourceFile.Read(path);
+
+                // An option's label, say, in a script Windows-1252 has no characters for.
+                file.Changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(new Microsoft.CodeAnalysis.Text.TextSpan(file.Text.Length, 0), "// Δευτέρα\r\n"));
+
+                Assert.Equal("the file is in windows-1252, which cannot hold a character the edit adds (save the file as UTF-8)", file.Verify());
+                var ex = Assert.Throws<ToolException>(file.Write);
+                Assert.Contains("is in windows-1252, which cannot hold a character the edit adds", ex.Message);
+                Assert.Equal(Legacy, File.ReadAllBytes(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void ABinaryFile_IsNotReadAsSource()
+            => Assert.Throws<InvalidDataException>(() => SourceFile.Decode([0x2F, 0x2F, 0x00, 0x00, 0x00, 0x00, 0xE9]));
     }
 }
