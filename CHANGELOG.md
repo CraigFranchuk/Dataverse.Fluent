@@ -947,6 +947,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: the live `$select` check no longer reports every column of a model as DVS013 when the table rejects the
+  retrieve itself ([#223](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/223)). A 400 that names no column
+  was narrowed down to single columns and each was reported, with a message that had nothing to do with it. Before a
+  column is blamed for such a 400, the retrieve is now sent once without a `$select`; when that fails with 400 as well,
+  the model gets one DVS005 (info) and no DVS013.
 - Changed: a multi-select choice column mapped as a list of an enum or an integer type is no longer reported as an
   incompatible type (DVS011), and the suggestion for one that is incompatible is `List<int>?` or a list of an enum;
   `string` is still accepted. With `CheckChoiceEnums`, the enum's members are checked against the column's options

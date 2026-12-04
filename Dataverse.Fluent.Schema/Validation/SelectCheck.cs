@@ -11,6 +11,11 @@ namespace Dataverse.Fluent.Schema.Validation;
 /// for the record: a 404 proves every column can be selected, and a 400 names the first one that cannot
 /// ("Could not find a property named 'x' on type 'Microsoft.Dynamics.CRM.account'"). That one is removed and the request
 /// sent again; a 400 that names no column is narrowed down by halving the list.
+/// <para>
+/// A 400 that names no column may not be about the <c>$select</c> at all: a table can answer every retrieve by ID that
+/// way. Before any column is blamed for one, the same retrieve is sent once without a <c>$select</c>. When that fails
+/// with 400 too, the check cannot tell the columns apart, so it stops and reports that it could not run.
+/// </para>
 /// </summary>
 internal sealed partial class SelectCheck
 {
@@ -21,6 +26,7 @@ internal sealed partial class SelectCheck
     private readonly ModelChecker _checker;
     private Dictionary<string, DataverseMemberMapping> _members = [];
     private bool _stopped;
+    private bool _retrieveProved;
 
     public SelectCheck(SchemaReader reader, ModelChecker checker)
     {
@@ -66,6 +72,9 @@ internal sealed partial class SelectCheck
                     continue;
                 }
 
+                if (!await RetrieveWorksAsync(entitySet, ct).ConfigureAwait(false))
+                    return;
+
                 if (names.Count == 1)
                 {
                     Reject(names[0], ex.Message);
@@ -79,12 +88,44 @@ internal sealed partial class SelectCheck
             }
             catch (DataverseException ex)
             {
-                _stopped = true;
-                _checker.Add(SchemaCodes.SelectCheckSkipped, SchemaSeverity.Info, null,
-                    $"The live $select check could not run: {(int)ex.StatusCode} {ex.Message}");
+                Stop($"{(int)ex.StatusCode} {ex.Message}");
                 return;
             }
         }
+    }
+
+    // Whether a retrieve of a random ID that selects nothing gets past the request's validation (a 404). Asked once per
+    // model, the first time a 400 names no column. A 400 here means the table rejects the retrieve whatever it selects.
+    private async Task<bool> RetrieveWorksAsync(string entitySet, CancellationToken ct)
+    {
+        if (_retrieveProved)
+            return true;
+
+        try
+        {
+            await _reader.GetAsync($"{entitySet}({Guid.NewGuid()})", ct).ConfigureAwait(false);
+        }
+        catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+        }
+        catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            Stop($"a retrieve from '{entitySet}' answers 400 whatever it selects: {TrimErrorCode(ex.Message)}");
+            return false;
+        }
+        catch (DataverseException ex)
+        {
+            Stop($"{(int)ex.StatusCode} {ex.Message}");
+            return false;
+        }
+
+        return _retrieveProved = true;
+    }
+
+    private void Stop(string reason)
+    {
+        _stopped = true;
+        _checker.Add(SchemaCodes.SelectCheckSkipped, SchemaSeverity.Info, null, $"The live $select check could not run: {reason}");
     }
 
     private void Reject(string name, string message)
