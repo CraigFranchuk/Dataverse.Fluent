@@ -8,7 +8,7 @@ namespace Dataverse.Fluent.Tool.Tests.Fixtures;
 #pragma warning disable CA1822, CA1051, IDE0032, IDE0044, CS0649, CS0169, CA1823
 
 [DataverseEntity("incident", "incidents")]
-public class ParityModel
+public partial class ParityModel : ParityBase
 {
     private const JsonIgnoreCondition Always = JsonIgnoreCondition.Always;
     private const JsonIgnoreCondition WhenNull = JsonIgnoreCondition.WhenWritingNull;
@@ -140,6 +140,29 @@ public class ParityModel
     {
         set => _backed = value;
     }
+}
+
+// Another part of the model: the library reads the type, wherever its properties are written.
+public partial class ParityModel
+{
+    public string? InAnotherPart { get; set; }
+
+    [DataverseColumn("responseby")]
+    public override string? Overridden { get; set; }
+}
+
+public abstract class ParityBase
+{
+    public string? Inherited { get; set; }
+
+    [DataverseColumn("createdon")]
+    public DateTime? InheritedMapped { get; set; }
+
+    // Declared again in the model: one property, with the model's mapping.
+    [DataverseColumn("resolveby")]
+    public virtual string? Overridden { get; set; }
+
+    protected string? InheritedProtected { get; set; }
 }
 
 public sealed class ParityTextIdConverter : JsonConverter<string>

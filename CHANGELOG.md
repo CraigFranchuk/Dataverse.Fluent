@@ -1248,6 +1248,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   `JsonConverter<string>` on a Guid column became `Guid?`, which the converter no longer matches). The converter
   decides what the property holds, as `validate` already assumed: the type is kept, and the mapping and read-only
   marker are still written. (#258)
+- Fixed: `scaffold` read the properties of the one declaration that carries `[DataverseEntity]` or `[EntitySet]`, so
+  a property in another part of a `partial` class, in a base class, or given as a positional parameter of a record
+  was not mapped and not reported, and the run exited with 0. A model's properties are now read from every part of
+  it and from its base classes in the source, and each is edited in the file that declares it. A base class that
+  models of different tables inherit is left and listed, and so are the positional parameters of a record. `--skip`
+  takes the name of the base class as well as the model's. (#259)
 
 ### Dataverse.Fluent
 

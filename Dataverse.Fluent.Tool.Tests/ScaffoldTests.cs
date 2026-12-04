@@ -152,6 +152,15 @@ public class ScaffoldTests : IDisposable
         return (file.Edited().ToString(), result);
     }
 
+    // Several files of one project, each edited where its properties are.
+    private async Task<(Dictionary<string, string> Text, ScaffoldResult Result)> ScaffoldFilesAsync(bool enums, string[] types, params (string Path, string Source)[] sources)
+    {
+        var files = sources.Select(s => SourceFile.Parse(s.Path, N(s.Source))).ToList();
+        var result = await new ModelScaffolder(_environment.Transport, true, enums, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync(files, types, Ct);
+        Assert.All(files, f => Assert.Null(f.Verify()));
+        return (files.ToDictionary(f => f.Path, f => f.Edited().ToString()), result);
+    }
+
     // ───────── Filling in a model ─────────
 
     [Fact]
@@ -272,6 +281,198 @@ public class ScaffoldTests : IDisposable
         var change = Assert.Single(result.Changes);
         Assert.Equal(layout == "mapped" ? "read-only on update" : "mapped to 'incidentid'; read-only on update", change.Description);
         Assert.Empty(result.Misses);
+    }
+
+    // ───────── Properties written outside the model's declaration (#259) ─────────
+
+    // The second part was not read at all: Revenue stayed a double, and the misspelled Titel was not reported.
+    [Fact]
+    public async Task APropertyInAnotherPart_IsScaffoldedInItsOwnFile()
+    {
+        var (text, result) = await ScaffoldFilesAsync(false, [],
+            ("Incident.cs", """
+                using Dataverse.Fluent;
+
+                [DataverseEntity("incident", "incidents")]
+                public partial class Incident
+                {
+                    public string Title { get; set; }
+                }
+                """),
+            ("Incident.Money.cs", """
+                public partial class Incident
+                {
+                    public double Revenue { get; set; }
+
+                    public string Titel { get; set; }
+                }
+                """));
+
+        Assert.Equal(1, result.Models);
+        Assert.Contains("[DataverseColumn(\"title\")]", text["Incident.cs"]);
+        // The second file does not import the namespace, so the attribute is written in full there.
+        Assert.Equal(N("""
+            public partial class Incident
+            {
+                [Dataverse.Fluent.DataverseColumn("revenue")]
+                public decimal? Revenue { get; set; }
+
+                public string Titel { get; set; }
+            }
+            """), text["Incident.Money.cs"]);
+        Assert.Contains(result.Changes, c => c is { File: "Incident.Money.cs", Location: "Incident.Revenue", TypeChanged: true });
+        Assert.Equal("Incident.Titel", Assert.Single(result.Misses).Location);
+    }
+
+    [Fact]
+    public async Task APropertyOfABaseClass_IsScaffoldedOnce_WhereItIsDeclared()
+    {
+        var (text, result) = await ScaffoldFilesAsync(true, [],
+            ("Tracked.cs", """
+                using Dataverse.Fluent;
+
+                public abstract class Tracked<T>
+                {
+                    public DateTime DueDate { get; set; }
+
+                    public int? PriorityCode { get; set; }
+
+                    public virtual string Title { get; set; }
+                }
+                """),
+            ("Incident.cs", """
+                using Dataverse.Fluent;
+
+                [DataverseEntity("incident", "incidents")]
+                public class Incident : Tracked<Incident>
+                {
+                    [DataverseColumn("title")]
+                    public override string Title { get; set; }
+                }
+
+                [DataverseEntity("incident", "incidents")]
+                public class IncidentSummary : Tracked<IncidentSummary>
+                {
+                }
+                """));
+
+        Assert.Equal(2, result.Models);
+        Assert.Equal(N("""
+            using Dataverse.Fluent;
+
+            public abstract class Tracked<T>
+            {
+                [DataverseColumn("duedate")]
+                public DateOnly? DueDate { get; set; }
+
+                [DataverseColumn("prioritycode")]
+                public TrackedPriorityCode? PriorityCode { get; set; }
+
+                [DataverseColumn("title")]
+                public virtual string Title { get; set; }
+            }
+
+            public enum TrackedPriorityCode
+            {
+                High = 1,
+                Normal = 2,
+                LowPriority = 3
+            }
+
+            """).TrimEnd('\n'), text["Tracked.cs"].TrimEnd('\n'));
+        Assert.Equal(["Tracked.DueDate", "Tracked.PriorityCode", "Tracked.Title"], result.Changes.Select(c => c.Location));
+        Assert.All(result.Changes, c => Assert.Equal("Tracked.cs", c.File));
+        Assert.Empty(result.Misses);
+        Assert.Empty(result.Skipped);
+    }
+
+    // One of the two tables has no 'createdon' here, and a column can be read-only on one table and not on the
+    // other: the base class is left, with one line, whichever models the run was asked for.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABaseClassOfModelsOfDifferentTables_IsLeft_AndListedOnce(bool oneModel)
+    {
+        const string Source = """
+            using Dataverse.Fluent;
+
+            public abstract class Tracked
+            {
+                public DateTime? CreatedOn { get; set; }
+
+                public string Name { get; set; }
+
+                public string Label => Name;
+            }
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident : Tracked
+            {
+            }
+
+            [DataverseEntity("account", "accounts")]
+            public class Account : Tracked
+            {
+            }
+            """;
+
+        var (text, result) = await ScaffoldAsync(Source, types: oneModel ? ["Incident"] : []);
+
+        Assert.Equal(N(Source), text);
+        Assert.Empty(result.Changes);
+        Assert.Empty(result.Misses);
+        Assert.Equal(
+            new ScaffoldSkip("Tracked", "CreatedOn, Name: inherited by models of different tables (account, incident), which can need different mappings"),
+            Assert.Single(result.Skipped));
+    }
+
+    [Fact]
+    public async Task ThePositionalParametersOfARecord_AreListed_AndItsPropertiesScaffolded()
+    {
+        var (text, result) = await ScaffoldAsync("""
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public record IncidentRecord(string Title, double Revenue)
+            {
+                public DateTime DueDate { get; set; }
+            }
+            """);
+
+        Assert.Contains("public record IncidentRecord(string Title, double Revenue)", text);
+        Assert.Contains("[DataverseColumn(\"duedate\")]", text);
+        Assert.Equal("IncidentRecord.DueDate", Assert.Single(result.Changes).Location);
+        Assert.Equal(
+            new ScaffoldSkip("IncidentRecord", "Title, Revenue: positional parameters of a record are not filled in; declare them as properties to have them scaffolded"),
+            Assert.Single(result.Skipped));
+    }
+
+    [Theory]
+    [InlineData("Tracked.DueDate")]
+    [InlineData("Incident.DueDate")]
+    [InlineData("IncidentRecord.Revenue")]
+    public async Task Skip_NamesAnInheritedPropertyByItsClassOrItsModel_AndARecordParameter(string skip)
+    {
+        Skip = [skip];
+        var (_, result) = await ScaffoldAsync("""
+            using Dataverse.Fluent;
+
+            public abstract class Tracked
+            {
+                public DateTime DueDate { get; set; }
+            }
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident : Tracked
+            {
+            }
+
+            [DataverseEntity("incident", "incidents")]
+            public record IncidentRecord(double Revenue);
+            """);
+
+        Assert.Equal(skip.EndsWith("DueDate", StringComparison.Ordinal) ? 0 : 1, result.Changes.Count);
+        Assert.Equal(skip.EndsWith("Revenue", StringComparison.Ordinal) ? 0 : 1, result.Skipped.Count);
     }
 
     [Fact]

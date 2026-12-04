@@ -18,6 +18,12 @@ internal enum TypeNameState
     Taken
 }
 
+/// <summary>A property of a model, where it is written.</summary>
+/// <param name="Property">The property.</param>
+/// <param name="Declaring">The declaration that holds it: the model's, another part of it, or a base class's.</param>
+/// <param name="Base">The base class that declares it, for an inherited property; otherwise <see langword="null"/>.</param>
+internal sealed record ModelProperty(PropertyDeclarationSyntax Property, TypeDeclarationSyntax Declaring, INamedTypeSymbol? Base);
+
 /// <summary>
 /// What the compiler knows about a project's source: which attribute a name stands for, the value of a constant, the
 /// type behind a type name, and what a name resolves to where a model is declared.
@@ -207,7 +213,59 @@ internal sealed class ModelSemantics
             && record.GetAttributes().Any(a => a.AttributeClass?.Name is "DataverseEntityAttribute" or "DataverseEntity" or "EntitySetAttribute" or "EntitySet");
     }
 
+    // ───────── The declarations of a model ─────────
+
+    /// <summary>The type a declaration declares: one type for every part of a partial class.</summary>
+    public INamedTypeSymbol Symbol(TypeDeclarationSyntax type)
+        => Model(type).GetDeclaredSymbol(type) ?? throw new InvalidOperationException($"'{type.Identifier.ValueText}' declares no type.");
+
+    /// <summary>
+    /// The type and the base classes it has in the source, the type first, each with its declarations (several for a
+    /// partial class). A base class from a package or the framework is not in the source, and is passed over.
+    /// </summary>
+    public static IEnumerable<(INamedTypeSymbol Type, IReadOnlyList<TypeDeclarationSyntax> Declarations)> Hierarchy(INamedTypeSymbol model)
+    {
+        for (var type = model; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType?.OriginalDefinition)
+        {
+            var declarations = type.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<TypeDeclarationSyntax>().ToList();
+            if (declarations.Count > 0)
+                yield return (type, declarations);
+        }
+    }
+
+    /// <summary>
+    /// The properties the library reads from the type, wherever they are written: in each part of a partial class and
+    /// in its base classes. A public property that a derived class declares again (an override, a <c>new</c>) is given
+    /// once, as the derived class has it.
+    /// </summary>
+    public static IReadOnlyList<ModelProperty> Properties(INamedTypeSymbol model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<ModelProperty>();
+        foreach (var (type, declarations) in Hierarchy(model))
+        {
+            var inherited = !SymbolEqualityComparer.Default.Equals(type, model);
+            foreach (var declaration in declarations)
+            {
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    if (property.Modifiers.Any(SyntaxKind.PublicKeyword) && !names.Add(property.Identifier.ValueText))
+                        continue;
+
+                    properties.Add(new ModelProperty(property, declaration, inherited ? type : null));
+                }
+            }
+        }
+
+        return properties;
+    }
+
     // ───────── Names where a model is declared ─────────
+
+    /// <summary>"Dataverse.Fluent." when the library's attributes do not resolve by their name alone at <paramref name="at"/>; otherwise "".</summary>
+    public string DataverseQualifier(SyntaxNode at)
+        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: "DataverseColumnAttribute")
+            .Any(s => s is INamedTypeSymbol && s.ContainingNamespace?.ToDisplayString() == DataverseNamespace) ? "" : DataverseNamespace + ".";
 
     /// <summary>"System." when a type of the System namespace does not resolve by its name alone at <paramref name="at"/>; otherwise "".</summary>
     public string SystemQualifier(SyntaxNode at, string typeName)
