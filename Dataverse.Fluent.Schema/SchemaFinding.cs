@@ -94,7 +94,10 @@ public enum SchemaFixKind
     /// <see cref="SchemaFix.ReadOnlyFor"/> is not <see cref="DataverseOperation.None"/>, also add that
     /// <see cref="DataverseReadOnlyAttribute"/>: the lookup cannot be written by those operations.
     /// </summary>
-    MapAsLookup
+    MapAsLookup,
+
+    /// <summary>Set the logical name of <see cref="DataverseEntityAttribute"/> to <see cref="SchemaFix.LogicalName"/>.</summary>
+    SetLogicalName
 }
 
 /// <summary>
@@ -114,6 +117,9 @@ public sealed class SchemaFix
 
     /// <summary>The change in words, for example <c>set NavigationProperty = "new_RegionId"</c>.</summary>
     public string Description { get; }
+
+    /// <summary>The table's logical name to set, for <see cref="SchemaFixKind.SetLogicalName"/>.</summary>
+    public string? LogicalName { get; private init; }
 
     /// <summary>The entity set to set, for <see cref="SchemaFixKind.SetEntitySet"/>,
     /// <see cref="SchemaFixKind.SetLookupTargetEntitySet"/>,
@@ -139,6 +145,9 @@ public sealed class SchemaFix
 
     /// <inheritdoc />
     public override string ToString() => Description;
+
+    internal static SchemaFix SetLogicalName(string logicalName)
+        => new(SchemaFixKind.SetLogicalName, $"set the logical name to \"{logicalName}\"") { LogicalName = logicalName };
 
     internal static SchemaFix SetEntitySet(string entitySet)
         => new(SchemaFixKind.SetEntitySet, $"set the entity set to \"{entitySet}\"") { EntitySet = entitySet };

@@ -15,6 +15,12 @@ public static class SchemaCodes
     /// <summary>DVS003 (error): the model's mapping attributes are invalid, so the client cannot use it.</summary>
     public const string InvalidMapping = "DVS003";
 
+    /// <summary>
+    /// DVS004 (error): the model's logical name is the table's in another case (<c>Account</c> for <c>account</c>).
+    /// The client sends the name as the model writes it, where Dataverse compares names with their case. Fixable.
+    /// </summary>
+    public const string LogicalNameCaseMismatch = "DVS004";
+
     /// <summary>DVS005 (info): the live <c>$select</c> check could not run for the model.</summary>
     public const string SelectCheckSkipped = "DVS005";
 

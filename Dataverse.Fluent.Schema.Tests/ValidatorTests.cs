@@ -290,6 +290,33 @@ public class ValidatorTests
         Assert.Equal(SchemaSeverity.Error, finding.Severity);
     }
 
+    [DataverseEntity("Incident", "incident")]
+    public class LogicalNameInAnotherCase
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("nosuchcolumn")]
+        public string? Missing { get; set; }
+    }
+
+    // The metadata lookup may find the table whatever the case of the name, but the client sends the name as the model
+    // writes it (#228). The table is still checked: its entity set and its columns.
+    [Fact]
+    public async Task ALogicalNameInAnotherCase_IsReported_WithTheTablesName()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
+
+        var finding = Single(report, SchemaCodes.LogicalNameCaseMismatch);
+        Assert.Equal(SchemaSeverity.Error, finding.Severity);
+        Assert.Null(finding.Property);
+        Assert.Equal("The table's logical name is 'incident', not 'Incident': names are compared with their case.", finding.Message);
+        Assert.Equal((SchemaFixKind.SetLogicalName, "incident"), (finding.Fix!.Kind, finding.Fix.LogicalName));
+
+        Assert.Equal("The entity set of 'incident' is 'incidents', not 'incident'.", Single(report, SchemaCodes.EntitySetMismatch).Message);
+        Single(report, SchemaCodes.ColumnNotFound, nameof(LogicalNameInAnotherCase.Missing));
+    }
+
     [Fact]
     public async Task EntitySetMismatch_IsFixable()
     {

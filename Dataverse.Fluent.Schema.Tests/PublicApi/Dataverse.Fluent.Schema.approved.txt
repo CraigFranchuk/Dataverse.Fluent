@@ -74,6 +74,7 @@ namespace Dataverse.Fluent.Schema
         public const string EnumValueNotAnOption = "DVS014";
         public const string IncompatibleType = "DVS011";
         public const string InvalidMapping = "DVS003";
+        public const string LogicalNameCaseMismatch = "DVS004";
         public const string LookupMappedAsColumn = "DVS027";
         public const string LookupNavigationPropertyMismatch = "DVS021";
         public const string LookupNotFound = "DVS020";
@@ -111,6 +112,7 @@ namespace Dataverse.Fluent.Schema
         public string Description { get; }
         public string? EntitySet { get; }
         public Dataverse.Fluent.Schema.SchemaFixKind Kind { get; }
+        public string? LogicalName { get; }
         public string? LookupLogicalName { get; }
         public string? NavigationProperty { get; }
         public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
@@ -127,6 +129,7 @@ namespace Dataverse.Fluent.Schema
         SetLookupTarget = 4,
         SetReadOnly = 5,
         MapAsLookup = 6,
+        SetLogicalName = 7,
     }
     public sealed class SchemaLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.SchemaLookupTarget>
     {

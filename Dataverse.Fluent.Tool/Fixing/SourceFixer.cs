@@ -189,6 +189,9 @@ internal sealed class SourceFixer
         if (fix.Kind == SchemaFixKind.SetEntitySet)
             return SetEntitySet(declarations, fix);
 
+        if (fix.Kind == SchemaFixKind.SetLogicalName)
+            return SetLogicalName(declarations, fix);
+
         if (finding.Property is null)
             return (null, "the finding names no property.");
 
@@ -251,6 +254,17 @@ internal sealed class SourceFixer
     }
 
     // ───────── Fixes ─────────
+
+    private static (SourceFile? File, string? Reason) SetLogicalName(List<(SourceFile File, TypeDeclarationSyntax Type)> declarations, SchemaFix fix)
+    {
+        foreach (var (file, type) in declarations)
+        {
+            if (FindAttribute(type.AttributeLists, "DataverseEntity") is { } entity)
+                return (file, ReplaceStringArgument(file, entity, 0, fix.LogicalName!));
+        }
+
+        return (declarations[0].File, "the model has no [DataverseEntity] attribute in source (is it mapped by a resolver?).");
+    }
 
     private static (SourceFile? File, string? Reason) SetEntitySet(List<(SourceFile File, TypeDeclarationSyntax Type)> declarations, SchemaFix fix)
     {

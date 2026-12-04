@@ -956,6 +956,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Added: DVS004 (error), `SchemaCodes.LogicalNameCaseMismatch`: the model's logical name is the table's in another
+  case, such as `[DataverseEntity("Account", "accounts")]`
+  ([#228](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/228)). The validator found the table and compared
+  nothing, while the client sends the name as the model writes it, in `@odata.type`, FetchXML and a
+  `DataverseReference`. The finding carries the table's name and a fix, `SchemaFixKind.SetLogicalName` with the new
+  `SchemaFix.LogicalName`, which `dataverse-fluent fix` applies. The table's entity set and columns are still checked.
 - Fixed: a `string` property on a lookup read by its value name (`_ownerid_value`) or on a date column is no longer
   reported as an incompatible type (DVS011), and one on a uniqueidentifier column is no longer a lossy type (DVS012)
   ([#227](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/227)). Dataverse sends all three as JSON strings,
