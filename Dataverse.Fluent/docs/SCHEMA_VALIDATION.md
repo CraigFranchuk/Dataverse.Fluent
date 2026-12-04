@@ -128,9 +128,10 @@ foreach (var property in model.Properties)
 
 Each `ScaffoldedProperty` gives the column it matched, the type that holds it, whether the column can be empty,
 whether the type you passed fits, the lookup targets with their entity sets and navigation properties, and the
-operations the column cannot be written by. `TypeFits` judges the type as you declared it, the way the validator does:
-`typeof(int)` does not fit a column that can be empty, `typeof(int?)` does, and a type with its own `[JsonConverter]`
-always fits. A model written from the answer has no findings.
+operations the column cannot be written by. `TypeFits` says whether the type you declared is the one to keep, judged
+the way the validator does: `typeof(int)` does not fit a column that can be empty, `typeof(int?)` does, and a type with
+its own `[JsonConverter]` always fits. A `string` on an ID or a date column does not fit either: the validator accepts
+it with a hint (DVS018), and the typed form is the one to write. A model written from the answer has no findings.
 
 ## Findings
 
@@ -159,6 +160,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS015 | info | Options of the choice column that have no enum member. | |
 | DVS016 | error | The column is the display value of another one (`createdbyname`, `statecodename`, `customeridtype`). The Web API returns it as an annotation, such as `_createdby_value@OData.Community.Display.V1.FormattedValue`. | |
 | DVS017 | error | The property reads an annotation Dataverse does not return, such as a misspelled `prioritycode@OData.Community.Display.V1.FormatedValue`, so it is never filled. Reported for a name close to an annotation Dataverse returns on a column: the formatted value, and a lookup's `lookuplogicalname` and `associatednavigationproperty`. | |
+| DVS018 | info | A `string` holds a uniqueidentifier, a lookup's value or a date as its text. It works, but `Guid?`, `DateOnly?` or `DateTime?` holds the value as what it is. Not reported for a property with a `[JsonConverter]`. | With `fix --change-types`: the typed form |
 
 ### Lookups
 
@@ -211,7 +213,8 @@ The Web API types follow from the column types. Each row was checked against an 
 | Image | `Edm.Binary` | `byte[]` or `string` |
 
 `string` fits every column the Web API sends as a JSON string: an ID, a lookup's value and a date are read as their
-text, and written back in the same form. A property with a `[JsonConverter]` is not type-checked. Column types not in the table (file columns, for example) are
+text, and written back in the same form. On an ID or a date it gets a hint (DVS018) towards the typed form, which
+`scaffold` writes and `fix --change-types` makes. A property with a `[JsonConverter]` is not type-checked. Column types not in the table (file columns, for example) are
 not checked.
 
 ## What it does not check

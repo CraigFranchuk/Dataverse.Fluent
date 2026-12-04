@@ -53,8 +53,10 @@ internal sealed class ToolRunner(
             var project = await projects.ResolveAsync(settings, build: !settings.NoBuild, ct).ConfigureAwait(false);
             var (report, models) = await ValidateProjectAsync(settings, project, ct).ConfigureAwait(false);
 
-            var fixer = SourceFixer.Load(project.SourceFiles);
-            var plan = fixer.Plan(report.Findings);
+            // A type written by --change-types is qualified unless the project imports System, perhaps globally.
+            var globalUsings = settings.ChangeTypes ? (await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false)).GlobalUsings : [];
+            var fixer = SourceFixer.Load(project.SourceFiles, globalUsings);
+            var plan = fixer.Plan(report.Findings, settings.ChangeTypes);
             var baseDirectory = BaseDirectory(settings);
 
             // A fix whose file is held back was not applied.
@@ -83,6 +85,8 @@ internal sealed class ToolRunner(
             }
 
             ReportWriter.WriteFixes(output, plan, baseDirectory);
+            if (!settings.DryRun && plan.Outcomes.Any(o => o.Applied && o.Finding.Fix!.Kind == SchemaFixKind.SetType))
+                output.WriteLine("A changed type can break code that uses the property: build the project to find it.");
 
             var manual = report.Findings.Where(f => !applied.Contains(f)).ToList();
             var verb = settings.DryRun ? "can be fixed" : "fixed";

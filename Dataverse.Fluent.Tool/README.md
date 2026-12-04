@@ -48,7 +48,10 @@ dataverse-fluent fix src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.c
 - missing `[DataverseLookupTarget]`s, and targets with the wrong entity set or navigation property;
 - `[DataverseReadOnly]` on columns Dataverse sets itself;
 - a lookup mapped by its `_x_value` name, which becomes `[DataverseLookup]`, or `[DataverseReadOnly]` when Dataverse
-  sets the lookup itself (`createdby`).
+  sets the lookup itself (`createdby`);
+- with `--change-types` only: a `string` on an ID, a lookup's value or a date column (DVS018), which is declared as
+  `Guid?`, `DateOnly?` or `DateTime?`. A changed type can break code that uses the property, so without the option
+  these fixes are listed as not applied.
 
 It changes only string-literal attribute arguments, and puts each new attribute on its own line with the indentation of
 the code around it (or next to them, when a property's attributes are written on the property's own line). It keeps each file's encoding and line endings. `--dry-run` prints the changes as a diff and writes
@@ -107,7 +110,9 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
   table.
 - **Types:** a type that cannot hold its column, or holds it with loss, is replaced: `DateOnly?` for a date-only
   column, `decimal?` for money, `DataverseReference?` for a lookup to several tables, `List<int>?` for a multi-select
-  choice. A value type that is not nullable (`int`, `Guid`) is made nullable when its column can be empty, because
+  choice. A `string` on an ID or a date column becomes `Guid?`, `DateOnly?` or `DateTime?`: text holds the value, but
+  the typed form is the type that follows from the column. Pass `--skip Model.Property` for one that is text on
+  purpose. A value type that is not nullable (`int`, `Guid`) is made nullable when its column can be empty, because
   reading a record where it is empty fails; on a column Dataverse always fills, such as the primary key, it is kept. A
   type that already fits is kept as you wrote it, and so is a type of your own, such as an enum. Each change is listed,
   because it can break code that uses the property.
@@ -177,6 +182,7 @@ metadata and the tables the models map. The tool only reads; it never writes to 
 | `--no-build` | Use the existing build output |
 | `--dry-run` | `fix` only: print a diff and write nothing |
 | `--force` | `fix` only: write a file even when the check of its planned edit fails |
+| `--change-types` | `fix` only: also make the fixes that change a property's type (DVS018), such as `string` to `Guid?` |
 | `--verbose` | Print the stack trace of an unexpected error |
 
 `scaffold` takes `--url`, `--interactive`, `--tenant-id`, `--api-version`, `--type`, `--configuration`, `--framework`,

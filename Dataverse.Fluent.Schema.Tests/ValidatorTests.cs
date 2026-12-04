@@ -712,10 +712,53 @@ public class ValidatorTests
     }
 
     // Dataverse sends an ID, a lookup's value and a date as JSON strings, and the client reads each into a string
-    // (#227): a mapping that works is not a finding.
+    // (#227): a mapping that works is not an error or a warning. It is a hint, with the type that holds the value (#241).
     [Fact]
-    public async Task AStringOnAnId_ALookupValue_OrADate_HasNoFindings()
-        => None(await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(IdsAndDatesAsText)));
+    public async Task AStringOnAnId_ALookupValue_OrADate_IsAHint_ToDeclareTheTypedForm()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(IdsAndDatesAsText));
+
+        Assert.All(report.Findings, f => Assert.Equal((SchemaCodes.StringOnTypedColumn, SchemaSeverity.Info), (f.Code, f.Severity)));
+        Assert.Equal(
+            [(nameof(IdsAndDatesAsText.Id), "Guid?"), (nameof(IdsAndDatesAsText.OwnerId), "Guid?"), (nameof(IdsAndDatesAsText.FollowUpBy), "DateTime?"), (nameof(IdsAndDatesAsText.DueDate), "DateOnly?")],
+            report.Findings.Select(f => (f.Property!.Name, f.Fix!.ClrType)));
+        Assert.All(report.Findings, f => Assert.Equal(SchemaFixKind.SetType, f.Fix!.Kind));
+
+        var id = Single(report, SchemaCodes.StringOnTypedColumn, nameof(IdsAndDatesAsText.Id));
+        Assert.Equal("'incidentid' is a uniqueidentifier column: string holds its text, Guid? holds its value.", id.Message);
+        Assert.Equal("declare it as Guid?", id.Fix!.Description);
+        Assert.Equal("'ownerid' is a lookup, read as an ID: string holds its text, Guid? holds its value.",
+            Single(report, SchemaCodes.StringOnTypedColumn, nameof(IdsAndDatesAsText.OwnerId)).Message);
+
+        // A hint never fails the run.
+        report.ThrowIfAny(SchemaSeverity.Warning);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class TextOnTextAndConverted
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("requestedroles")]
+        public string? Roles { get; set; }
+
+        [JsonPropertyName("followupby")]
+        [JsonConverter(typeof(DateTextConverter))]
+        public string? FollowUpBy { get; set; }
+    }
+
+    public sealed class DateTextConverter : JsonConverter<string>
+    {
+        public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) => reader.GetString();
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, string value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value);
+    }
+
+    // Text on a text column, on a multi-select choice, or behind a converter the model chose: nothing to hint at.
+    [Fact]
+    public async Task AStringOnText_OrWithAConverter_IsNoHint()
+        => None(await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(TextOnTextAndConverted)));
 
     [DataverseEntity("incident", "incidents")]
     public class Regarding

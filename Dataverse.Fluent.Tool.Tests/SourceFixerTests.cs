@@ -27,6 +27,13 @@ namespace Dataverse.Fluent.Tool.Tests.Fixtures
 
     public class SharedOnTask : SharedBase;
 
+    // Text on an ID and on a date, which a SetType fix declares as the typed form.
+    public class TextIds
+    {
+        public string? ExternalId { get; set; }
+        public string? FollowUpBy { get; set; }
+    }
+
     public class Outer
     {
         public class Inner
@@ -170,6 +177,63 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.DoesNotContain("CreateAndUpdate", text);
             Assert.True(plan.Outcomes[0].Applied);
             Assert.Equal("SharedBase.TicketNumber is inherited by SharedOnIncident as well, which needs a different change to it.", plan.Outcomes[1].NotAppliedBecause);
+        }
+
+        private static string TextIdsSource(string @using) => N($$"""
+            {{@using}}
+            namespace Dataverse.Fluent.Tool.Tests.Fixtures;
+
+            [Dataverse.Fluent.DataverseEntity("incident", "incidents")]
+            public class TextIds
+            {
+                [System.Text.Json.Serialization.JsonPropertyName("externalid")]
+                public string? ExternalId { get; set; }
+
+                public string FollowUpBy { get; set; }
+            }
+            """);
+
+        private static SchemaFinding[] TypeFindings =>
+        [
+            Finding<TextIds>(nameof(TextIds.ExternalId), SchemaFix.SetType("Guid?")),
+            Finding<TextIds>(nameof(TextIds.FollowUpBy), SchemaFix.SetType("DateTime?"))
+        ];
+
+        // A type change can break code that uses the property, which no attribute change can: it is made on request.
+        [Fact]
+        public void SetType_IsNotMade_UnlessTypesMayChange()
+        {
+            var source = TextIdsSource("using System;");
+            var (text, plan) = Fix(source, TypeFindings);
+
+            Assert.Equal(source, text);
+            Assert.All(plan.Outcomes, o => Assert.Equal("it changes the property's type, which can break code that uses it: run fix with --change-types to make it.", o.NotAppliedBecause));
+        }
+
+        [Theory]
+        [InlineData("using System;", "Guid?", "DateTime?")]
+        [InlineData("", "System.Guid?", "System.DateTime?")]
+        public void SetType_DeclaresTheTypedForm_QualifiedWhereSystemIsNotImported(string @using, string id, string date)
+        {
+            var fixer = SourceFixer.FromSource((Path, TextIdsSource(@using)));
+            var plan = fixer.Plan(TypeFindings, changeTypes: true);
+            var file = plan.Files[Path];
+
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied, o.NotAppliedBecause));
+            Assert.Null(file.Verify());
+            var text = file.Edited().ToString();
+            Assert.Contains($"    [System.Text.Json.Serialization.JsonPropertyName(\"externalid\")]\n    public {id} ExternalId {{ get; set; }}", text);
+            Assert.Contains($"    public {date} FollowUpBy {{ get; set; }}", text);
+        }
+
+        [Fact]
+        public void SetType_UsesTheProjectsGlobalUsings()
+        {
+            var fixer = SourceFixer.FromSource(["System"], (Path, TextIdsSource("")));
+
+            var text = fixer.Plan(TypeFindings, changeTypes: true).Files[Path].Edited().ToString();
+
+            Assert.Contains("public Guid? ExternalId", text);
         }
 
         [Fact]

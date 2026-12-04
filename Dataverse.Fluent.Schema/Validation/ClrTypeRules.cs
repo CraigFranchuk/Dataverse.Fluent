@@ -122,6 +122,28 @@ internal static class ClrTypeRules
         }
     }
 
+    /// <summary>
+    /// The type that holds the value of <paramref name="column"/> where <paramref name="propertyType"/> is a
+    /// <see cref="string"/> holding its text: <c>Guid</c> for a uniqueidentifier or a lookup's value, <c>DateOnly</c>
+    /// or <c>DateTime</c> for a date by its behaviour. <see langword="null"/> for any other column or type.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Check"/> accepts the string (#227). This is what the validator hints at (DVS018) and the scaffolder
+    /// writes, so that a model gets the type that follows from its column, as database scaffolding gives it (#241).
+    /// </remarks>
+    public static string? TypedForm(ColumnSchema column, Type propertyType)
+    {
+        if (propertyType != typeof(string) || column.IsMultiSelectChoice)
+            return null;
+
+        return column.AttributeType switch
+        {
+            "Uniqueidentifier" or "Lookup" or "Customer" or "Owner" => nameof(Guid),
+            "DateTime" => column.DateTimeBehavior == "DateOnly" ? nameof(DateOnly) : nameof(DateTime),
+            _ => null
+        };
+    }
+
     private static TypeProblem? CheckInteger(ColumnSchema column, Type type, string typeName)
     {
         var kind = column.IsChoice ? "choice" : "whole number";

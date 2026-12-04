@@ -125,6 +125,7 @@ internal static class Cli
         var noBuild = new Option<bool>("--no-build") { Description = "Use the existing build output." };
         var dryRun = new Option<bool>("--dry-run") { Description = "Print the changes as a diff and write nothing." };
         var force = new Option<bool>("--force") { Description = ForceDescription };
+        var changeTypes = new Option<bool>("--change-types") { Description = "Also make the fixes that change a property's type, such as string to Guid? on an ID column (DVS018). A changed type can break code that uses the property." };
         var verbose = new Option<bool>("--verbose") { Description = "Print the stack trace of an unexpected error." };
 
         var command = new Command(name, description) { target, url, interactive, tenant, apiVersion, types, resolver, ignore, warningsAsErrors, noSelect, configuration, framework, noBuild, verbose };
@@ -132,6 +133,7 @@ internal static class Cli
         {
             command.Add(dryRun);
             command.Add(force);
+            command.Add(changeTypes);
         }
 
         command.SetAction(async (parse, ct) =>
@@ -157,6 +159,7 @@ internal static class Cli
                 NoBuild = parse.GetValue(noBuild),
                 DryRun = fix && parse.GetValue(dryRun),
                 Force = fix && parse.GetValue(force),
+                ChangeTypes = fix && parse.GetValue(changeTypes),
                 Verbose = parse.GetValue(verbose)
             };
 

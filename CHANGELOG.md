@@ -956,6 +956,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Added: DVS018 (info), a `string` on a uniqueidentifier, a lookup read by its value name, or a date column. The
+  validator accepts the string (#227), and now names the type that holds the value: `Guid?`, or `DateOnly?` /
+  `DateTime?` by the column's behaviour. The finding carries a fix of the new kind `SchemaFixKind.SetType`, with the
+  type in the new `SchemaFix.ClrType`; it is the first fix that changes a type rather than an attribute
+  ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
+- **Breaking:** `ScaffoldedProperty.TypeFits` says whether the type given is the one to keep. It is now `false` for a
+  `string` on an ID or a date column, which the validator accepts with DVS018, so a scaffolded model gets the typed
+  form as it did before #227 ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
+- Tool: `dataverse-fluent scaffold` writes `Guid?`, `DateOnly?` or `DateTime?` for a `string` on an ID or a date column
+  again (`--skip Model.Property` keeps one that is text on purpose). `dataverse-fluent fix --change-types` makes the
+  DVS018 fix, qualifying `System.` where the file does not import it; without the option the fix is listed as not
+  applied, because a changed type can break code that uses the property
+  ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
 - Changed: a metadata response that is paged (it carries `@odata.nextLink`) makes validation and scaffolding throw
   `NotSupportedException`. The reader reads one page, and a second page would have been left out without a sign: a
   lookup on it would look like one with no targets

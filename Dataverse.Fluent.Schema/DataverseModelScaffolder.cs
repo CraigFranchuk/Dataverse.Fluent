@@ -96,7 +96,9 @@ public static class DataverseModelScaffolder
             ClrType = recommended?.Name,
             ClrTypeIsValueType = recommended?.IsValueType ?? false,
             // A column the rules do not know is left as the model has it.
-            TypeFits = property.Type is null ? null : Fits(column, property.Type, t => recommended is null || ClrTypeRules.Check(column, t) is null),
+            // A string on an ID or a date works, but is not the type to write (#241).
+            TypeFits = property.Type is null ? null
+                : Fits(column, property.Type, t => recommended is null || (ClrTypeRules.Check(column, t) is null && ClrTypeRules.TypedForm(column, t) is null)),
             CanBeEmpty = column.CanBeEmpty,
             ReadOnlyFor = readOnlyFor,
             IsChoice = column.IsChoice,
@@ -296,10 +298,12 @@ public sealed class ScaffoldedProperty
     public bool ClrTypeIsValueType { get; internal init; }
 
     /// <summary>
-    /// Whether the validator accepts the type given in the request for the column: <see langword="false"/> when it
-    /// must change to <see cref="ClrType"/>, and <see langword="null"/> when the request gave no type. A value type
-    /// that is not nullable does not fit a column that can be empty. A type with its own <c>[JsonConverter]</c> fits:
-    /// its converter decides what it holds.
+    /// Whether the type given in the request is the one to keep for the column: <see langword="false"/> when it should
+    /// change to <see cref="ClrType"/>, and <see langword="null"/> when the request gave no type. A type the validator
+    /// reports does not fit. Nor does a <see cref="string"/> on a uniqueidentifier, a lookup or a date column, which the
+    /// validator accepts but hints at (DVS018): the typed form holds the value. A value type that is not nullable does
+    /// not fit a column that can be empty. A type with its own <c>[JsonConverter]</c> fits: its converter decides what
+    /// it holds.
     /// </summary>
     public bool? TypeFits { get; internal init; }
 

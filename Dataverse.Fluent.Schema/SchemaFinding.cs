@@ -108,7 +108,13 @@ public enum SchemaFixKind
     MapAsLookup,
 
     /// <summary>Set the logical name of <see cref="DataverseEntityAttribute"/> to <see cref="SchemaFix.LogicalName"/>.</summary>
-    SetLogicalName
+    SetLogicalName,
+
+    /// <summary>
+    /// Declare the property as <see cref="SchemaFix.ClrType"/>. Unlike the other fixes, which change attributes, it
+    /// can break code that uses the property, so <c>dataverse-fluent fix</c> makes it only with <c>--change-types</c>.
+    /// </summary>
+    SetType
 }
 
 /// <summary>
@@ -131,6 +137,9 @@ public sealed class SchemaFix
 
     /// <summary>The table's logical name to set, for <see cref="SchemaFixKind.SetLogicalName"/>.</summary>
     public string? LogicalName { get; private init; }
+
+    /// <summary>The type to declare the property as, as C# writes it (<c>Guid?</c>), for <see cref="SchemaFixKind.SetType"/>.</summary>
+    public string? ClrType { get; private init; }
 
     /// <summary>The entity set to set, for <see cref="SchemaFixKind.SetEntitySet"/>,
     /// <see cref="SchemaFixKind.SetLookupTargetEntitySet"/>,
@@ -156,6 +165,9 @@ public sealed class SchemaFix
 
     /// <inheritdoc />
     public override string ToString() => Description;
+
+    internal static SchemaFix SetType(string clrType)
+        => new(SchemaFixKind.SetType, $"declare it as {clrType}") { ClrType = clrType };
 
     internal static SchemaFix SetLogicalName(string logicalName)
         => new(SchemaFixKind.SetLogicalName, $"set the logical name to \"{logicalName}\"") { LogicalName = logicalName };

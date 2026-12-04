@@ -93,6 +93,7 @@ namespace Dataverse.Fluent.Schema
         public const string RelatedTypeMismatch = "DVS032";
         public const string SelectCheckSkipped = "DVS005";
         public const string SentOnUpdate = "DVS040";
+        public const string StringOnTypedColumn = "DVS018";
         public const string TableNotFound = "DVS001";
         public const string UnknownLookupTarget = "DVS025";
     }
@@ -111,6 +112,7 @@ namespace Dataverse.Fluent.Schema
     }
     public sealed class SchemaFix
     {
+        public string? ClrType { get; }
         public string Description { get; }
         public string? EntitySet { get; }
         public Dataverse.Fluent.Schema.SchemaFixKind Kind { get; }
@@ -132,6 +134,7 @@ namespace Dataverse.Fluent.Schema
         SetReadOnly = 5,
         MapAsLookup = 6,
         SetLogicalName = 7,
+        SetType = 8,
     }
     public sealed class SchemaLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.SchemaLookupTarget>
     {

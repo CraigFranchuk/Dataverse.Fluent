@@ -42,6 +42,12 @@ internal sealed record ToolSettings
     /// </summary>
     public bool Force { get; init; }
 
+    /// <summary>
+    /// For <c>fix</c>: also make the fixes that change a property's type (<see cref="Schema.SchemaFixKind.SetType"/>),
+    /// which can break code that uses the property. Without it they are listed as not applied.
+    /// </summary>
+    public bool ChangeTypes { get; init; }
+
     /// <summary>Print the stack trace of an unexpected error.</summary>
     public bool Verbose { get; init; }
 
