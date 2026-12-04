@@ -21,7 +21,10 @@ public static class SchemaCodes
     /// </summary>
     public const string LogicalNameCaseMismatch = "DVS004";
 
-    /// <summary>DVS005 (info): the live <c>$select</c> check could not run for the model.</summary>
+    /// <summary>
+    /// DVS005 (info): the live <c>$select</c> check could not run for the model, because the caller cannot read the
+    /// table or the table rejects every retrieve by ID.
+    /// </summary>
     public const string SelectCheckSkipped = "DVS005";
 
     /// <summary>DVS010 (error): the column does not exist on the table.</summary>

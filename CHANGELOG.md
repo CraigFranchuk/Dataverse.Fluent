@@ -956,6 +956,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Changed: a live `$select` check that fails with anything but 401 or 403 now throws the `DataverseException`
+  ([#231](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/231)). A 429, 500 or 503 on the retrieve was
+  reported as DVS005 (info) and the check skipped, so `ThrowIfAny()` passed or failed depending on whether the
+  environment was busy. A failed metadata request already threw. DVS005 is still reported when the caller cannot read
+  the table (401 or 403), and when the table rejects every retrieve by ID.
 - Fixed: a table read that failed could leave a metadata request running after `ValidateAsync` or `ScaffoldAsync` had
   thrown ([#230](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/230)). The lookups and date behaviours of a
   table are read together; when one failed, the exception left while the other was still running, and that request

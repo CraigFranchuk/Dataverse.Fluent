@@ -127,7 +127,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS002 | error | The model's entity set is not its table's (`[DataverseEntity("account", "account")]`). | Yes |
 | DVS003 | error | The model's mapping attributes are invalid (for example `[DataverseLookup]` on a `string`, or two properties mapped to one name), the model cannot be read (an attribute rejects its arguments, or a property's type cannot be loaded), or the type is not mapped to a table. | |
 | DVS004 | error | The model's logical name is the table's in another case (`[DataverseEntity("Account", "accounts")]`). The client sends the name as written, in `@odata.type`, FetchXML and a `DataverseReference`, where Dataverse compares names with their case. | Yes |
-| DVS005 | info | The live `$select` check could not run, for example because the caller cannot read the table, or because the table answers a retrieve by ID with HTTP 400 whatever it selects. | |
+| DVS005 | info | The live `$select` check could not run: the caller cannot read the table (HTTP 401 or 403), or the table answers a retrieve by ID with HTTP 400 whatever it selects. Any other failure of the retrieve, such as 429 or 503, is thrown as a `DataverseException`, as a failed metadata request is. | |
 
 ### Columns
 
