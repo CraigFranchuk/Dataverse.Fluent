@@ -140,6 +140,20 @@ namespace Dataverse.Fluent.Tool.Tests
         }
 
         [Fact]
+        public void SetLogicalName_ChangesTheEntityAttribute_AndAppliesWithSetEntitySet()
+        {
+            var source = Model.Replace("[DataverseEntity(\"incident\", ", "[DataverseEntity(\"Incident\", ", StringComparison.Ordinal);
+            Assert.NotEqual(Model, source);
+
+            var (text, plan) = Fix(source,
+                Finding<Incident>(null, SchemaFix.SetLogicalName("incident")),
+                Finding<Incident>(null, SchemaFix.SetEntitySet("incidents")));
+
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied));
+            Assert.Contains("[DataverseEntity(\"incident\", \"incidents\")]", text);
+        }
+
+        [Fact]
         public void LookupFixes_ChangeOnlyTheLiterals()
         {
             var (text, _) = Fix(Model,

@@ -95,10 +95,20 @@ internal sealed class ModelChecker
                 return null;
             }
 
+            // The table was found under the model's name, which the metadata lookup and the reader's cache may match
+            // without case. The client sends the name as the model writes it (in @odata.type, FetchXML and a
+            // DataverseReference), so it must be the table's own (#228).
+            if (!string.Equals(table.LogicalName, logicalName, StringComparison.Ordinal))
+            {
+                Add(SchemaCodes.LogicalNameCaseMismatch, SchemaSeverity.Error, null,
+                    $"The table's logical name is '{table.LogicalName}', not '{logicalName}': names are compared with their case.",
+                    fix: SchemaFix.SetLogicalName(table.LogicalName));
+            }
+
             if (!string.Equals(table.EntitySetName, mapping.EntitySet, StringComparison.Ordinal))
             {
                 Add(SchemaCodes.EntitySetMismatch, SchemaSeverity.Error, null,
-                    $"The entity set of '{logicalName}' is '{table.EntitySetName}', not '{mapping.EntitySet}'.",
+                    $"The entity set of '{table.LogicalName}' is '{table.EntitySetName}', not '{mapping.EntitySet}'.",
                     fix: SchemaFix.SetEntitySet(table.EntitySetName));
             }
 
