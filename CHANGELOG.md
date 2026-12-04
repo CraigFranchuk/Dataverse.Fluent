@@ -956,6 +956,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: DVS027 (a lookup mapped as a plain column) suggested `[DataverseLookup("new_regionid", "new_regions")]`
+  without the navigation property, so following it gave DVS021 on the next run
+  ([#229](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/229)). For a lookup to one table on a `Guid`, the
+  finding now carries the fix DVS028 has, `SchemaFixKind.MapAsLookup`, with the entity set, the navigation property,
+  and `[DataverseReadOnly]` for the operations the lookup cannot be written by; its text comes from the fix, and
+  `Suggestion` is `null`. `dataverse-fluent fix` applies it: it replaces a `[JsonPropertyName]` or `[DataverseColumn]`
+  that names the lookup, or adds the attribute to a property mapped by its own name. On another type the same mapping
+  is the suggestion, with "Declare it as Guid?".
 - Added: DVS004 (error), `SchemaCodes.LogicalNameCaseMismatch`: the model's logical name is the table's in another
   case, such as `[DataverseEntity("Account", "accounts")]`
   ([#228](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/228)). The validator found the table and compared

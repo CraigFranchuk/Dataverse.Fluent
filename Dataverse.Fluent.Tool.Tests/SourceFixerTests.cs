@@ -281,6 +281,27 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.DoesNotContain("_subjectid_value", text);
         }
 
+        // DVS027: the property is mapped as a column under the lookup's own name, in an attribute or by its own name.
+        [Fact]
+        public void MapAsLookup_ReplacesAMappingByTheLookupsOwnName_OrAddsOne()
+        {
+            var byAttribute = Model.Replace("[JsonPropertyName(\"_subjectid_value\")]", "[DataverseColumn(\"subjectid\")]", StringComparison.Ordinal);
+            var byName = Model.Replace("    [JsonPropertyName(\"_subjectid_value\")]\n", "", StringComparison.Ordinal);
+            var byConstant = Model.Replace("[JsonPropertyName(\"_subjectid_value\")]", "[JsonPropertyName(Sets.Contacts)]", StringComparison.Ordinal);
+            Assert.True(byAttribute != Model && byName != Model && byConstant != Model);
+            var finding = Finding<Incident>(nameof(Incident.SubjectId), SchemaFix.MapAsLookup("subjectid", "subjects", "new_SubjectId", DataverseOperation.Update));
+
+            const string Expected = "    [DataverseReadOnly(DataverseOperation.Update)]\n    [DataverseLookup(\"subjectid\", \"subjects\", NavigationProperty = \"new_SubjectId\")]\n    public Guid? SubjectId";
+            Assert.Contains(Expected, Fix(byAttribute, finding).Text);
+            Assert.Contains(Expected, Fix(byName, finding).Text);
+
+            // A name the tool cannot read is not replaced, and no second mapping is added next to it.
+            var (text, plan) = Fix(byConstant, finding);
+            Assert.Equal(byConstant, text);
+            Assert.Equal("no [JsonPropertyName] or [DataverseColumn] with the string literal \"_subjectid_value\" or \"subjectid\" was found.",
+                Assert.Single(plan.Outcomes).NotAppliedBecause);
+        }
+
         [Fact]
         public void MapAsLookup_OfALookupThatCannotBeUpdated_AlsoMarksItReadOnly()
         {

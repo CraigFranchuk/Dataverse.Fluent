@@ -334,18 +334,30 @@ internal sealed class SourceFixer
 
     private string? MapAsLookup(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
     {
+        // The property reads the lookup by its value name (DVS028), or is mapped as a column under the lookup's own
+        // name (DVS027), in an attribute or by its own name.
         var valueName = $"_{fix.LookupLogicalName}_value";
-        var mapped = property.AttributeLists.SelectMany(l => l.Attributes)
-            .FirstOrDefault(a => (IsNamed(a, "JsonPropertyName") || IsNamed(a, "DataverseColumn")) && StringArgument(a, 0) == valueName);
-        if (mapped is null)
-            return $"no [JsonPropertyName(\"{valueName}\")] or [DataverseColumn(\"{valueName}\")] with a string literal was found.";
+        var mappings = property.AttributeLists.SelectMany(l => l.Attributes)
+            .Where(a => IsNamed(a, "JsonPropertyName") || IsNamed(a, "DataverseColumn")).ToList();
+        var mapped = mappings.FirstOrDefault(a => StringArgument(a, 0) is { } name && (name == valueName || name == fix.LookupLogicalName));
+        if (mapped is null && mappings.Count > 0)
+            return $"no [JsonPropertyName] or [DataverseColumn] with the string literal \"{valueName}\" or \"{fix.LookupLogicalName}\" was found.";
 
         var navigation = fix.NavigationProperty == fix.LookupLogicalName ? "" : $", NavigationProperty = {Literal(fix.NavigationProperty!)}";
         var replacement = $"{QualifierFor(file, property)}DataverseLookup({Literal(fix.LookupLogicalName!)}, {Literal(fix.EntitySet!)}{navigation})";
-        if (Change(file, mapped.Span, replacement) is { } conflict)
-            return conflict;
+        if (mapped is not null)
+        {
+            if (Change(file, mapped.Span, replacement) is { } conflict)
+                return conflict;
 
-        return fix.ReadOnlyFor == DataverseOperation.None ? null : SetReadOnly(file, property, fix.ReadOnlyFor);
+            return fix.ReadOnlyFor == DataverseOperation.None ? null : SetReadOnly(file, property, fix.ReadOnlyFor);
+        }
+
+        // Mapped by its own name: the attribute is added, after the read-only marker when that is added too.
+        if (fix.ReadOnlyFor != DataverseOperation.None && SetReadOnly(file, property, fix.ReadOnlyFor) is { } problem)
+            return problem;
+
+        return InsertLinesBefore(file, property, [$"[{replacement}]"]);
     }
 
     private static string? WithAttribute(SourceFile file, PropertyDeclarationSyntax property, string name, Func<AttributeSyntax, string?> edit)
