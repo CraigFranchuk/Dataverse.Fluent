@@ -69,12 +69,12 @@ public class ScaffolderTests
         var customer = model.Properties[0];
         Assert.Equal((ScaffoldedPropertyKind.PolymorphicLookup, "DataverseReference", false), (customer.Kind, customer.ClrType, customer.TypeFits));
         Assert.Equal(
-            [new ScaffoldedLookupTarget("account", "accounts", "customerid_account"), new ScaffoldedLookupTarget("contact", "contacts", "customerid_contact")],
+            [new SchemaLookupTarget("account", "accounts", "customerid_account"), new SchemaLookupTarget("contact", "contacts", "customerid_contact")],
             customer.Targets);
 
         var contact = model.Properties[1];
         Assert.Equal((ScaffoldedPropertyKind.Lookup, "Guid", true), (contact.Kind, contact.ClrType, contact.TypeFits));
-        Assert.Equal(new ScaffoldedLookupTarget("contact", "contacts", "primarycontactid"), Assert.Single(contact.Targets));
+        Assert.Equal(new SchemaLookupTarget("contact", "contacts", "primarycontactid"), Assert.Single(contact.Targets));
 
         // A property that is already a DataverseReference stays one, with its single target.
         Assert.Equal((ScaffoldedPropertyKind.PolymorphicLookup, true), (model.Properties[2].Kind, model.Properties[2].TypeFits));

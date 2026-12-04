@@ -639,9 +639,10 @@ public class ValidatorTests
     {
         var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(PolymorphicMistakes), typeof(PolymorphicWrongTargets));
 
-        var missing = Single(report, SchemaCodes.MissingLookupTarget, nameof(PolymorphicMistakes.MissingContact)).Fix!;
-        Assert.Equal((SchemaFixKind.AddLookupTarget, "contact", "contacts", "customerid_contact"),
-            (missing.Kind, missing.TargetLogicalName, missing.EntitySet, missing.NavigationProperty));
+        var missing = Single(report, SchemaCodes.MissingLookupTarget, nameof(PolymorphicMistakes.MissingContact));
+        Assert.Equal("'customerid' can also point at contact; a retrieved record pointing at it cannot be written back.", missing.Message);
+        Assert.Equal(SchemaFixKind.AddLookupTargets, missing.Fix!.Kind);
+        Assert.Equal([new SchemaLookupTarget("contact", "contacts", "customerid_contact")], missing.Fix.Targets);
 
         var wrong = Single(report, SchemaCodes.LookupTargetMismatch, nameof(PolymorphicWrongTargets.WrongTargets));
         Assert.Equal("Target account of 'customerid': its entity set is 'accounts', not 'account', and it is written through 'customerid_account', not 'customerid'.", wrong.Message);
@@ -650,6 +651,53 @@ public class ValidatorTests
 
         Assert.Equal("'customerid' cannot point at lead; it can point at account, contact.",
             Single(report, SchemaCodes.UnknownLookupTarget, nameof(PolymorphicWrongTargets.WrongTargets)).Message);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class Regarding
+    {
+        [DataverseLookup("regardingobjectid")]
+        [DataverseLookupTarget("account", "accounts", "regardingobjectid_account")]
+        public DataverseReference? RegardingObjectId { get; set; }
+    }
+
+    private static readonly string[] Regardable = ["account", "contact", "task", "knowledgearticle", "new_region", "lead", "queue", "team"];
+
+    private static FakeEnvironment RegardingEnvironment(int targets)
+    {
+        var environment = new FakeEnvironment();
+        var incident = environment.Table("incident", "incidents").Column("incidentid", "Uniqueidentifier");
+        incident.Lookup("regardingobjectid", "Lookup", [.. Regardable.Take(targets).Select(t => (t, $"regardingobjectid_{t}"))]);
+        foreach (var table in Regardable.Take(targets))
+            environment.Table(table, table + "s").Column(table + "id", "Uniqueidentifier");
+        return environment;
+    }
+
+    // One mapping decision is one warning, however many tables the environment lets the lookup point at (#225).
+    [Fact]
+    public async Task ALookupMissingSeveralTargets_IsOneFinding_ThatNamesThemAndAddsThemAll()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false };
+
+        var finding = Assert.Single((await RegardingEnvironment(5).ValidateAsync(options, typeof(Regarding))).Findings);
+
+        Assert.Equal((SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning), (finding.Code, finding.Severity));
+        Assert.Equal("'regardingobjectid' can also point at contact, task, knowledgearticle and new_region; " +
+            "a retrieved record pointing at one of them cannot be written back.", finding.Message);
+        Assert.Equal(
+            [
+                new SchemaLookupTarget("contact", "contacts", "regardingobjectid_contact"),
+                new SchemaLookupTarget("task", "tasks", "regardingobjectid_task"),
+                new SchemaLookupTarget("knowledgearticle", "knowledgearticles", "regardingobjectid_knowledgearticle"),
+                new SchemaLookupTarget("new_region", "new_regions", "regardingobjectid_new_region")
+            ],
+            finding.Fix!.Targets);
+        Assert.StartsWith("add [DataverseLookupTarget(\"contact\", \"contacts\", \"regardingobjectid_contact\")], [DataverseLookupTarget(\"task\",", finding.Fix.Description);
+
+        // Past five names the message counts the rest; the fix still carries every target.
+        var many = Assert.Single((await RegardingEnvironment(8).ValidateAsync(options, typeof(Regarding))).Findings);
+        Assert.StartsWith("'regardingobjectid' can also point at contact, task, knowledgearticle, new_region and 3 more;", many.Message);
+        Assert.Equal(7, many.Fix!.Targets.Count);
     }
 
     [DataverseEntity("incident", "incidents")]

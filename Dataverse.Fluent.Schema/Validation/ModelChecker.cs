@@ -394,6 +394,17 @@ internal sealed class ModelChecker
         CheckNullable(column, member);
     }
 
+    // "contact", "contact and task", "contact, task and lead", and past five names "contact, task, lead, queue and 12 more".
+    private static string Listed(List<string> names)
+    {
+        const int Most = 5;
+        if (names.Count == 1)
+            return names[0];
+        if (names.Count <= Most)
+            return $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+        return $"{string.Join(", ", names.Take(Most - 1))} and {names.Count - Most + 1} more";
+    }
+
     private async Task CheckPolymorphicLookupAsync(TableSchema table, DataverseMemberMapping member, CancellationToken ct)
     {
         var lookup = member.Lookup!;
@@ -404,17 +415,28 @@ internal sealed class ModelChecker
         var sets = await _reader.GetEntitySetsAsync(column.Targets.Concat(member.Targets.Select(t => t.LogicalName)), ct).ConfigureAwait(false);
         var mapped = member.Targets.ToDictionary(t => t.LogicalName, StringComparer.OrdinalIgnoreCase);
 
+        // One finding for the property, however many tables it leaves out: a regarding lookup can point at every table
+        // enabled for activities, and how many that is depends on the environment (#225).
+        var missing = column.Targets.Where(t => !mapped.ContainsKey(t)).ToList();
+        if (missing.Count > 0)
+        {
+            var addable = missing
+                .Select(t => (Table: t, Set: sets[t], Navigation: table.NavigationPropertyFor(lookup.LogicalName, t)))
+                .Where(t => t.Set is not null && t.Navigation is not null)
+                .Select(t => new SchemaLookupTarget(t.Table, t.Set!, t.Navigation!))
+                .ToList();
+
+            Add(SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning, member.Property,
+                $"'{lookup.LogicalName}' can also point at {Listed(missing)}; a retrieved record pointing at {(missing.Count == 1 ? "it" : "one of them")} cannot be written back.",
+                fix: addable.Count > 0 ? SchemaFix.AddLookupTargets(addable) : null);
+        }
+
         foreach (var target in column.Targets)
         {
             var entitySet = sets[target];
             var navigation = table.NavigationPropertyFor(lookup.LogicalName, target);
             if (!mapped.TryGetValue(target, out var declared))
-            {
-                Add(SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning, member.Property,
-                    $"'{lookup.LogicalName}' can also point at {target}; a retrieved record pointing at it cannot be written back.",
-                    fix: entitySet is not null && navigation is not null ? SchemaFix.AddLookupTarget(target, entitySet, navigation) : null);
                 continue;
-            }
 
             var problems = new List<string>();
             if (entitySet is not null && !string.Equals(entitySet, declared.EntitySet, StringComparison.Ordinal))

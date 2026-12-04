@@ -143,8 +143,8 @@ public class SchemaValidatorTests(DataverseTestFixture fixture)
         Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(BrokenIncident.CreatedBy));
 
         var contact = Single(report, nameof(BrokenIncident.CustomerId), SchemaCodes.MissingLookupTarget).Fix!;
-        Assert.Equal((SchemaFixKind.AddLookupTarget, "contact", "contacts", "customerid_contact"),
-            (contact.Kind, contact.TargetLogicalName, contact.EntitySet, contact.NavigationProperty));
+        Assert.Equal(SchemaFixKind.AddLookupTargets, contact.Kind);
+        Assert.Equal([new SchemaLookupTarget("contact", "contacts", "customerid_contact")], contact.Targets);
 
         Assert.Equal("contacts", Single(report, nameof(BrokenIncident.PrimaryContactId), SchemaCodes.LookupTargetEntitySetMismatch).Fix!.EntitySet);
         Assert.Equal("primarycontactid", Single(report, nameof(BrokenIncident.PrimaryContactId), SchemaCodes.LookupNavigationPropertyMismatch).Fix!.NavigationProperty);

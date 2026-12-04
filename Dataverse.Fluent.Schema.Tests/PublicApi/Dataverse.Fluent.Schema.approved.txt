@@ -24,13 +24,6 @@ namespace Dataverse.Fluent.Schema
         public string? LogicalName { get; init; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.ScaffoldProperty> Properties { get; init; }
     }
-    public sealed class ScaffoldedLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.ScaffoldedLookupTarget>
-    {
-        public ScaffoldedLookupTarget(string LogicalName, string EntitySet, string NavigationProperty) { }
-        public string EntitySet { get; init; }
-        public string LogicalName { get; init; }
-        public string NavigationProperty { get; init; }
-    }
     public sealed class ScaffoldedModel
     {
         public string? EntitySet { get; }
@@ -60,7 +53,7 @@ namespace Dataverse.Fluent.Schema
         public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
         public string? SchemaName { get; }
         public string? Suggestion { get; }
-        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.ScaffoldedLookupTarget> Targets { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.SchemaLookupTarget> Targets { get; }
         public bool? TypeFits { get; }
     }
     public enum ScaffoldedPropertyKind
@@ -120,6 +113,7 @@ namespace Dataverse.Fluent.Schema
         public string? NavigationProperty { get; }
         public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
         public string? TargetLogicalName { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.SchemaLookupTarget> Targets { get; }
         public override string ToString() { }
     }
     public enum SchemaFixKind
@@ -127,10 +121,17 @@ namespace Dataverse.Fluent.Schema
         SetEntitySet = 0,
         SetLookupTargetEntitySet = 1,
         SetLookupNavigationProperty = 2,
-        AddLookupTarget = 3,
+        AddLookupTargets = 3,
         SetLookupTarget = 4,
         SetReadOnly = 5,
         MapAsLookup = 6,
+    }
+    public sealed class SchemaLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.SchemaLookupTarget>
+    {
+        public SchemaLookupTarget(string LogicalName, string EntitySet, string NavigationProperty) { }
+        public string EntitySet { get; init; }
+        public string LogicalName { get; init; }
+        public string NavigationProperty { get; init; }
     }
     public sealed class SchemaReport
     {

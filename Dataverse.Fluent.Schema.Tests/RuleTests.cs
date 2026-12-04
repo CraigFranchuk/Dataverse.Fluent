@@ -299,7 +299,11 @@ public class RuleTests
     {
         Assert.Equal("set the entity set to \"accounts\"", SchemaFix.SetEntitySet("accounts").ToString());
         Assert.Equal("add [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")]",
-            SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact").Description);
+            SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact")).Description);
+        Assert.Equal("add [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")], [DataverseLookupTarget(\"lead\", \"leads\", \"customerid_lead\")]",
+            SchemaFix.AddLookupTargets(
+                new SchemaLookupTarget("contact", "contacts", "customerid_contact"),
+                new SchemaLookupTarget("lead", "leads", "customerid_lead")).Description);
         Assert.Equal("map it with [DataverseLookup(\"primarycontactid\", \"contacts\")]",
             SchemaFix.MapAsLookup("primarycontactid", "contacts", "primarycontactid").Description);
     }

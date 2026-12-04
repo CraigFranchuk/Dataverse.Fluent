@@ -109,7 +109,7 @@ public static class DataverseModelScaffolder
         var targets = column.Targets
             .Select(t => (Table: t, Set: sets[t], Navigation: table.NavigationPropertyFor(column.LogicalName, t)))
             .Where(t => t.Set is not null && t.Navigation is not null)
-            .Select(t => new ScaffoldedLookupTarget(t.Table, t.Set!, t.Navigation!))
+            .Select(t => new SchemaLookupTarget(t.Table, t.Set!, t.Navigation!))
             .ToList();
         if (targets.Count == 0)
         {
@@ -285,7 +285,7 @@ public sealed class ScaffoldedProperty
     /// The tables a lookup can point at, each with its entity set and navigation property. One entry for
     /// <see cref="ScaffoldedPropertyKind.Lookup"/>; empty for a column.
     /// </summary>
-    public IReadOnlyList<ScaffoldedLookupTarget> Targets { get; internal init; } = [];
+    public IReadOnlyList<SchemaLookupTarget> Targets { get; internal init; } = [];
 
     /// <summary>Whether the column is a choice, which an enum can hold in place of <c>int</c>.</summary>
     public bool IsChoice { get; internal init; }
@@ -307,7 +307,7 @@ public sealed class ScaffoldedProperty
 /// <param name="LogicalName">The table's logical name.</param>
 /// <param name="EntitySet">The table's entity set.</param>
 /// <param name="NavigationProperty">The navigation property the lookup is bound through for this table.</param>
-public sealed record ScaffoldedLookupTarget(string LogicalName, string EntitySet, string NavigationProperty);
+public sealed record SchemaLookupTarget(string LogicalName, string EntitySet, string NavigationProperty);
 
 /// <summary>An option of a choice column.</summary>
 /// <param name="Value">The option's value.</param>
