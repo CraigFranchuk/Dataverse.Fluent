@@ -123,7 +123,10 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
   purpose. A value type that is not nullable (`int`, `Guid`) is made nullable when its column can be empty, because
   reading a record where it is empty fails; on a column Dataverse always fills, such as the primary key, it is kept. A
   type that already fits is kept as you wrote it, and so is a type of your own, such as an enum. Each change is listed,
-  because it can break code that uses the property.
+  because it can break code that uses the property. An initializer that only stood for "no value" in the old type
+  (`= ""`, `= string.Empty`, `= null!`, a literal) is removed with the type, since it would no longer compile. Over
+  any other initializer (`= Defaults.Id`) the type is not changed, and the property is listed as left with the reason.
+  `fix --change-types` treats an initializer the same way.
 - **Read-only markers:** `[DataverseReadOnly]` is added for columns Dataverse sets itself or that cannot be updated.
 - **Entity set:** filled in or corrected on `[DataverseEntity]`. One given as a constant is read but not rewritten: a
   wrong value is reported.

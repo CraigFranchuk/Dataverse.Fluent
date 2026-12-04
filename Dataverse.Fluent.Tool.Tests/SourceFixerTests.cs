@@ -226,6 +226,43 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.Contains($"    public {date} FollowUpBy {{ get; set; }}", text);
         }
 
+        // Left behind, the initializer of the old type does not compile: Guid? ExternalId { get; set; } = ""; (#260)
+        [Theory]
+        [InlineData("= \"\";")]
+        [InlineData("= string.Empty;")]
+        [InlineData("= null!;")]
+        [InlineData("= default!;")]
+        [InlineData("=\n        \"\";")]
+        public void SetType_RemovesAnInitializerThatStoodForNoValue(string initializer)
+        {
+            var source = TextIdsSource("using System;").Replace("ExternalId { get; set; }", "ExternalId { get; set; } " + initializer, StringComparison.Ordinal);
+            var fixer = SourceFixer.FromSource((Path, source));
+            var plan = fixer.Plan(TypeFindings, changeTypes: true);
+
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied, o.NotAppliedBecause));
+            Assert.Null(plan.Files[Path].Verify());
+            Assert.Equal(
+                TextIdsSource("using System;").Replace("string? ExternalId", "Guid? ExternalId", StringComparison.Ordinal).Replace("string FollowUpBy", "DateTime? FollowUpBy", StringComparison.Ordinal),
+                plan.Files[Path].Edited().ToString());
+        }
+
+        // A value of the old type that the tool cannot rewrite: the type stays, and the outcome says why.
+        [Fact]
+        public void SetType_IsNotMade_OverAnInitializerItCannotRewrite()
+        {
+            var source = TextIdsSource("using System;").Replace("ExternalId { get; set; }", "ExternalId { get; set; } = Defaults.Id;", StringComparison.Ordinal);
+            var fixer = SourceFixer.FromSource((Path, source));
+            var plan = fixer.Plan(TypeFindings, changeTypes: true);
+
+            Assert.Equal(
+                "its initializer, = Defaults.Id, was written for string? and would not compile with Guid?: change the type and the initializer by hand.",
+                plan.Outcomes[0].NotAppliedBecause);
+            Assert.True(plan.Outcomes[1].Applied);
+            var text = plan.Files[Path].Edited().ToString();
+            Assert.Contains("public string? ExternalId { get; set; } = Defaults.Id;", text);
+            Assert.Contains("public DateTime? FollowUpBy", text);
+        }
+
         [Fact]
         public void SetType_UsesTheProjectsGlobalUsings()
         {

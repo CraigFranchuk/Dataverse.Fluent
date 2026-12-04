@@ -283,6 +283,65 @@ public class ScaffoldTests : IDisposable
         Assert.Empty(result.Misses);
     }
 
+    // ───────── A type change and the property's initializer (#260) ─────────
+
+    // = "" is how a non-nullable string is declared with nullable reference types on. Kept under the new type, the
+    // declaration itself did not compile: public Guid? IncidentId { get; set; } = "";
+    [Theory]
+    [InlineData("string IncidentId { get; set; } = \"\";", "Guid? IncidentId { get; set; }", "type string -> Guid? (initializer = \"\" removed)")]
+    [InlineData("string IncidentId { get; set; } = string.Empty;", "Guid? IncidentId { get; set; }", "type string -> Guid? (initializer = string.Empty removed)")]
+    [InlineData("string IncidentId { get; set; } = null!;", "Guid? IncidentId { get; set; }", "type string -> Guid? (initializer = null! removed)")]
+    [InlineData("double Revenue { get; set; } = 0.0; // none yet", "decimal? Revenue { get; set; } // none yet", "type double -> decimal? (initializer = 0.0 removed)")]
+    [InlineData("double Revenue { get; set; } = -1;", "decimal? Revenue { get; set; }", "type double -> decimal? (initializer = -1 removed)")]
+    // Still what it was, made nullable: the initializer compiles as it is.
+    [InlineData("int PriorityCode { get; set; } = 2;", "int? PriorityCode { get; set; } = 2;", "type int -> int?")]
+    public async Task ATypeChange_TakesAnInitializerOfTheOldTypeWithIt(string declared, string expected, string note)
+    {
+        var (text, result) = await ScaffoldAsync($$"""
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public {{declared}}
+            }
+            """);
+
+        Assert.Contains($"    public {expected}\n", text);
+        Assert.EndsWith(note, Assert.Single(result.Changes).Description, StringComparison.Ordinal);
+        Assert.Empty(result.Skipped);
+    }
+
+    // The tool does not know what Defaults.Id should become: the type is kept and the property listed, and its
+    // mapping and read-only marker are still written. No enum is written for a property that does not take it.
+    [Fact]
+    public async Task ATypeChange_IsNotMade_OverAnInitializerItCannotRewrite()
+    {
+        var (text, result) = await ScaffoldAsync("""
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public string IncidentId { get; set; } = Defaults.Id;
+
+                public int PriorityCode { get; set; } = Defaults.Priority;
+            }
+            """, enums: true);
+
+        Assert.Contains("    [DataverseReadOnly(DataverseOperation.Update)]\n    [DataverseColumn(\"incidentid\")]\n    public string IncidentId { get; set; } = Defaults.Id;", text);
+        Assert.Contains("    [DataverseColumn(\"prioritycode\")]\n    public int PriorityCode { get; set; } = Defaults.Priority;", text);
+        Assert.DoesNotContain("enum", text);
+        Assert.All(result.Changes, c => Assert.False(c.TypeChanged));
+        Assert.Empty(result.Misses);
+        Assert.Equal(
+            [
+                new ScaffoldSkip("Incident.IncidentId", "its type was not changed to Guid?: its initializer, = Defaults.Id, was written for string and would not compile with Guid?"),
+                new ScaffoldSkip("Incident.PriorityCode", "its type was not changed to IncidentPriorityCode?: its initializer, = Defaults.Priority, was written for int and would not compile with IncidentPriorityCode?")
+            ],
+            result.Skipped);
+    }
+
     // ───────── Properties written outside the model's declaration (#259) ─────────
 
     // The second part was not read at all: Revenue stayed a double, and the misspelled Titel was not reported.
