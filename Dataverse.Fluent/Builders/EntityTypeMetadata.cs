@@ -149,6 +149,7 @@ internal sealed class EntityTypeMetadata
         Type = type;
         RejectIncludedMembersOutsideTheMapping(type);
         var members = RecordProperties(type).ConvertAll(p => Classify(type, p));
+        RejectMembersSharingAName(type, members);
         Members = members;
         _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
     }
@@ -172,6 +173,39 @@ internal sealed class EntityTypeMetadata
             throw new InvalidOperationException(
                 $"{type.Name}.{property.Name} is a property that is not public, marked [JsonInclude]. A model maps columns with public " +
                 "properties: make it public, or remove [JsonInclude].");
+        }
+    }
+
+    // System.Text.Json rejects a type with two properties under one JSON name, on the first read or write, with a
+    // message that names one of them ("The JSON property name for 'Incident.title' collides with another property").
+    // The names are compared without case, as responses are read. A lookup also holds the names it is written under,
+    // and a polymorphic lookup the annotation it reads its table from, so a column mapped by hand to one of those is
+    // rejected too. An ignored property holds no name.
+    private static void RejectMembersSharingAName(Type type, List<EntityMember> members)
+    {
+        var holders = new Dictionary<string, EntityMember>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var member in members)
+        {
+            if (member.Kind == EntityMemberKind.Ignored)
+                continue;
+
+            IEnumerable<string> names = member.Kind switch
+            {
+                EntityMemberKind.Lookup => [member.Name, .. member.WriteNames],
+                EntityMemberKind.PolymorphicLookup => [member.Name, $"{member.Name}@{ODataPaging.LookupLogicalNameAnnotation}", .. member.WriteNames],
+                _ => [member.Name]
+            };
+
+            foreach (var name in names)
+            {
+                if (holders.TryAdd(name, member) || holders[name] == member)
+                    continue;
+
+                throw new InvalidOperationException(
+                    $"{type.Name}.{holders[name].Property.Name} and {type.Name}.{member.Property.Name} are both mapped to '{name}'. " +
+                    "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].");
+            }
         }
     }
 

@@ -12,7 +12,7 @@ public class ParityModel
 {
     private const JsonIgnoreCondition Always = JsonIgnoreCondition.Always;
     private const JsonIgnoreCondition WhenNull = JsonIgnoreCondition.WhenWritingNull;
-    private const string TitleColumn = "title";
+    private const string TitleColumn = "ticketnumber";
 
     private string? _backed;
 
@@ -57,7 +57,7 @@ public class ParityModel
     }
 
     // Computed, but mapped explicitly: a column the client writes.
-    [DataverseColumn("description")]
+    [DataverseColumn("productserialnumber")]
     public string MappedComputed => "computed";
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

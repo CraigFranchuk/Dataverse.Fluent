@@ -774,6 +774,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `ActionBuilder` and `FunctionBuilder<TResponse>` is replaced by `ToRequestAsync(ct)` ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)),
   because a record parameter may need its table's key read before the request can be built. Queue an operation in a
   batch with `batch.Add(await builder.ToRequestAsync())`. Without a record parameter it sends nothing.
+- Changed: a model with two properties under one name is rejected with a message that names both
+  ([#224](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/224)): *Incident.Title and Incident.Subject are
+  both mapped to 'title'. A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].*
+  Such a model never worked: System.Text.Json threw on the first read or write, naming one property ("The JSON
+  property name for 'Incident.title' collides with another property"). The `InvalidOperationException` now comes from
+  the mapping, so `DataverseEntityMapping.For` throws it too. Names are compared without case, as responses are read.
+  It covers the names the client adds: a `[DataverseLookup]` next to a property mapped to its `_x_value` or to its
+  `x@odata.bind`, and a polymorphic lookup next to a property mapped to its `lookuplogicalname` annotation. A
+  property excluded with `[JsonIgnore]`, or a computed one, holds no name.
 
 ### Dataverse.Fluent.Sales
 
@@ -947,6 +956,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: a model with two properties under one name is reported as DVS003, once, against the model
+  ([#224](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/224)). It passed validation, because the live
+  `$select` check kept the first of the two, although the client can neither read nor write it. The rejection is the
+  client's own (see Dataverse.Fluent above), so the finding carries the same message.
 - Fixed: the live `$select` check no longer reports every column of a model as DVS013 when the table rejects the
   retrieve itself ([#223](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/223)). A 400 that names no column
   was narrowed down to single columns and each was reported, with a message that had nothing to do with it. Before a

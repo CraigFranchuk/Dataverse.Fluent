@@ -122,7 +122,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 |------|----------|---------|-----|
 | DVS001 | error | The table does not exist, or no table has the model's entity set. The closest names are suggested. | |
 | DVS002 | error | The model's entity set is not its table's (`[DataverseEntity("account", "account")]`). | Yes |
-| DVS003 | error | The model's mapping attributes are invalid (for example `[DataverseLookup]` on a `string`), the model cannot be read (an attribute rejects its arguments, or a property's type cannot be loaded), or the type is not mapped to a table. | |
+| DVS003 | error | The model's mapping attributes are invalid (for example `[DataverseLookup]` on a `string`, or two properties mapped to one name), the model cannot be read (an attribute rejects its arguments, or a property's type cannot be loaded), or the type is not mapped to a table. | |
 | DVS005 | info | The live `$select` check could not run, for example because the caller cannot read the table, or because the table answers a retrieve by ID with HTTP 400 whatever it selects. | |
 
 ### Columns
