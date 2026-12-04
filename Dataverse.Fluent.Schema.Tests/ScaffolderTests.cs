@@ -1,3 +1,7 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Dataverse.Fluent.Schema.Tests;
 
 /// <summary><see cref="DataverseModelScaffolder"/> against a fake environment: what each requested property maps to.</summary>
@@ -8,6 +12,7 @@ public class ScaffolderTests
         var environment = FakeEnvironment.WithStandardTables();
         environment.Table("incident", "incidents")
             .Column("incidentid", "Uniqueidentifier", update: false)
+            .Required("incidentid", "SystemRequired")
             .Column("title", "String")
             .Column("revenue", "Money")
             .Column("somethingnew", "Mystery")
@@ -15,6 +20,8 @@ public class ScaffolderTests
             .DateTime("createdon", "UserLocal", create: false, update: false)
             .Choice("prioritycode", "Picklist", 1, 2)
             .Labels("prioritycode", "High", "Normal")
+            .MultiSelect("new_colours", 1, 2)
+            .Labels("new_colours", "Red", "Blue")
             .Lookup("customerid", "Customer", ("account", "customerid_account"), ("contact", "customerid_contact"))
             .Lookup("primarycontactid", "Lookup", ("contact", "primarycontactid"))
             .Schema("duedate", "DueDate")
@@ -34,7 +41,7 @@ public class ScaffolderTests
             Properties =
             [
                 new("IncidentId", typeof(Guid)), new("Title", typeof(string)), new("DueDate", typeof(DateTime?)), new("Revenue", typeof(double)),
-                new("CreatedOn"), new("SomethingNew", typeof(int))
+                new("CreatedOn"), new("SomethingNew", typeof(int?))
             ]
         });
 
@@ -106,6 +113,145 @@ public class ScaffolderTests
         Assert.True(without.Properties[0].IsChoice);
         Assert.Empty(without.Properties[0].Options);
         Assert.Equal([new ScaffoldedOption(1, "High"), new ScaffoldedOption(2, "Normal")], with.Properties[0].Options);
+    }
+
+    // The validator reports a value type that is not nullable on a column that can be empty (DVS043), so it does not
+    // fit, and the answer says the column can be empty (#226).
+    [Fact]
+    public async Task ATypeIsJudgedAsDeclared_WithItsNullability()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            Properties =
+            [
+                new("Revenue", typeof(decimal)), new("Revenue", typeof(decimal?)), new("IncidentId", typeof(Guid)),
+                new("PrimaryContactId", typeof(Guid)), new("CustomerId", typeof(DataverseReference)), new("SomethingNew", typeof(int)),
+                new("Title", typeof(string))
+            ]
+        });
+
+        Assert.Equal(
+            [(true, false), (true, true), (false, true), (true, false), (true, true), (true, false), (true, true)],
+            model.Properties.Select(p => (p.CanBeEmpty, p.TypeFits!.Value)));
+    }
+
+    [JsonConverter(typeof(CaseIdConverter))]
+    public readonly record struct CaseId(Guid Value);
+
+    public sealed class CaseIdConverter : JsonConverter<CaseId>
+    {
+        public override CaseId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetGuid());
+
+        public override void Write(Utf8JsonWriter writer, CaseId value, JsonSerializerOptions options) => writer.WriteStringValue(value.Value);
+    }
+
+    // The validator does not judge a type with its own converter, so the scaffolder does not either.
+    [Fact]
+    public async Task ATypeWithItsOwnConverter_Fits()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            Properties = [new("IncidentId", typeof(CaseId)), new("PrimaryContactId", typeof(CaseId)), new("Title", typeof(CaseId?))]
+        });
+
+        Assert.All(model.Properties, p => Assert.True(p.TypeFits));
+    }
+
+    [Fact]
+    public async Task AMultiSelectChoice_IsAList_WithItsOptions()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            Properties = [new("New_Colours", typeof(List<int>)), new("new_colours", typeof(string)), new("new_colours", typeof(int?))],
+            IncludeChoiceOptions = true
+        });
+
+        var colours = model.Properties[0];
+        Assert.Equal((ScaffoldedPropertyKind.Column, "List<int>", false, true, false, true),
+            (colours.Kind, colours.ClrType, colours.ClrTypeIsValueType, colours.IsMultiSelectChoice, colours.IsChoice, colours.TypeFits));
+        Assert.Equal([new ScaffoldedOption(1, "Red"), new ScaffoldedOption(2, "Blue")], colours.Options);
+        Assert.True(model.Properties[1].TypeFits);
+        Assert.False(model.Properties[2].TypeFits);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class AsScaffolded
+    {
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [DataverseColumn("incidentid")]
+        public Guid IncidentId { get; set; }
+
+        [DataverseColumn("title")]
+        public string? Title { get; set; }
+
+        [DataverseColumn("revenue")]
+        public decimal? Revenue { get; set; }
+
+        [DataverseColumn("duedate")]
+        public DateOnly? DueDate { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [DataverseColumn("createdon")]
+        public DateTime? CreatedOn { get; set; }
+
+        [DataverseColumn("prioritycode")]
+        public int? PriorityCode { get; set; }
+
+        [DataverseColumn("new_colours")]
+        public List<int>? New_Colours { get; set; }
+
+        [DataverseLookup("customerid")]
+        [DataverseLookupTarget("account", "accounts", "customerid_account")]
+        [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
+        public DataverseReference? CustomerId { get; set; }
+
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid? PrimaryContactId { get; set; }
+    }
+
+    // The round trip: AsScaffolded is written from the scaffolder's answer, property by property, and the validator
+    // has nothing to say about it. A column kind added to the scaffolder gets a property here.
+    [Fact]
+    public async Task AModelWrittenFromTheAnswer_HasNoFindings()
+    {
+        var environment = Environment();
+        var mapping = DataverseEntityMapping.For<AsScaffolded>();
+        var declared = typeof(AsScaffolded).GetProperties();
+
+        var model = await ScaffoldAsync(environment, new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            Properties = [.. declared.Select(p => new ScaffoldProperty(p.Name, p.PropertyType))]
+        });
+
+        Assert.Equal("incidents", model.EntitySet);
+        for (var i = 0; i < declared.Length; i++)
+        {
+            var (property, answer, member) = (declared[i], model.Properties[i], mapping.Members.Single(m => m.Property == declared[i]));
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+
+            Assert.True(answer.TypeFits, property.Name);
+            Assert.Equal(type == typeof(List<int>) ? "List<int>" : type == typeof(string) ? "string" : type == typeof(decimal) ? "decimal" : type == typeof(int) ? "int" : type.Name, answer.ClrType);
+            Assert.Equal(member.Kind switch
+            {
+                DataverseMemberKind.Lookup => ScaffoldedPropertyKind.Lookup,
+                DataverseMemberKind.PolymorphicLookup => ScaffoldedPropertyKind.PolymorphicLookup,
+                _ => ScaffoldedPropertyKind.Column
+            }, answer.Kind);
+            Assert.Equal(member.ReadOnlyFor, answer.ReadOnlyFor);
+            Assert.Equal(property.GetCustomAttributes<DataverseLookupTargetAttribute>().Select(t => new SchemaLookupTarget(t.LogicalName, t.EntitySet, t.NavigationProperty)),
+                answer.Kind == ScaffoldedPropertyKind.PolymorphicLookup ? answer.Targets : []);
+
+            // A value type is declared nullable exactly where the answer says the column can be empty.
+            if (type.IsValueType && answer.LogicalName != "createdon")
+                Assert.Equal(answer.CanBeEmpty, type != property.PropertyType);
+        }
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(AsScaffolded));
+        Assert.True(report.Findings.Count == 0, report.ToString());
     }
 
     [Fact]

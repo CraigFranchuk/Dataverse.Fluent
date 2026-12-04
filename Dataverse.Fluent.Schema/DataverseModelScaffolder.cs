@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Dataverse.Fluent.Schema.Metadata;
 using Dataverse.Fluent.Schema.Validation;
 
@@ -86,7 +87,7 @@ public static class DataverseModelScaffolder
 
         var recommended = RecommendedType(column);
         IReadOnlyList<ScaffoldedOption> options = [];
-        if (includeOptions && column.IsChoice && await reader.GetOptionsAsync(table.LogicalName, column, ct).ConfigureAwait(false) is { } read)
+        if (includeOptions && (column.IsChoice || column.IsMultiSelectChoice) && await reader.GetOptionsAsync(table.LogicalName, column, ct).ConfigureAwait(false) is { } read)
             options = [.. read.Select(o => new ScaffoldedOption(o.Value, o.Label))];
 
         return new ScaffoldedProperty(property.Name, ScaffoldedPropertyKind.Column, column.LogicalName)
@@ -94,10 +95,12 @@ public static class DataverseModelScaffolder
             SchemaName = column.SchemaName,
             ClrType = recommended?.Name,
             ClrTypeIsValueType = recommended?.IsValueType ?? false,
-            // A type the rules do not know, or a column they do not know, is left as the model has it.
-            TypeFits = type is null ? null : recommended is null || ClrTypeRules.Check(column, type) is null,
+            // A column the rules do not know is left as the model has it.
+            TypeFits = property.Type is null ? null : Fits(column, property.Type, t => recommended is null || ClrTypeRules.Check(column, t) is null),
+            CanBeEmpty = column.CanBeEmpty,
             ReadOnlyFor = readOnlyFor,
             IsChoice = column.IsChoice,
+            IsMultiSelectChoice = column.IsMultiSelectChoice,
             Options = options
         };
     }
@@ -124,17 +127,31 @@ public static class DataverseModelScaffolder
             SchemaName = column.SchemaName,
             ClrType = polymorphic ? nameof(DataverseReference) : nameof(Guid),
             ClrTypeIsValueType = !polymorphic,
-            TypeFits = type is null ? null : type == (polymorphic ? typeof(DataverseReference) : typeof(Guid)),
+            TypeFits = property.Type is null ? null : Fits(column, property.Type, t => t == (polymorphic ? typeof(DataverseReference) : typeof(Guid))),
+            CanBeEmpty = column.CanBeEmpty,
             ReadOnlyFor = readOnlyFor,
             Targets = targets
         };
     }
 
+    // Whether the validator accepts the type as it was given, so that a model written from the answer has no findings:
+    // a type with its own converter is not judged (ModelChecker.HasConverter), and a value type that is not nullable
+    // does not fit a column that can be empty (DVS043).
+    private static bool Fits(ColumnSchema column, Type given, Func<Type, bool> holds)
+    {
+        var type = Nullable.GetUnderlyingType(given) ?? given;
+        if (type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+            return true;
+
+        return holds(type) && !(column.CanBeEmpty && given.IsValueType && type == given);
+    }
+
     // The type that holds every value of the column, or null for a column type the rules do not know.
     private static (string Name, bool IsValueType)? RecommendedType(ColumnSchema column)
     {
+        // As the validator suggests and the client maps it: a collection of the choice's values.
         if (column.IsMultiSelectChoice)
-            return ("string", false);
+            return ("List<int>", false);
 
         return column.AttributeType switch
         {
@@ -184,7 +201,10 @@ public sealed class ScaffoldProperty
     /// <summary>The name matched to a column.</summary>
     public string Name { get; }
 
-    /// <summary>The property's current type, if known. It decides <see cref="ScaffoldedProperty.TypeFits"/>.</summary>
+    /// <summary>
+    /// The property's current type as it is declared, if known: <c>typeof(int?)</c> for an <c>int?</c> property. It
+    /// decides <see cref="ScaffoldedProperty.TypeFits"/>.
+    /// </summary>
     public Type? Type { get; }
 }
 
@@ -264,19 +284,31 @@ public sealed class ScaffoldedProperty
 
     /// <summary>
     /// The C# type that holds the column, without a nullable marker: <c>string</c>, <c>int</c>, <c>decimal</c>,
-    /// <c>DateOnly</c>, <c>Guid</c>, <c>DataverseReference</c>. <see langword="null"/> for a column type the validator
-    /// has no rule for.
+    /// <c>DateOnly</c>, <c>Guid</c>, <c>DataverseReference</c>, or <c>List&lt;int&gt;</c> for a multi-select choice.
+    /// <see langword="null"/> for a column type the validator has no rule for.
     /// </summary>
     public string? ClrType { get; internal init; }
 
-    /// <summary>Whether <see cref="ClrType"/> is a value type, which a model declares as nullable (<c>int?</c>).</summary>
+    /// <summary>
+    /// Whether <see cref="ClrType"/> is a value type, which a model declares as nullable (<c>int?</c>) when the column
+    /// can be empty (see <see cref="CanBeEmpty"/>).
+    /// </summary>
     public bool ClrTypeIsValueType { get; internal init; }
 
     /// <summary>
-    /// Whether the type given in the request holds the column: <see langword="false"/> when it must change to
-    /// <see cref="ClrType"/>, and <see langword="null"/> when the request gave no type.
+    /// Whether the validator accepts the type given in the request for the column: <see langword="false"/> when it
+    /// must change to <see cref="ClrType"/>, and <see langword="null"/> when the request gave no type. A value type
+    /// that is not nullable does not fit a column that can be empty. A type with its own <c>[JsonConverter]</c> fits:
+    /// its converter decides what it holds.
     /// </summary>
     public bool? TypeFits { get; internal init; }
+
+    /// <summary>
+    /// Whether Dataverse can return the column as <c>null</c>: its requirement level is <c>None</c> or
+    /// <c>Recommended</c>, and it is not one Dataverse fills on every record. A value type on such a column must be
+    /// nullable.
+    /// </summary>
+    public bool CanBeEmpty { get; internal init; }
 
     /// <summary>The operations the column cannot be written by, for <c>[DataverseReadOnly]</c>.</summary>
     public DataverseOperation ReadOnlyFor { get; internal init; }
@@ -290,7 +322,10 @@ public sealed class ScaffoldedProperty
     /// <summary>Whether the column is a choice, which an enum can hold in place of <c>int</c>.</summary>
     public bool IsChoice { get; internal init; }
 
-    /// <summary>The options of a choice column, when <see cref="ScaffoldRequest.IncludeChoiceOptions"/> was set.</summary>
+    /// <summary>Whether the column is a multi-select choice, which a list of an enum can hold in place of <c>List&lt;int&gt;</c>.</summary>
+    public bool IsMultiSelectChoice { get; internal init; }
+
+    /// <summary>The options of a choice or multi-select choice column, when <see cref="ScaffoldRequest.IncludeChoiceOptions"/> was set.</summary>
     public IReadOnlyList<ScaffoldedOption> Options { get; internal init; } = [];
 
     /// <summary>Why the property was not matched; otherwise <see langword="null"/>.</summary>
