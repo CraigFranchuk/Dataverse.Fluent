@@ -1188,6 +1188,64 @@ public class ValidatorTests
         Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
     }
 
+    // Fails the lookups request of a table read at once, and holds its date behaviours request until released.
+    private sealed class FailingLookupsTransport(IDataverseTransport inner) : IDataverseTransport
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _running;
+
+        public int Running => _running;
+
+        public bool DatesFinished { get; private set; }
+
+        public string BaseUrl => inner.BaseUrl;
+
+        public void Release() => _release.SetResult();
+
+        public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _running);
+            try
+            {
+                if (request.Url.Contains("LookupAttributeMetadata", StringComparison.Ordinal))
+                    throw FakeEnvironment.Error(HttpStatusCode.ServiceUnavailable, "Lookups failed.");
+
+                if (request.Url.Contains("DateTimeAttributeMetadata", StringComparison.Ordinal))
+                {
+                    await _release.Task.WaitAsync(ct);
+                    DatesFinished = true;
+                }
+
+                return await inner.SendAsync(request, ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _running);
+            }
+        }
+    }
+
+    // The two requests run together. When one fails, the other has finished before the failure leaves, so nothing is
+    // still running when the validator disposes its reader (#230).
+    [Fact]
+    public async Task AFailedTableRead_LeavesNoRequestRunning()
+    {
+        var transport = new FailingLookupsTransport(Environment().Transport);
+
+        var validation = DataverseSchemaValidator.ValidateAsync(transport, [typeof(Case)], new SchemaValidationOptions { CheckSelect = false }, TestContext.Current.CancellationToken);
+
+        // The failure waits for the request that is still running.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(validation.IsCompleted);
+
+        transport.Release();
+        var ex = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => validation);
+
+        Assert.Contains("Lookups failed.", ex.Message);
+        Assert.True(transport.DatesFinished);
+        Assert.Equal(0, transport.Running);
+    }
+
     [Fact]
     public async Task SelectCheck_DoesNotBlameTheColumns_ForATableThatRejectsEveryRetrieve()
     {
