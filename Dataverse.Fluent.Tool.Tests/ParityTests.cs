@@ -26,11 +26,13 @@ public class ParityTests
         using var reader = new StreamReader(stream);
         var file = SourceFile.Parse("ParityModel.cs", reader.ReadToEnd());
 
-        var classifier = new PropertyClassifier(ModelSemantics.Create([file], ModelSemantics.ImplicitUsings, nullableEnabled: true));
-        return file.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-            .Single(c => c.Identifier.ValueText == nameof(ParityModel))
-            .Members.OfType<PropertyDeclarationSyntax>()
-            .ToDictionary(p => p.Identifier.ValueText, classifier.Classify);
+        var semantics = ModelSemantics.Create([file], ModelSemantics.ImplicitUsings, nullableEnabled: true);
+        var classifier = new PropertyClassifier(semantics);
+
+        // Every part of the model and its base class, as scaffold collects them (#259).
+        var model = file.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().First(c => c.Identifier.ValueText == nameof(ParityModel));
+        return ModelSemantics.Properties(semantics.Symbol(model))
+            .ToDictionary(p => p.Property.Identifier.ValueText, p => classifier.Classify(p.Property));
     }
 
     [Fact]
@@ -70,6 +72,7 @@ public class ParityTests
             $"{pair.Key}: the library maps it to '{names[pair.Key]}', scaffold reads '{pair.Value.Name}'."));
         Assert.Equal("revenue", Classified[nameof(ParityModel.MappedByBoth)].Name);
         Assert.Equal("prioritycode", Classified[nameof(ParityModel.MappedByBothColumnFirst)].Name);
+        Assert.Equal("responseby", Classified[nameof(ParityModel.Overridden)].Name);
     }
 
     // The validator does not judge the type of a property with its own converter; scaffold has no type for it, so it
@@ -101,6 +104,10 @@ public class ParityTests
     [InlineData(nameof(ParityModel.MappedByBoth), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.MappedByBothColumnFirst), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.Converted), nameof(PropertyRole.Mapped))]
+    [InlineData(nameof(ParityModel.InAnotherPart), nameof(PropertyRole.Unmapped))]
+    [InlineData(nameof(ParityModel.Inherited), nameof(PropertyRole.Unmapped))]
+    [InlineData(nameof(ParityModel.InheritedMapped), nameof(PropertyRole.Mapped))]
+    [InlineData(nameof(ParityModel.Overridden), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]

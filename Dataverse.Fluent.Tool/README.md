@@ -102,6 +102,12 @@ public partial class Incident
 
 For every class with `[DataverseEntity]` or `[EntitySet]` in the project's source:
 
+- **Where the properties are:** a model's properties are read wherever they are written: in every part of a `partial`
+  class and in its base classes that are in the project's source. Each is edited in the file that declares it, and is
+  listed under the class that declares it. A base class whose models are all mapped to one table is filled in once. One
+  that models of different tables inherit is left as it is and listed, since each table can need a different mapping.
+  The positional parameters of a record are listed and not filled in: declare them as properties to have them
+  scaffolded.
 - **Matching:** a property without a mapping is matched to a column by name, ignoring case. One that matches no column
   is left alone and listed with the closest names, and the command exits with 1. For a property that is not a column,
   mark it `[JsonIgnore]`, or pass `--skip Incident.Summary` to have scaffold leave it alone. A column the Web API does
@@ -125,8 +131,9 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
   only its type and read-only marker are checked. Lookups that are already mapped are left to `fix`.
 - **Left as they are:** some properties are part of the model but not scaffold's to change, and are listed so that
   nothing is passed over in silence: a computed property (the client sends it as a column unless it has
-  `[JsonIgnore]`), a property mapped as a column to a name that is a lookup, and a name or condition that cannot be
-  read. They do not change the exit code; `validate` checks them. Related records (a property whose type is another
+  `[JsonIgnore]`), a property mapped as a column to a name that is a lookup, a name or condition that cannot be
+  read, the properties of a base class that models of different tables inherit, and the positional parameters of a
+  record. They do not change the exit code; `validate` checks them. Related records (a property whose type is another
   model) and annotations are left too, without being listed.
 
 Running it again changes nothing, so you can add properties to a model later and scaffold again. It reads the project's
@@ -193,7 +200,7 @@ metadata and the tables the models map. The tool only reads; it never writes to 
 | Option | Meaning |
 |---|---|
 | `--enums` | Write an enum for each choice column, in place of `int` |
-| `--skip` | Leave this property alone, e.g. `Incident.Summary` (the model's simple or full name); repeat for several. A name that matches no property is an error |
+| `--skip` | Leave this property alone, e.g. `Incident.Summary` (the simple or full name of the model, or of the base class that declares the property); repeat for several. A name that matches no property is an error |
 | `--table` | Write a new model for this table (its logical name) instead of filling in the project's models |
 | `--columns` | With `--table`: the logical names of the columns the model gets, separated by commas |
 | `--output`, `-o` | With `--table`: the file to write |
