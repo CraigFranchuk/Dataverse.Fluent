@@ -1244,6 +1244,10 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   whichever was written first, where the client reads `[DataverseColumn]`. With `[JsonPropertyName]` first, the
   property was checked against the wrong column and could get that column's type. `scaffold` now reads
   `[DataverseColumn]` first, as the client does. (#257)
+- Fixed: `scaffold` changed the type of a property that has its own `[JsonConverter]` (a `string` over a
+  `JsonConverter<string>` on a Guid column became `Guid?`, which the converter no longer matches). The converter
+  decides what the property holds, as `validate` already assumed: the type is kept, and the mapping and read-only
+  marker are still written. (#258)
 
 ### Dataverse.Fluent
 

@@ -72,6 +72,15 @@ public class ParityTests
         Assert.Equal("prioritycode", Classified[nameof(ParityModel.MappedByBothColumnFirst)].Name);
     }
 
+    // The validator does not judge the type of a property with its own converter; scaffold has no type for it, so it
+    // keeps the one written (#258).
+    [Fact]
+    public void APropertyWithItsOwnConverter_HasNoTypeToJudge()
+    {
+        Assert.Equal(typeof(string), Classified[nameof(ParityModel.MappedByColumn)].Type);
+        Assert.Equal((PropertyRole.Mapped, "incidentid", null), (Classified[nameof(ParityModel.Converted)].Role, Classified[nameof(ParityModel.Converted)].Name, Classified[nameof(ParityModel.Converted)].Type));
+    }
+
     [Fact]
     public void TheLibrarySeesNoProperty_ThatTheSourceDoesNotDeclare()
         => Assert.Empty(Kinds.Keys.Except(Roles.Keys));
@@ -91,6 +100,7 @@ public class ParityTests
     [InlineData(nameof(ParityModel.MappedByConstant), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.MappedByBoth), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.MappedByBothColumnFirst), nameof(PropertyRole.Mapped))]
+    [InlineData(nameof(ParityModel.Converted), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]

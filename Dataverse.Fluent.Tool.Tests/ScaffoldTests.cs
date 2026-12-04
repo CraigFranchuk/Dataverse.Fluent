@@ -234,6 +234,46 @@ public class ScaffoldTests : IDisposable
         Assert.Empty(result.Misses);
     }
 
+    // 'incidentid' is a Guid column, but the converter decides what the property holds: retyped Guid?, the
+    // JsonConverter<string> would no longer match it. The mapping and the read-only marker are still written (#258).
+    [Theory]
+    [InlineData("[DataverseColumn(\"incidentid\")]\n    [JsonConverter(typeof(TextIdConverter))]", "mapped")]
+    [InlineData("[JsonConverter(typeof(TextIdConverter))]", "unmapped")]
+    [InlineData("[TextId]", "derived")]
+    public async Task APropertyWithItsOwnConverter_KeepsItsType(string attributes, string layout)
+    {
+        var source = N($$"""
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                {{attributes}}
+                public string IncidentId { get; set; }
+            }
+
+            public sealed class TextIdAttribute() : JsonConverterAttribute(typeof(TextIdConverter));
+
+            public sealed class TextIdConverter : JsonConverter<string>
+            {
+                public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetString();
+
+                public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+            }
+            """);
+
+        var (text, result) = await ScaffoldAsync(source);
+
+        Assert.Contains("public string IncidentId { get; set; }", text);
+        Assert.DoesNotContain("Guid", text);
+        Assert.Contains("[DataverseReadOnly(DataverseOperation.Update)]", text);
+        var change = Assert.Single(result.Changes);
+        Assert.Equal(layout == "mapped" ? "read-only on update" : "mapped to 'incidentid'; read-only on update", change.Description);
+        Assert.Empty(result.Misses);
+    }
+
     [Fact]
     public async Task APropertyThatMatchesNoColumn_IsLeftAlone_AndReported()
     {

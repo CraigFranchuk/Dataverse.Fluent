@@ -96,6 +96,27 @@ internal sealed class ModelSemantics
         return type.Name == name + "Attribute" && type.ContainingNamespace.ToDisplayString() == @namespace;
     }
 
+    /// <summary>
+    /// Whether the attribute gives a property its own converter: <c>[JsonConverter]</c> or an attribute derived from it,
+    /// which the validator counts too (<c>ModelChecker.HasConverter</c>). By its name as written when it does not resolve.
+    /// </summary>
+    public bool IsConverterAttribute(AttributeSyntax attribute)
+    {
+        var model = Model(attribute);
+        var symbol = model.GetSymbolInfo(attribute);
+        var type = (symbol.Symbol ?? symbol.CandidateSymbols.FirstOrDefault())?.ContainingType ?? model.GetTypeInfo(attribute).Type as INamedTypeSymbol;
+        if (type is null || type.TypeKind == TypeKind.Error)
+            return SourceFixer.IsNamed(attribute, "JsonConverter");
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "JsonConverterAttribute" && current.ContainingNamespace.ToDisplayString() == JsonNamespace)
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>The first attribute that <see cref="IsAttribute"/> called <paramref name="name"/>.</summary>
     public AttributeSyntax? FindAttribute(SyntaxList<AttributeListSyntax> lists, string name)
         => lists.SelectMany(l => l.Attributes).FirstOrDefault(a => IsAttribute(a, name));
@@ -234,7 +255,7 @@ internal enum PropertyRole
 /// <param name="Property">The property.</param>
 /// <param name="Role">What scaffolding does with it.</param>
 /// <param name="Name">The name to look up, for <see cref="PropertyRole.Unmapped"/> and <see cref="PropertyRole.Mapped"/>.</param>
-/// <param name="Type">The property's type when the type rules know it.</param>
+/// <param name="Type">The property's type when the type rules know it and the property has no converter of its own.</param>
 /// <param name="Reason">Why a <see cref="PropertyRole.Left"/> property is worth telling the user about; <see langword="null"/>
 /// when leaving it is the ordinary case (a navigation property, an annotation).</param>
 internal sealed record ClassifiedProperty(PropertyDeclarationSyntax Property, PropertyRole Role, string? Name = null, Type? Type = null, string? Reason = null);
@@ -282,7 +303,10 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
         if (semantics.IsNavigation(property.Type))
             return new ClassifiedProperty(property, PropertyRole.Left);
 
-        var type = semantics.KnownType(property.Type);
+        // A converter on the property decides what it holds, so the validator does not judge its type
+        // (ModelChecker.HasConverter) and scaffold keeps it, like a type of the model's own. Retyped, the converter
+        // would no longer match the property (#258).
+        var type = attributes.Any(semantics.IsConverterAttribute) ? null : semantics.KnownType(property.Type);
         // In the library's order (AttributeNameResolver): [DataverseColumn] names the column when both are there,
         // whichever is written first. Read the other way, the property was checked against the wrong column (#257).
         var mapping = attributes.FirstOrDefault(a => semantics.IsAttribute(a, "DataverseColumn"))
