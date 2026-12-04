@@ -356,8 +356,11 @@ public class ScaffolderTests
                 Assert.Equal(answer.CanBeEmpty, type != property.PropertyType);
         }
 
+        // The one finding is the hint that statecode is ignored on create (DVS042): no marker can leave it out of
+        // creates only, so the scaffolder writes none.
         var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(AsScaffolded));
-        Assert.True(report.Findings.Count == 0, report.ToString());
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.NotSetOnCreate, nameof(AsScaffolded.StateCode)), (finding.Code, finding.Property?.Name));
     }
 
     [Fact]

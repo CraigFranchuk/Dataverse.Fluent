@@ -956,6 +956,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Added: DVS042 (info), a column that can be updated but not set on create (`statecode`) and that `SetFrom` sends on
+  create. Dataverse accepts it there and ignores it without an error (checked against a live environment on
+  2026-12-03). There is no fix: a create-only read-only marker also keeps the property out of updates, where the
+  column can be set ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)).
 - Fixed: the scaffolder answered `Column` for a column the Web API does not return as a property, so a model written
   from the answer failed the `$select` check (DVS013). An activity party list (`to`, `cc`) and a column whose metadata
   says it is not valid for read (`isprivate`) are now `NotFound` with the reason, and are no longer suggested for a

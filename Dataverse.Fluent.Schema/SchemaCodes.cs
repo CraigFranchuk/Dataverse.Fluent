@@ -132,6 +132,13 @@ public static class SchemaCodes
     public const string NotWritable = "DVS041";
 
     /// <summary>
+    /// DVS042 (info): the column can be updated but not set on create (<c>statecode</c>), and <c>SetFrom</c> sends it on
+    /// create, where Dataverse ignores it without an error. No marker leaves a property out of creates only, so there is
+    /// no fix: to create a record in another state, update it after the create.
+    /// </summary>
+    public const string NotSetOnCreate = "DVS042";
+
+    /// <summary>
     /// DVS043 (error): a non-nullable value type (<c>int</c>, <c>bool</c>, <c>Guid</c>, <c>DateTime</c>, an enum) is
     /// mapped to a column that can be empty. Dataverse returns an empty column as <c>null</c>, so reading a record where
     /// it is empty fails. An unset <c>bool</c>, number or enum is also written by <c>SetFrom</c> as <c>false</c> or
