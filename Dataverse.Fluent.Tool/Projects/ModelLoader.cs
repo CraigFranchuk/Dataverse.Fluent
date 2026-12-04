@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 using Dataverse.Fluent.Schema;
@@ -7,7 +8,10 @@ namespace Dataverse.Fluent.Tool.Projects;
 /// <summary>
 /// Loads a project's assembly, and the dependencies it brings, into a context of its own. <c>Dataverse.Fluent</c> and
 /// <c>Dataverse.Fluent.Schema</c> resolve to the tool's copies, so the models' attributes are the types the validator
-/// reads. Assemblies are loaded from memory, so the files stay unlocked and the project can be rebuilt after a fix.
+/// reads. So do the assemblies of the tool's .NET runtime, <c>System.Text.Json</c> among them, whatever copies the
+/// project's output folder holds: the mapping reads <c>[JsonPropertyName]</c> and <c>[JsonIgnore]</c> as the runtime's
+/// types, and sees none of them on a model bound to another copy. Assemblies are loaded from memory, so the files
+/// stay unlocked and the project can be rebuilt after a fix.
 /// </summary>
 internal sealed class ModelLoader : AssemblyLoadContext
 {
@@ -16,6 +20,22 @@ internal sealed class ModelLoader : AssemblyLoadContext
         "Dataverse.Fluent",
         "Dataverse.Fluent.Schema"
     };
+
+    private static readonly string RuntimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location) ?? "";
+
+    private static readonly ConcurrentDictionary<string, Version?> RuntimeVersions = new(StringComparer.OrdinalIgnoreCase);
+
+    // The runtime assemblies whose types pass between a model and the tool's Dataverse.Fluent: the ones it references.
+    private static readonly string[] Exchanged =
+    [
+        .. new[] { typeof(DataverseClient).Assembly, typeof(DataverseSchemaValidator).Assembly }
+            .SelectMany(a => a.GetReferencedAssemblies())
+            .Select(a => a.Name)
+            .OfType<string>()
+            .Where(n => RuntimeVersion(n) is not null)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+    ];
 
     private readonly AssemblyDependencyResolver _resolver;
 
@@ -26,7 +46,10 @@ internal sealed class ModelLoader : AssemblyLoadContext
     }
 
     /// <summary>Loads the assembly at <paramref name="assemblyPath"/>.</summary>
-    /// <exception cref="ToolException">It was built against a newer Dataverse.Fluent than the tool's.</exception>
+    /// <exception cref="ToolException">
+    /// It was built against a newer Dataverse.Fluent than the tool's, or needs a newer version of a runtime assembly
+    /// than the tool's runtime has.
+    /// </exception>
     public static Assembly Load(string assemblyPath)
     {
         var context = new ModelLoader(assemblyPath);
@@ -41,7 +64,65 @@ internal sealed class ModelLoader : AssemblyLoadContext
                 $"{tool.ToString(3)}. Update the tool: dotnet tool update --global Dataverse.Fluent.Tool");
         }
 
+        context.RefuseANewerRuntimeAssembly(assembly, assemblyPath);
         return assembly;
+    }
+
+    /// <summary>
+    /// Whether the tool's runtime has the assembly at the version asked for, or a later one. Such an assembly is the
+    /// runtime's for the model too, and the copy in the project's output folder is not loaded.
+    /// </summary>
+    internal static bool IsSuppliedByTheRuntime(AssemblyName assemblyName)
+        => assemblyName.Name is { } name
+            && RuntimeVersion(name) is { } has
+            && (assemblyName.Version is not { } wanted || wanted <= has);
+
+    // The version of the runtime's assembly of that name; null when the runtime has none.
+    private static Version? RuntimeVersion(string name)
+        => RuntimeVersions.GetOrAdd(name, static n =>
+        {
+            if (n.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return null;
+
+            var path = Path.Combine(RuntimeDirectory, n + ".dll");
+            try
+            {
+                return File.Exists(path) ? AssemblyName.GetAssemblyName(path).Version : null;
+            }
+            catch (BadImageFormatException)
+            {
+                // A native library of the runtime.
+                return null;
+            }
+        });
+
+    // A model that needs a newer System.Text.Json (or another assembly Dataverse.Fluent reads its types from) than the
+    // runtime has would be bound to the project's copy, and its attributes would not be the types the mapping looks
+    // for. That gives findings for a correct model, so the run stops here.
+    private void RefuseANewerRuntimeAssembly(Assembly assembly, string assemblyPath)
+    {
+        var references = assembly.GetReferencedAssemblies();
+        foreach (var name in Exchanged)
+        {
+            var has = RuntimeVersion(name)!;
+            var needs = references.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Version;
+
+            // The copy in the output folder is the newest any of the project's dependencies asks for.
+            if (_resolver.ResolveAssemblyToPath(new AssemblyName(name)) is { } local
+                && AssemblyName.GetAssemblyName(local).Version is { } shipped
+                && (needs is null || shipped > needs))
+            {
+                needs = shipped;
+            }
+
+            if (needs is not null && needs > has)
+            {
+                throw new ToolException(
+                    $"{Path.GetFileName(assemblyPath)} needs {name} {needs}, and the .NET {Environment.Version} this tool runs on has {has}. " +
+                    $"The tool reads a model with its runtime's {name}, so it cannot check this project. " +
+                    $"Install a .NET runtime that has {name} {needs.Major} or later; the tool runs on the newest runtime installed.");
+            }
+        }
     }
 
     /// <summary>The models of <paramref name="assembly"/>, optionally narrowed to the named types.</summary>
@@ -93,6 +174,11 @@ internal sealed class ModelLoader : AssemblyLoadContext
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         if (assemblyName.Name is { } name && Shared.Contains(name))
+            return null;
+
+        // The default context supplies it. A newer version than the runtime's is loaded from the project, as before:
+        // RefuseANewerRuntimeAssembly has stopped the run if it is one the mapping depends on.
+        if (IsSuppliedByTheRuntime(assemblyName))
             return null;
 
         return _resolver.ResolveAssemblyToPath(assemblyName) is { } path ? LoadFromBytes(path) : null;
