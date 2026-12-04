@@ -283,7 +283,10 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
             return new ClassifiedProperty(property, PropertyRole.Left);
 
         var type = semantics.KnownType(property.Type);
-        var mapping = attributes.FirstOrDefault(a => semantics.IsAttribute(a, "JsonPropertyName") || semantics.IsAttribute(a, "DataverseColumn"));
+        // In the library's order (AttributeNameResolver): [DataverseColumn] names the column when both are there,
+        // whichever is written first. Read the other way, the property was checked against the wrong column (#257).
+        var mapping = attributes.FirstOrDefault(a => semantics.IsAttribute(a, "DataverseColumn"))
+            ?? attributes.FirstOrDefault(a => semantics.IsAttribute(a, "JsonPropertyName"));
         if (mapping is null)
             return new ClassifiedProperty(property, PropertyRole.Unmapped, property.Identifier.ValueText, type);
 

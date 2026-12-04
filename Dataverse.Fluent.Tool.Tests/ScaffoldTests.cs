@@ -208,6 +208,32 @@ public class ScaffoldTests : IDisposable
         Assert.Contains("\"duedate\")]\n    public DateOnly? DueDate { get; set; }\n#else\n    public DateTime? DueDate { get; set; }\n#endif", text);
     }
 
+    // The library maps Amount to 'revenue'. Read as 'title', the first in the source, it was retyped string? (#257).
+    [Theory]
+    [InlineData("[JsonPropertyName(\"title\")]\n    [DataverseColumn(\"revenue\")]")]
+    [InlineData("[DataverseColumn(\"revenue\")]\n    [JsonPropertyName(\"title\")]")]
+    [InlineData("[JsonPropertyName(\"title\"), DataverseColumn(\"revenue\")]")]
+    public async Task APropertyWithBothMappingAttributes_IsCheckedAgainstTheColumnOfDataverseColumn(string attributes)
+    {
+        var source = N($$"""
+            using System.Text.Json.Serialization;
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                {{attributes}}
+                public decimal? Amount { get; set; }
+            }
+            """);
+
+        var (text, result) = await ScaffoldAsync(source);
+
+        Assert.Equal(source, text);
+        Assert.Empty(result.Changes);
+        Assert.Empty(result.Misses);
+    }
+
     [Fact]
     public async Task APropertyThatMatchesNoColumn_IsLeftAlone_AndReported()
     {

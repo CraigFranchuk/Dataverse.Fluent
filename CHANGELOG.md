@@ -1240,6 +1240,10 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   `[DataverseLookupTarget]` a second time, which does not compile. `fix --no-build` now stops with exit code 2 when a
   source file is newer than the assembly, with a message to build or to leave out `--no-build`. The two fixes also
   leave a property that already has the attribute (or names the table) as it is, and say so. (#256)
+- Fixed: for a property with both `[JsonPropertyName]` and `[DataverseColumn]`, `scaffold` read the column name from
+  whichever was written first, where the client reads `[DataverseColumn]`. With `[JsonPropertyName]` first, the
+  property was checked against the wrong column and could get that column's type. `scaffold` now reads
+  `[DataverseColumn]` first, as the client does. (#257)
 
 ### Dataverse.Fluent
 

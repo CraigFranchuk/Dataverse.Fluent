@@ -29,6 +29,15 @@ public class ParityModel
     [DataverseColumn(TitleColumn)]
     public string? MappedByConstant { get; set; }
 
+    // Both: [DataverseColumn] names the column, in either order.
+    [JsonPropertyName("title")]
+    [DataverseColumn("revenue")]
+    public decimal? MappedByBoth { get; set; }
+
+    [DataverseColumn("prioritycode")]
+    [JsonPropertyName("title")]
+    public int? MappedByBothColumnFirst { get; set; }
+
     [JsonPropertyName("_subjectid_value")]
     public Guid? LookupValue { get; set; }
 

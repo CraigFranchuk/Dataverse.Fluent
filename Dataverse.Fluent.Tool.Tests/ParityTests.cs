@@ -11,13 +11,15 @@ namespace Dataverse.Fluent.Tool.Tests;
 /// </summary>
 public class ParityTests
 {
-    private static readonly Dictionary<string, PropertyRole> Roles = ClassifySource();
+    private static readonly Dictionary<string, ClassifiedProperty> Classified = ClassifySource();
+
+    private static readonly Dictionary<string, PropertyRole> Roles = Classified.ToDictionary(c => c.Key, c => c.Value.Role);
 
     private static readonly Dictionary<string, DataverseMemberKind> Kinds =
         DataverseEntityMapping.For<ParityModel>().Members.ToDictionary(m => m.Property.Name, m => m.Kind);
 
     // The model's source, embedded next to its compiled type, classified the way scaffold does.
-    private static Dictionary<string, PropertyRole> ClassifySource()
+    private static Dictionary<string, ClassifiedProperty> ClassifySource()
     {
         using var stream = typeof(ParityModel).Assembly.GetManifestResourceStream("Fixtures.ParityModel.cs")
             ?? throw new InvalidOperationException("Fixtures/ParityModel.cs is not embedded in the test assembly.");
@@ -28,7 +30,7 @@ public class ParityTests
         return file.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
             .Single(c => c.Identifier.ValueText == nameof(ParityModel))
             .Members.OfType<PropertyDeclarationSyntax>()
-            .ToDictionary(p => p.Identifier.ValueText, p => classifier.Classify(p).Role);
+            .ToDictionary(p => p.Identifier.ValueText, classifier.Classify);
     }
 
     [Fact]
@@ -54,6 +56,22 @@ public class ParityTests
         });
     }
 
+    // The column scaffold checks a mapped property against is the one the library reads and writes. With both
+    // [JsonPropertyName] and [DataverseColumn], scaffold took the first in the source and the library the second (#257).
+    [Fact]
+    public void AMappedProperty_HasTheNameTheLibraryGivesIt()
+    {
+        var names = DataverseEntityMapping.For<ParityModel>().Members.ToDictionary(m => m.Property.Name, m => m.Name);
+        var mapped = Classified.Where(c => c.Value.Role == PropertyRole.Mapped).ToList();
+
+        Assert.NotEmpty(mapped);
+        Assert.All(mapped, pair => Assert.True(
+            names[pair.Key] == pair.Value.Name,
+            $"{pair.Key}: the library maps it to '{names[pair.Key]}', scaffold reads '{pair.Value.Name}'."));
+        Assert.Equal("revenue", Classified[nameof(ParityModel.MappedByBoth)].Name);
+        Assert.Equal("prioritycode", Classified[nameof(ParityModel.MappedByBothColumnFirst)].Name);
+    }
+
     [Fact]
     public void TheLibrarySeesNoProperty_ThatTheSourceDoesNotDeclare()
         => Assert.Empty(Kinds.Keys.Except(Roles.Keys));
@@ -71,6 +89,8 @@ public class ParityTests
     [InlineData(nameof(ParityModel.MappedByJson), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.MappedByColumn), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.MappedByConstant), nameof(PropertyRole.Mapped))]
+    [InlineData(nameof(ParityModel.MappedByBoth), nameof(PropertyRole.Mapped))]
+    [InlineData(nameof(ParityModel.MappedByBothColumnFirst), nameof(PropertyRole.Mapped))]
     [InlineData(nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
     [InlineData(nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]
