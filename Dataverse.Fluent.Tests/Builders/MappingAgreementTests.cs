@@ -78,6 +78,130 @@ public class MappingAgreementTests
             new DataverseClient(new NullTransport()).Entity<WithIncludedField>().SetFrom(new WithIncludedField { AccountNumber = "1" }));
     }
 
+    [DataverseEntity("incident", "incidents")]
+    public class TwoColumnsWithOneName
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("title")]
+        public string? Subject { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class NamesThatDifferInCase
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("Title")]
+        public string? Subject { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupAndItsValueName
+    {
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid? Contact { get; set; }
+
+        [JsonPropertyName("_primarycontactid_value")]
+        public Guid? ContactValue { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupAndItsBind
+    {
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid? Contact { get; set; }
+
+        [JsonPropertyName("primarycontactid@odata.bind")]
+        public string? ContactBind { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class TwoLookupsOnOneColumn
+    {
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid? Contact { get; set; }
+
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid? SameContact { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class ReferenceAndItsTable
+    {
+        [DataverseLookup("customerid")]
+        [DataverseLookupTarget("account", "accounts", "customerid_account")]
+        [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
+        public DataverseReference? Customer { get; set; }
+
+        [JsonPropertyName("_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname")]
+        public string? CustomerTable { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class ColumnAndNavigation
+    {
+        [JsonPropertyName("parentcaseid")]
+        public string? Parent { get; set; }
+
+        [JsonPropertyName("parentcaseid")]
+        public ColumnAndNavigation? ParentCase { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class IgnoredTwin
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonIgnore]
+        [JsonPropertyName("title")]
+        public string? Subject { get; set; }
+
+        // Computed: no setter and no mapping, so it holds no name.
+        public string? title => Title;
+    }
+
+    // System.Text.Json rejects two properties under one name on the first read or write, naming one of them
+    // (#224). The mapping rejects them first, naming both and the name: also a name only the client adds, such as a
+    // lookup's bind or a polymorphic lookup's annotation.
+    [Theory]
+    [InlineData(typeof(TwoColumnsWithOneName), "Title", "Subject", "title")]
+    [InlineData(typeof(NamesThatDifferInCase), "Title", "Subject", "Title")]
+    [InlineData(typeof(LookupAndItsValueName), "Contact", "ContactValue", "_primarycontactid_value")]
+    [InlineData(typeof(LookupAndItsBind), "Contact", "ContactBind", "primarycontactid@odata.bind")]
+    [InlineData(typeof(TwoLookupsOnOneColumn), "Contact", "SameContact", "_primarycontactid_value")]
+    [InlineData(typeof(ReferenceAndItsTable), "Customer", "CustomerTable", "_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname")]
+    [InlineData(typeof(ColumnAndNavigation), "Parent", "ParentCase", "parentcaseid")]
+    public void TwoPropertiesWithOneName_AreRejected_NamingBoth(Type model, string first, string second, string name)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For(model));
+
+        Assert.Equal($"{model.Name}.{first} and {model.Name}.{second} are both mapped to '{name}'. " +
+            "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].", ex.Message);
+    }
+
+    [Fact]
+    public async Task TwoPropertiesWithOneName_FailARequest_WithTheSameMessage()
+    {
+        var client = new DataverseClient(new NullTransport());
+
+        var read = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.Entity<TwoColumnsWithOneName>(Id).RetrieveAsync(TestContext.Current.CancellationToken));
+        var write = Assert.Throws<InvalidOperationException>(
+            () => client.Entity<LookupAndItsBind>().SetFrom(new LookupAndItsBind()));
+
+        Assert.StartsWith("TwoColumnsWithOneName.Title and TwoColumnsWithOneName.Subject are both mapped to 'title'.", read.Message);
+        Assert.StartsWith("LookupAndItsBind.Contact and LookupAndItsBind.ContactBind are both mapped to 'primarycontactid@odata.bind'.", write.Message);
+    }
+
+    [Fact]
+    public void AnIgnoredProperty_HoldsNoName()
+        => Assert.Equal(["title"], DataverseEntityMapping.For<IgnoredTwin>().Members
+            .Where(m => m.Kind != DataverseMemberKind.Ignored).Select(m => m.Name));
+
     [Fact]
     public void AnIncludedPropertyThatIsNotPublic_IsRejected_NamingIt()
     {

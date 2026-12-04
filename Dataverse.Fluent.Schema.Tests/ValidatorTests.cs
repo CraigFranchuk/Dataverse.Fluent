@@ -327,6 +327,35 @@ public class ValidatorTests
     }
 
     [DataverseEntity("incident", "incidents")]
+    public class TwoPropertiesWithOneName
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("title")]
+        public string? Subject { get; set; }
+
+        [JsonPropertyName("nosuchcolumn")]
+        public string? Missing { get; set; }
+    }
+
+    // The client cannot read or write such a model (#224), so it is reported once, against the model, and its
+    // properties are not checked: the live $select check used to keep the first of the two and pass.
+    [Fact]
+    public async Task TwoPropertiesWithOneName_AreReportedOnce_AgainstTheModel()
+    {
+        var environment = Environment();
+
+        var finding = Assert.Single((await environment.ValidateAsync(typeof(TwoPropertiesWithOneName))).Findings);
+
+        Assert.Equal((SchemaCodes.InvalidMapping, SchemaSeverity.Error), (finding.Code, finding.Severity));
+        Assert.Equal(typeof(TwoPropertiesWithOneName), finding.Model);
+        Assert.Null(finding.Property);
+        Assert.Equal("TwoPropertiesWithOneName.Title and TwoPropertiesWithOneName.Subject are both mapped to 'title'. " +
+            "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].", finding.Message);
+    }
+
+    [DataverseEntity("incident", "incidents")]
     public class RejectedAttributeArgument
     {
         [DataverseLookup(" ", "contacts")]
@@ -593,7 +622,11 @@ public class ValidatorTests
         [DataverseLookup("customerid")]
         [DataverseLookupTarget("account", "accounts", "customerid_account")]
         public DataverseReference? MissingContact { get; set; }
+    }
 
+    [DataverseEntity("incident", "incidents")]
+    public class PolymorphicWrongTargets
+    {
         [DataverseLookup("customerid")]
         [DataverseLookupTarget("account", "account", "customerid")]
         [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
@@ -604,19 +637,19 @@ public class ValidatorTests
     [Fact]
     public async Task PolymorphicLookupMistakes_AreReported()
     {
-        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(PolymorphicMistakes));
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(PolymorphicMistakes), typeof(PolymorphicWrongTargets));
 
         var missing = Single(report, SchemaCodes.MissingLookupTarget, nameof(PolymorphicMistakes.MissingContact)).Fix!;
         Assert.Equal((SchemaFixKind.AddLookupTarget, "contact", "contacts", "customerid_contact"),
             (missing.Kind, missing.TargetLogicalName, missing.EntitySet, missing.NavigationProperty));
 
-        var wrong = Single(report, SchemaCodes.LookupTargetMismatch, nameof(PolymorphicMistakes.WrongTargets));
+        var wrong = Single(report, SchemaCodes.LookupTargetMismatch, nameof(PolymorphicWrongTargets.WrongTargets));
         Assert.Equal("Target account of 'customerid': its entity set is 'accounts', not 'account', and it is written through 'customerid_account', not 'customerid'.", wrong.Message);
         Assert.Equal((SchemaFixKind.SetLookupTarget, "account", "accounts", "customerid_account"),
             (wrong.Fix!.Kind, wrong.Fix.TargetLogicalName, wrong.Fix.EntitySet, wrong.Fix.NavigationProperty));
 
         Assert.Equal("'customerid' cannot point at lead; it can point at account, contact.",
-            Single(report, SchemaCodes.UnknownLookupTarget, nameof(PolymorphicMistakes.WrongTargets)).Message);
+            Single(report, SchemaCodes.UnknownLookupTarget, nameof(PolymorphicWrongTargets.WrongTargets)).Message);
     }
 
     [DataverseEntity("incident", "incidents")]
@@ -634,10 +667,6 @@ public class ValidatorTests
         [JsonPropertyName("_customerid_value")]
         public Guid? CustomerValue { get; set; }
 
-        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
-        [JsonPropertyName("_customerid_value")]
-        public Guid? CustomerValueReadOnly { get; set; }
-
         [JsonPropertyName("primarycontactid@OData.Community.Display.V1.FormattedValue")]
         [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
         public string? PrimaryContactName { get; set; }
@@ -649,10 +678,19 @@ public class ValidatorTests
         public Guid? OriginValue { get; set; }
     }
 
+    [DataverseEntity("incident", "incidents")]
+    public class LookupValueMarkedReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_customerid_value")]
+        public Guid? CustomerValueReadOnly { get; set; }
+    }
+
     [Fact]
     public async Task LookupsMappedAsColumns_AreReported()
     {
-        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsAsColumns));
+        var report = await Environment().ValidateAsync(
+            new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsAsColumns), typeof(LookupValueMarkedReadOnly));
 
         Assert.Equal("Map it with [DataverseLookup(\"primarycontactid\", \"contacts\")].",
             Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactId)).Suggestion);
@@ -681,7 +719,7 @@ public class ValidatorTests
         var customer = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.CustomerValue));
         Assert.Null(customer.Fix);
         Assert.Equal("Map it as a DataverseReference with [DataverseLookup(\"customerid\")] and a [DataverseLookupTarget] per table.", customer.Suggestion);
-        Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(LookupsAsColumns.CustomerValueReadOnly));
+        Assert.DoesNotContain(report.Findings, f => f.Model == typeof(LookupValueMarkedReadOnly));
     }
 
     // ───────── Navigation properties ─────────
