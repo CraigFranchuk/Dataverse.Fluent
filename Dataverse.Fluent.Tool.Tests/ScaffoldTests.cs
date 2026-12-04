@@ -489,7 +489,7 @@ public class ScaffoldTests : IDisposable
             [Dataverse.Fluent.DataverseEntity("incident", "incidents")]
             public class Incident
             {
-                public string DueDate { get; set; }
+                public int DueDate { get; set; }
                 public string PrimaryContactId { get; set; }
                 public int Title { get; set; }
             }
@@ -498,6 +498,27 @@ public class ScaffoldTests : IDisposable
         Assert.Contains($"public {date} DueDate", text);
         Assert.Contains($"public {id} PrimaryContactId", text);
         Assert.Contains("public string? Title", text);
+    }
+
+    // Text holds an ID and a date as the Web API sends them, so the validator accepts it and scaffold keeps it (#227).
+    // A lookup is different: [DataverseLookup] maps a Guid, so its type changes.
+    [Fact]
+    public async Task AStringOnAnIdOrADateColumn_IsKept()
+    {
+        var (text, result) = await ScaffoldAsync("""
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public string IncidentId { get; set; }
+                public string DueDate { get; set; }
+                public string FollowUpBy { get; set; }
+            }
+            """);
+
+        Assert.Contains("public string IncidentId", text);
+        Assert.Contains("public string DueDate", text);
+        Assert.Contains("public string FollowUpBy", text);
+        Assert.DoesNotContain(result.Changes, c => c.TypeChanged);
     }
 
     [Fact]

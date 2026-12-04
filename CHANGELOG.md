@@ -956,6 +956,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: a `string` property on a lookup read by its value name (`_ownerid_value`) or on a date column is no longer
+  reported as an incompatible type (DVS011), and one on a uniqueidentifier column is no longer a lossy type (DVS012)
+  ([#227](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/227)). Dataverse sends all three as JSON strings,
+  and the client reads them. `string` now fits every such column, date-only or date and time. `dataverse-fluent
+  scaffold` follows the same rule: it keeps a `string` on an ID or a date column, where it wrote `Guid?` or
+  `DateTime?` before. A `string` on a lookup column it maps is still changed, because `[DataverseLookup]` needs a
+  `Guid`.
 - Fixed: the scaffolder proposed mappings the validator rejects
   ([#226](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/226)). `ScaffoldedProperty.TypeFits` now judges the
   type as it is declared, the way the validator does:

@@ -180,16 +180,18 @@ The Web API types follow from the column types. Each row was checked against an 
 | Whole number | `Edm.Int32` | `int?` (`long`, `decimal` and `double` also fit) |
 | Choice, status, status reason | `Edm.Int32` | `int?` or an enum based on `int` |
 | Choices (multi-select) | `Edm.String` such as `"1,3"` | A list of an enum or an integer type (`List<Colour>?`, `int[]?`), or `string` |
-| BigInt | `Edm.Int64` | `long?` |
+| BigInt | `Edm.Int64` | `long?` (`decimal` also fits) |
 | Decimal, currency | `Edm.Decimal` | `decimal?` |
-| Floating point | `Edm.Double` | `double?` |
+| Floating point | `Edm.Double` | `double?` (`decimal` also fits) |
 | Yes/no | `Edm.Boolean` | `bool?` |
-| Unique identifier, lookup | `Edm.Guid` | `Guid?`, or `DataverseReference` for a polymorphic lookup |
-| Date and time, Date Only behaviour | `Edm.Date` | `DateOnly?` |
-| Date and time, any other behaviour (including User Local with the date-only format) | `Edm.DateTimeOffset` | `DateTime?` or `DateTimeOffset?` |
+| Unique identifier | `Edm.Guid` | `Guid?` (`string` also fits) |
+| Lookup | `Edm.Guid` | `Guid?`, or `DataverseReference` for a polymorphic lookup (`string` also fits one read by its value name, `_ownerid_value`) |
+| Date and time, Date Only behaviour | `Edm.Date` | `DateOnly?` (`string` also fits) |
+| Date and time, any other behaviour (including User Local with the date-only format) | `Edm.DateTimeOffset` | `DateTime?` or `DateTimeOffset?` (`string` also fits) |
 | Image | `Edm.Binary` | `byte[]` or `string` |
 
-A property with a `[JsonConverter]` is not type-checked. Column types not in the table (file columns, for example) are
+`string` fits every column the Web API sends as a JSON string: an ID, a lookup's value and a date are read as their
+text, and written back in the same form. A property with a `[JsonConverter]` is not type-checked. Column types not in the table (file columns, for example) are
 not checked.
 
 ## What it does not check

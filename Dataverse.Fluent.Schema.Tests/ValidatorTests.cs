@@ -654,6 +654,30 @@ public class ValidatorTests
     }
 
     [DataverseEntity("incident", "incidents")]
+    public class IdsAndDatesAsText
+    {
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [JsonPropertyName("incidentid")]
+        public string? Id { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_ownerid_value")]
+        public string? OwnerId { get; set; }
+
+        [JsonPropertyName("followupby")]
+        public string? FollowUpBy { get; set; }
+
+        [JsonPropertyName("duedate")]
+        public string? DueDate { get; set; }
+    }
+
+    // Dataverse sends an ID, a lookup's value and a date as JSON strings, and the client reads each into a string
+    // (#227): a mapping that works is not a finding.
+    [Fact]
+    public async Task AStringOnAnId_ALookupValue_OrADate_HasNoFindings()
+        => None(await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(IdsAndDatesAsText)));
+
+    [DataverseEntity("incident", "incidents")]
     public class Regarding
     {
         [DataverseLookup("regardingobjectid")]
