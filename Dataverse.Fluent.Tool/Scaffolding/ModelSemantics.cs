@@ -262,20 +262,39 @@ internal sealed class ModelSemantics
 
     // ───────── Names where a model is declared ─────────
 
-    /// <summary>"Dataverse.Fluent." when the library's attributes do not resolve by their name alone at <paramref name="at"/>; otherwise "".</summary>
-    public string DataverseQualifier(SyntaxNode at)
-        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: "DataverseColumnAttribute")
-            .Any(s => s is INamedTypeSymbol && s.ContainingNamespace?.ToDisplayString() == DataverseNamespace) ? "" : DataverseNamespace + ".";
+    /// <summary>What to write in front of a Dataverse.Fluent type at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string DataverseQualifier(SyntaxNode at) => Qualifier(at, DataverseNamespace, "DataverseColumnAttribute", arity: 0);
 
-    /// <summary>"System." when a type of the System namespace does not resolve by its name alone at <paramref name="at"/>; otherwise "".</summary>
-    public string SystemQualifier(SyntaxNode at, string typeName)
-        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: typeName)
-            .Any(s => s is INamedTypeSymbol && s.ContainingNamespace?.ToDisplayString() == "System") ? "" : "System.";
+    /// <summary>What to write in front of a type of the System namespace at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string SystemQualifier(SyntaxNode at, string typeName) => Qualifier(at, "System", typeName, arity: 0);
 
-    /// <summary>"System.Collections.Generic." when <c>List&lt;T&gt;</c> does not resolve by its name alone at <paramref name="at"/>; otherwise "".</summary>
-    public string ListQualifier(SyntaxNode at)
-        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: "List")
-            .Any(s => s is INamedTypeSymbol { Arity: 1 } && s.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic") ? "" : "System.Collections.Generic.";
+    /// <summary>What to write in front of <c>List&lt;T&gt;</c> at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string ListQualifier(SyntaxNode at) => Qualifier(at, "System.Collections.Generic", "List", arity: 1);
+
+    /// <summary>Whether the attribute is one of Dataverse.Fluent's own, whatever its name is written with.</summary>
+    public bool IsDataverseAttribute(AttributeSyntax attribute)
+    {
+        var model = Model(attribute);
+        var symbol = model.GetSymbolInfo(attribute);
+        var type = (symbol.Symbol ?? symbol.CandidateSymbols.FirstOrDefault())?.ContainingType ?? model.GetTypeInfo(attribute).Type as INamedTypeSymbol;
+        return type is { TypeKind: not TypeKind.Error } && type.ContainingNamespace?.ToDisplayString() == DataverseNamespace;
+    }
+
+    // The least that makes a type of the namespace bind at the node, as the compiler looks names up there:
+    // nothing when its name alone is that type; the namespace when its first part is the namespace it looks like;
+    // and global:: in front when something nearer has that name. Inside namespace Contoso.Dataverse.Models,
+    // "Dataverse.Fluent.X" is looked for in Contoso.Dataverse and does not compile (#261).
+    private string Qualifier(SyntaxNode at, string @namespace, string typeName, int arity)
+    {
+        var model = Model(at);
+        var named = model.LookupNamespacesAndTypes(at.SpanStart, name: typeName);
+        if (named.Length > 0 && named.All(s => s is INamedTypeSymbol type && type.Arity == arity && s.ContainingNamespace?.ToDisplayString() == @namespace))
+            return "";
+
+        var root = @namespace[..(@namespace.IndexOf('.') is var dot and >= 0 ? dot : @namespace.Length)];
+        var roots = model.LookupNamespacesAndTypes(at.SpanStart, name: root);
+        return roots is [INamespaceSymbol { ContainingNamespace.IsGlobalNamespace: true }] ? @namespace + "." : $"global::{@namespace}.";
+    }
 
     /// <summary>What <paramref name="name"/> resolves to at <paramref name="at"/>, in the source or in what it imports.</summary>
     public TypeNameState TypeNameState(SyntaxNode at, string name)

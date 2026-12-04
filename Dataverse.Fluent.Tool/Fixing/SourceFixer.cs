@@ -229,7 +229,6 @@ internal sealed class SourceFixer
     private const string AlreadyInSource = "the source already has it: the finding is from a build older than the source. Build the project and run again.";
 
     private readonly Dictionary<string, SourceFile> _files;
-    private readonly bool _globalUsing;
     private readonly IReadOnlyList<string> _globalUsings;
     private ModelSemantics? _semantics;
 
@@ -237,13 +236,14 @@ internal sealed class SourceFixer
     {
         _files = files;
         _globalUsings = globalUsings ?? [];
-        _globalUsing = files.Values.Any(f => f.Tree.GetCompilationUnitRoot().Usings
-            .Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && u.Alias is null && u.Name?.ToString() == DataverseNamespace));
     }
 
+    // The source as the compiler reads it, with the project's global usings: what a name binds to where a fix writes it.
+    private ModelSemantics Semantics => _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, nullableEnabled: false);
+
     /// <summary>
-    /// Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether a type written by
-    /// <see cref="SchemaFixKind.SetType"/> is qualified. <paramref name="options"/> are its preprocessor symbols and
+    /// Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether an attribute or a type
+    /// that a fix writes is qualified. <paramref name="options"/> are its preprocessor symbols and
     /// language version, which decide the branch of an <c>#if</c> that is read.
     /// </summary>
     public static SourceFixer Load(IEnumerable<string> paths, IReadOnlyList<string>? globalUsings = null, CSharpParseOptions? options = null)
@@ -492,7 +492,7 @@ internal sealed class SourceFixer
             return Change(file, new TextSpan(existing.Span.End, 0), $"({value})");
         }
 
-        var qualifier = QualifierFor(file, property);
+        var qualifier = QualifierFor(property);
         var attribute = $"[{qualifier}DataverseReadOnly({qualifier}DataverseOperation.{OperationName(operations)})]";
         return InsertLinesBefore(file, property, [attribute]);
     }
@@ -513,7 +513,7 @@ internal sealed class SourceFixer
             return $"no [JsonPropertyName] or [DataverseColumn] with the string literal \"{valueName}\" or \"{fix.LookupLogicalName}\" was found.";
 
         var navigation = fix.NavigationProperty == fix.LookupLogicalName ? "" : $", NavigationProperty = {Literal(fix.NavigationProperty!)}";
-        var replacement = $"{QualifierFor(file, property)}DataverseLookup({Literal(fix.LookupLogicalName!)}, {Literal(fix.EntitySet!)}{navigation})";
+        var replacement = $"{QualifierFor(property)}DataverseLookup({Literal(fix.LookupLogicalName!)}, {Literal(fix.EntitySet!)}{navigation})";
         if (mapped is not null)
         {
             if (Change(file, mapped.Span, replacement) is { } conflict)
@@ -533,8 +533,7 @@ internal sealed class SourceFixer
     private string? SetType(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
     {
         var name = fix.ClrType!.TrimEnd('?');
-        _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, nullableEnabled: false);
-        var system = name is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, name) : "";
+        var system = name is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? Semantics.SystemQualifier(property.Type, name) : "";
         var type = system + fix.ClrType;
         if (InitializerProblem(property, type) is { } initializer)
             return $"{initializer}: change the type and the initializer by hand.";
@@ -752,22 +751,17 @@ internal sealed class SourceFixer
         => attribute.Name is QualifiedNameSyntax q ? q.Left + "." : "";
 
     /// <summary>
-    /// How to write a Dataverse.Fluent type in this property's file: like the Dataverse attributes already there, or
-    /// unqualified when the namespace is imported, or fully qualified.
+    /// How to write a Dataverse.Fluent type on this property: like a Dataverse.Fluent attribute already on it or on
+    /// its class, and otherwise with the least that binds there (nothing where the namespace is imported, in the file
+    /// or by the project). An attribute of another namespace is not copied, whatever its name: the qualifier of
+    /// [Contoso.Dataverse.Audited] is not ours.
     /// </summary>
-    private string QualifierFor(SourceFile file, PropertyDeclarationSyntax property)
+    private string QualifierFor(PropertyDeclarationSyntax property)
     {
         var existing = property.AttributeLists.SelectMany(l => l.Attributes)
             .Concat(property.Ancestors().OfType<TypeDeclarationSyntax>().SelectMany(t => t.AttributeLists.SelectMany(l => l.Attributes)))
-            .FirstOrDefault(a => a.Name.ToString().Contains("Dataverse", StringComparison.Ordinal) || IsNamed(a, "EntitySet"));
-        if (existing is not null)
-            return Qualifier(existing);
-
-        var root = file.Tree.GetCompilationUnitRoot();
-        var imported = _globalUsing
-            || root.Usings.Concat(property.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings)).Any(u => u.Alias is null && u.Name?.ToString() == DataverseNamespace)
-            || property.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any(n => n.Name.ToString() is var ns && (ns == DataverseNamespace || ns.StartsWith(DataverseNamespace + ".", StringComparison.Ordinal)));
-        return imported ? "" : DataverseNamespace + ".";
+            .FirstOrDefault(Semantics.IsDataverseAttribute);
+        return existing is not null ? Qualifier(existing) : Semantics.DataverseQualifier(property);
     }
 
     internal static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
