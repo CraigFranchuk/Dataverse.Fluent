@@ -956,6 +956,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- **Breaking:** API design gaps in the validator ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)):
+  - `ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models. It used to return
+    "0 models checked", so a CI step kept passing after the models moved or the resolver was no longer registered.
+  - A code in `IgnoreCodes` that is not in `SchemaCodes` (`"DVS10"`) makes validation throw `ArgumentException`. It
+    used to be accepted and ignore nothing.
+  - `SchemaFinding.Model` is the model that was validated, also for a property inherited from a base class, and such a
+    property is reported once for each model that inherits it. It used to be reported once against the base class,
+    which named neither the model nor its table. The new `SchemaFinding.DeclaringModel` is the class whose source
+    declares the property. `dataverse-fluent fix` edits that class once for the findings that share a fix, and
+    reports the ones that need a different change to the same property.
+- Added: `SchemaValidationOptions.Ignore(code, model, property)` leaves a code out for one model (and the models
+  derived from it) or one of its properties, so one justified exception no longer turns the check off everywhere. The
+  tool takes the same as `--ignore DVS024:Incident.RegardingObjectId` or `--ignore DVS024:Incident`.
+- Changed: a check whose findings are all ignored is not run. With DVS014 and DVS015 ignored the options of an enum
+  are not requested; with DVS013 and DVS005 ignored for a model its live `$select` retrieve is not sent.
 - Fixed: smaller validator defects ([#232](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/232)):
   - A lookup whose metadata lists no targets was reported as DVS022, "not the entity set of a table 'objectid' can
     point at ()". With nothing to compare against, the mapped table is no longer checked.

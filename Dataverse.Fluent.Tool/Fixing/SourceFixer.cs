@@ -160,11 +160,36 @@ internal sealed class SourceFixer
 
     public FixPlan Plan(IEnumerable<SchemaFinding> findings)
     {
+        // A property inherited by several models is reported for each of them, and its fix is one edit of the class
+        // that declares it: the edit is made once, and every finding it corrects shares the outcome.
         var outcomes = new List<FixOutcome>();
+        var made = new Dictionary<(Type Declaring, string? Property, string Code, string Fix), FixOutcome>();
+        var fixedFor = new Dictionary<(Type Declaring, string Property), Type>();
         foreach (var finding in findings.Where(f => f.Fix is not null))
         {
+            var key = (finding.DeclaringModel, finding.Property?.Name, finding.Code, finding.Fix!.Description);
+            if (made.TryGetValue(key, out var same))
+            {
+                outcomes.Add(same with { Finding = finding });
+                continue;
+            }
+
+            if (finding.Property is not null && finding.DeclaringModel != finding.Model)
+            {
+                // The models that inherit the property are mapped to tables that need different changes to it, and
+                // the one declaration can hold only one of them.
+                if (fixedFor.TryGetValue((finding.DeclaringModel, finding.Property.Name), out var other) && other != finding.Model)
+                {
+                    outcomes.Add(new FixOutcome(finding, null,
+                        $"{finding.DeclaringModel.Name}.{finding.Property.Name} is inherited by {other.Name} as well, which needs a different change to it."));
+                    continue;
+                }
+
+                fixedFor[(finding.DeclaringModel, finding.Property.Name)] = finding.Model;
+            }
+
             var (file, reason) = Apply(finding);
-            outcomes.Add(new FixOutcome(finding, file?.Path, reason));
+            outcomes.Add(made[key] = new FixOutcome(finding, file?.Path, reason));
         }
 
         return new FixPlan(_files, outcomes);
@@ -182,9 +207,10 @@ internal sealed class SourceFixer
     private (SourceFile? File, string? Reason) Apply(SchemaFinding finding)
     {
         var fix = finding.Fix!;
-        var declarations = FindType(finding.Model);
+        // An inherited property is changed where it is declared.
+        var declarations = FindType(finding.DeclaringModel);
         if (declarations.Count == 0)
-            return (null, $"{finding.Model.Name} is not declared in the project's source.");
+            return (null, $"{finding.DeclaringModel.Name} is not declared in the project's source.");
 
         if (fix.Kind == SchemaFixKind.SetEntitySet)
             return SetEntitySet(declarations, fix);
@@ -199,7 +225,7 @@ internal sealed class SourceFixer
             .SelectMany(d => d.Type.Members.OfType<PropertyDeclarationSyntax>().Select(p => (d.File, Property: p)))
             .FirstOrDefault(p => p.Property.Identifier.ValueText == finding.Property.Name);
         if (found.Property is null)
-            return (null, $"{finding.Model.Name}.{finding.Property.Name} is not declared in the project's source.");
+            return (null, $"{finding.DeclaringModel.Name}.{finding.Property.Name} is not declared in the project's source.");
 
         var (file, property) = found;
         var reason = fix.Kind switch

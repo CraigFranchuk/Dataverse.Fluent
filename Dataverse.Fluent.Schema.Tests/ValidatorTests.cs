@@ -1487,13 +1487,163 @@ public class ValidatorTests
     }
 
     [Fact]
-    public async Task AnInheritedProperty_IsReportedOnce_AgainstTheModelThatDeclaresIt()
+    public async Task AnInheritedProperty_IsReportedForEachModel_AndNamesTheClassThatDeclaresIt()
     {
         var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(DerivedCaseA), typeof(DerivedCaseB));
 
-        var inherited = Single(report, SchemaCodes.ColumnNotFound, nameof(BaseCase.Title));
-        Assert.Equal(typeof(BaseCase), inherited.Model);
-        Assert.Equal("BaseCase.Title", inherited.Location);
-        Assert.Equal(typeof(DerivedCaseB), Single(report, SchemaCodes.ColumnNotFound, nameof(DerivedCaseB.Extra)).Model);
+        var inherited = report.Findings.Where(f => f.Code == SchemaCodes.ColumnNotFound && f.Property?.Name == nameof(BaseCase.Title)).ToList();
+        Assert.Equal([typeof(DerivedCaseA), typeof(DerivedCaseB)], inherited.Select(f => f.Model));
+        Assert.All(inherited, f => Assert.Equal(typeof(BaseCase), f.DeclaringModel));
+        Assert.Equal(["DerivedCaseA.Title", "DerivedCaseB.Title"], inherited.Select(f => f.Location));
+
+        var own = Single(report, SchemaCodes.ColumnNotFound, nameof(DerivedCaseB.Extra));
+        Assert.Equal(typeof(DerivedCaseB), own.Model);
+        Assert.Equal(typeof(DerivedCaseB), own.DeclaringModel);
+    }
+
+    // One base class, two tables: the finding is about the table of the model that was validated.
+    public abstract class SharedName
+    {
+        [JsonPropertyName("title")]
+        public int? Name { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class SharedOnIncident : SharedName;
+
+    [DataverseEntity("task", "tasks")]
+    public class SharedOnTask : SharedName;
+
+    [Fact]
+    public async Task AnInheritedProperty_IsCheckedAgainstTheTableOfEachModel()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(SharedOnIncident), typeof(SharedOnTask));
+
+        var incident = Assert.Single(report.Findings, f => f.Model == typeof(SharedOnIncident));
+        Assert.Equal(SchemaCodes.IncompatibleType, incident.Code);
+        Assert.Equal("SharedOnIncident.Name", incident.Location);
+
+        var task = Assert.Single(report.Findings, f => f.Model == typeof(SharedOnTask));
+        Assert.Equal(SchemaCodes.ColumnNotFound, task.Code);
+        Assert.Equal("Column 'title' does not exist on task.", task.Message);
+    }
+
+    [Fact]
+    public async Task AnAssemblyWithoutModels_IsRejected_RatherThanPassing()
+    {
+        var environment = Environment();
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => DataverseSchemaValidator.ValidateAsync(environment.Transport, typeof(DataverseSchemaValidator).Assembly, ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal("assembly", ex.ParamName);
+        Assert.StartsWith("Dataverse.Fluent.Schema has no models: no class is mapped with [DataverseEntity] or [EntitySet], or by a registered IDataverseNameResolver.", ex.Message);
+        Assert.Empty(environment.Transport.Requests);
+    }
+
+    [Fact]
+    public async Task AnUnknownIgnoredCode_IsRejected_BeforeAnythingIsRead()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add("DVS10");
+        options.IgnoreCodes.Add("dvs011");
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => environment.ValidateAsync(options, typeof(ColumnMistakes)));
+
+        Assert.Equal("options", ex.ParamName);
+        Assert.StartsWith("IgnoreCodes: 'DVS10' is not a finding code.", ex.Message);
+        Assert.Empty(environment.Transport.Requests);
+    }
+
+    [Fact]
+    public void Ignore_RejectsACodeOrAPropertyThatDoesNotExist()
+    {
+        var options = new SchemaValidationOptions();
+
+        Assert.Equal("code", Assert.Throws<ArgumentException>(() => options.Ignore("DVS10", typeof(ColumnMistakes))).ParamName);
+        var ex = Assert.Throws<ArgumentException>(() => options.Ignore(SchemaCodes.ColumnNotFound, typeof(ColumnMistakes), "Titel"));
+        Assert.Equal("property", ex.ParamName);
+        Assert.StartsWith("ColumnMistakes has no public property named 'Titel'.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ignore_LeavesACodeOut_ForOnePropertyOnly()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore("dvs010", typeof(ColumnMistakes), nameof(ColumnMistakes.Other));
+
+        var report = await Environment().ValidateAsync(options, typeof(ColumnMistakes), typeof(DerivedCaseB));
+
+        Assert.Equal(
+            ["ColumnMistakes.Description", "ColumnMistakes.Title", "DerivedCaseB.Extra", "DerivedCaseB.Title"],
+            report.Findings.Where(f => f.Code == SchemaCodes.ColumnNotFound).Select(f => f.Location).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ignore_ForAModel_CoversItsPropertiesAndTheModelsDerivedFromIt()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore(SchemaCodes.ColumnNotFound, typeof(BaseCase));
+
+        var report = await Environment().ValidateAsync(options, typeof(ColumnMistakes), typeof(DerivedCaseA), typeof(DerivedCaseB));
+
+        Assert.Equal(3, report.Findings.Count);
+        Assert.All(report.Findings, f => Assert.Equal(typeof(ColumnMistakes), f.Model));
+    }
+
+    [Fact]
+    public async Task Ignore_OfAnInheritedProperty_AppliesToTheNamedModelOnly()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore(SchemaCodes.ColumnNotFound, typeof(DerivedCaseA), nameof(BaseCase.Title));
+
+        var report = await Environment().ValidateAsync(options, typeof(DerivedCaseA), typeof(DerivedCaseB));
+
+        Assert.Equal(["DerivedCaseB.Extra", "DerivedCaseB.Title"], report.Findings.Select(f => f.Location).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheOptionsOfAnEnum_AreNotRequested_WhenBothOfItsCodesAreIgnored()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add(SchemaCodes.EnumValueNotAnOption);
+        options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+
+        None(await environment.ValidateAsync(options, typeof(ExtraEnumMember)));
+
+        Assert.DoesNotContain(environment.Transport.Requests, r => r.Path.EndsWith("PicklistAttributeMetadata", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheOptionsOfAnEnum_AreRequested_WhenOneOfItsCodesIsStillReported()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions()
+            .Ignore(SchemaCodes.EnumValueNotAnOption, typeof(ExtraEnumMember), nameof(ExtraEnumMember.Priority))
+            .Ignore(SchemaCodes.OptionWithoutEnumMember, typeof(ExtraEnumMember), nameof(ExtraEnumMember.Priority))
+            .Ignore(SchemaCodes.EnumValueNotAnOption, typeof(MissingEnumMember));
+
+        var report = await environment.ValidateAsync(options, typeof(ExtraEnumMember), typeof(MissingEnumMember));
+
+        Assert.Equal(typeof(MissingEnumMember), Single(report, SchemaCodes.OptionWithoutEnumMember).Model);
+        Assert.DoesNotContain(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption || f.Model == typeof(ExtraEnumMember));
+        Assert.Single(environment.Transport.Requests, r => r.Path.EndsWith("PicklistAttributeMetadata", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheSelectCheck_IsNotSent_WhenBothOfItsCodesAreIgnoredForTheModel()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions()
+            .Ignore(SchemaCodes.RejectedBySelect, typeof(Selected))
+            .Ignore(SchemaCodes.SelectCheckSkipped, typeof(Selected));
+
+        await environment.ValidateAsync(options, typeof(Selected), typeof(Case));
+
+        // One retrieve, for the model whose check still runs.
+        var retrieve = Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal));
+        Assert.Contains("description", retrieve.GetQueryOption("$select"), StringComparison.Ordinal);
     }
 }

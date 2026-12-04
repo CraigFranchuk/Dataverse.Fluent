@@ -212,6 +212,41 @@ public class RunnerTests : IDisposable
         Assert.Contains("   at ", _output.ToString());
     }
 
+    [Theory]
+    [InlineData("DVS010:RunnerCase.Title")]
+    [InlineData("dvs010:Dataverse.Fluent.Tool.Tests.RunnerCase.Title")]
+    [InlineData("DVS010:RunnerCase")]
+    public async Task ACodeCanBeIgnored_ForOneModelOrProperty(string ignore)
+    {
+        var exit = await Runner().ValidateAsync(Settings(ignore: ignore), Ct);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.DoesNotContain("DVS010", _output.ToString());
+        Assert.Contains("warning RunnerCase.TicketNumber  DVS040", _output.ToString());
+    }
+
+    [Fact]
+    public async Task ACodeIgnoredForAnotherProperty_IsStillReported()
+    {
+        var exit = await Runner().ValidateAsync(Settings(ignore: "DVS010:RunnerCase.TicketNumber"), Ct);
+
+        Assert.Equal(ExitCodes.Findings, exit);
+        Assert.Contains("error   RunnerCase.Title  DVS010", _output.ToString());
+    }
+
+    [Theory]
+    [InlineData("DVS010:NoSuchCase.Title", "error: --ignore DVS010:NoSuchCase.Title: no model is named 'NoSuchCase.Title' or 'NoSuchCase'.")]
+    [InlineData("DVS010:RunnerCase.Titel", "error: --ignore DVS010:RunnerCase.Titel: RunnerCase has no public property named 'Titel'.")]
+    [InlineData("DVS10:RunnerCase.Title", "error: --ignore: 'DVS10' is not a finding code.")]
+    public async Task AnIgnoreThatNamesNothing_IsRejected(string ignore, string error)
+    {
+        var exit = await Runner().ValidateAsync(Settings(ignore: ignore), Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Contains(error, _output.ToString());
+        Assert.Empty(_environment.Transport.Requests);
+    }
+
     [Fact]
     public async Task AnUnknownIgnoreCode_IsRejected_BeforeAnythingRuns()
     {

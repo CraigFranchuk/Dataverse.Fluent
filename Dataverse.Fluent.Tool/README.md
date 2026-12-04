@@ -169,7 +169,7 @@ metadata and the tables the models map. The tool only reads; it never writes to 
 | `--api-version` | The Web API version. Default: `v9.2` |
 | `--type`, `-t` | Check only this model (full or simple name); repeat for several |
 | `--resolver` | The full name of an `IDataverseNameResolver` in the project to register first, for models mapped by a resolver |
-| `--ignore` | Leave out findings with this code, e.g. `DVS015`; repeat for several. A code that does not exist is an error |
+| `--ignore` | Leave out findings with this code, e.g. `DVS015`; for one model or property only, `DVS015:Incident` or `DVS015:Incident.PriorityCode` (simple or full model name; a base class covers the models derived from it). Repeat for several. A code, model or property that does not exist is an error |
 | `--warnings-as-errors` | Exit with 1 on warnings too |
 | `--no-select-check` | Skip the live `$select` check |
 | `--configuration`, `-c` | The build configuration. Default: `Debug` |

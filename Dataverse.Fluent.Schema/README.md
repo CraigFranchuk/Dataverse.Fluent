@@ -71,7 +71,8 @@ var options = new SchemaValidationOptions
     CheckSelect = false,        // skip the live $select retrieve
     CheckChoiceEnums = false,   // skip comparing enums with choice options
 };
-options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);   // leave a code out everywhere
+options.Ignore(SchemaCodes.MissingLookupTarget, typeof(Incident), nameof(Incident.RegardingObjectId));   // or for one property
 
 var report = await DataverseSchemaValidator.ValidateAsync(client.Transport, [typeof(Account)], options);
 ```
