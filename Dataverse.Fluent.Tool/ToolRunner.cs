@@ -329,8 +329,8 @@ internal sealed class ToolRunner(
             throw new ToolException($"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet]{(settings.Resolver is null ? " (use --resolver for models mapped by a resolver)" : "")}.");
 
         var options = new SchemaValidationOptions { CheckSelect = !settings.NoSelectCheck };
-        foreach (var code in settings.Ignore)
-            options.IgnoreCodes.Add(code);
+        foreach (var ignore in settings.Ignore)
+            Ignore(options, ignore, models);
 
         output.WriteLine($"Checking {models.Count} model{(models.Count == 1 ? "" : "s")} against {settings.WebApiUrl}...");
 
@@ -357,10 +357,53 @@ internal sealed class ToolRunner(
         .Select(f => (string)f.GetRawConstantValue()!)
         .Order(StringComparer.Ordinal)];
 
+    // "DVS015" leaves the code out everywhere; "DVS015:Incident" for one model (and the models derived from it), and
+    // "DVS015:Incident.PriorityCode" for one property. The model is named by its simple or full name.
+    private static void Ignore(SchemaValidationOptions options, string ignore, IReadOnlyList<Type> models)
+    {
+        var colon = ignore.IndexOf(':');
+        if (colon < 0)
+        {
+            options.IgnoreCodes.Add(ignore);
+            return;
+        }
+
+        var (code, where) = (ignore[..colon], ignore[(colon + 1)..]);
+
+        // A base class can be named as well: it stands for each model that inherits from it.
+        var candidates = models.SelectMany(BaseTypes).Distinct().ToList();
+        var types = candidates.Where(t => Named(t, where)).ToList();
+        string? property = null;
+        if (types.Count == 0 && where.LastIndexOf('.') is > 0 and var dot)
+        {
+            property = where[(dot + 1)..];
+            types = [.. candidates.Where(t => Named(t, where[..dot]))];
+        }
+
+        if (types.Count == 0)
+            throw new ToolException($"--ignore {ignore}: no model is named '{where}'{(property is null ? "" : $" or '{where[..where.LastIndexOf('.')]}'")}. Write the code alone, or CODE:Model or CODE:Model.Property.");
+
+        foreach (var type in types)
+        {
+            if (property is not null && type.GetProperty(property, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance) is null)
+                throw new ToolException($"--ignore {ignore}: {type.Name} has no public property named '{property}'.");
+            options.Ignore(code, type, property);
+        }
+
+        static bool Named(Type type, string name)
+            => type.Name == name || (type.FullName ?? type.Name).Replace('+', '.') == name;
+
+        static IEnumerable<Type> BaseTypes(Type type)
+        {
+            for (var t = type; t is not null && t != typeof(object); t = t.BaseType)
+                yield return t;
+        }
+    }
+
     // A mistyped code would be ignored itself, and the findings it was meant to leave out would fail the run.
     private static void CheckIgnoredCodes(ToolSettings settings)
     {
-        var unknown = settings.Ignore.Where(c => !KnownCodes.Contains(c, StringComparer.OrdinalIgnoreCase)).ToList();
+        var unknown = settings.Ignore.Select(i => i.Split(':')[0]).Where(c => !KnownCodes.Contains(c, StringComparer.OrdinalIgnoreCase)).Distinct().ToList();
         if (unknown.Count > 0)
         {
             throw new ToolException(

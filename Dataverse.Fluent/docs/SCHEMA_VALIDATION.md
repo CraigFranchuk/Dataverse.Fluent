@@ -46,10 +46,24 @@ var options = new SchemaValidationOptions
     CheckChoiceEnums = false,   // skip comparing enums with choice options
     MaxDegreeOfParallelism = 8, // tables read at the same time (default 4)
 };
-options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);   // leave a code out everywhere
+
+// Leave a code out for one property, or for one model (property omitted). A base class covers the models derived from it.
+options.Ignore(SchemaCodes.MissingLookupTarget, typeof(Incident), nameof(Incident.RegardingObjectId));
 ```
 
+A code that is not in `SchemaCodes` is rejected with `ArgumentException`, so a mistyped code cannot hide nothing. A check
+whose findings are all left out is not run: with DVS014 and DVS015 ignored the options of an enum are not requested, and
+with DVS013 and DVS005 ignored for a model its live `$select` retrieve is not sent.
+
 Columns that exist in Dataverse but are not on a model are never reported. A model only needs the columns it uses.
+
+`ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models: a run that checks
+nothing (the models moved, or the name resolver was not registered) would otherwise keep passing.
+
+A property that several models inherit from a base class is reported for each of them, since each can be mapped to a
+different table. `SchemaFinding.Model` is the model that was validated, and `SchemaFinding.DeclaringModel` is the class
+whose source declares the property, which is where `dataverse-fluent fix` makes the change (once).
 
 ## From the command line
 

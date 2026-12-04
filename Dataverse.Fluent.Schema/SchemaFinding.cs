@@ -27,6 +27,7 @@ public sealed class SchemaFinding
         Code = code;
         Severity = severity;
         Model = model;
+        DeclaringModel = property?.DeclaringType is { } declaring && declaring != model && declaring.IsAssignableFrom(model) ? declaring : model;
         Property = property;
         Message = message;
         Suggestion = suggestion;
@@ -39,8 +40,17 @@ public sealed class SchemaFinding
     /// <summary>How serious the finding is.</summary>
     public SchemaSeverity Severity { get; }
 
-    /// <summary>The model that was validated. For a property inherited from a base model, the base model.</summary>
+    /// <summary>
+    /// The model that was validated, which is the one mapped to the table the finding is about. A property inherited
+    /// by several models is reported for each of them.
+    /// </summary>
     public Type Model { get; }
+
+    /// <summary>
+    /// The class whose source declares <see cref="Property"/>: a base class of <see cref="Model"/> for an inherited
+    /// property, otherwise <see cref="Model"/>. It is where <c>dataverse-fluent fix</c> makes the change.
+    /// </summary>
+    public Type DeclaringModel { get; }
 
     /// <summary>The property the finding is about, or <see langword="null"/> for a finding about the whole model.</summary>
     public PropertyInfo? Property { get; }

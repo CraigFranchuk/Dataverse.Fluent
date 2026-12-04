@@ -17,6 +17,16 @@ namespace Dataverse.Fluent.Tool.Tests.Fixtures
         public DateTime? CreatedOn { get; set; }
     }
 
+    // A property two models inherit: its fix is one edit of the class that declares it.
+    public abstract class SharedBase
+    {
+        public string? TicketNumber { get; set; }
+    }
+
+    public class SharedOnIncident : SharedBase;
+
+    public class SharedOnTask : SharedBase;
+
     public class Outer
     {
         public class Inner
@@ -113,6 +123,53 @@ namespace Dataverse.Fluent.Tool.Tests
                     public Guid? IncidentId { get; set; }
                 """), text);
             Assert.True(Assert.Single(plan.Outcomes).Applied);
+        }
+
+        private static readonly string Shared = N("""
+            using System.Text.Json.Serialization;
+
+            namespace Dataverse.Fluent.Tool.Tests.Fixtures;
+
+            public abstract class SharedBase
+            {
+                [JsonPropertyName("ticketnumber")]
+                public string? TicketNumber { get; set; }
+            }
+
+            [DataverseEntity("incident", "incidents")]
+            public class SharedOnIncident : SharedBase;
+
+            [DataverseEntity("task", "tasks")]
+            public class SharedOnTask : SharedBase;
+            """);
+
+        [Fact]
+        public void AFixOfAnInheritedProperty_IsMadeOnce_WhereThePropertyIsDeclared()
+        {
+            var (text, plan) = Fix(Shared,
+                Finding<SharedOnIncident>(nameof(SharedBase.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)),
+                Finding<SharedOnTask>(nameof(SharedBase.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)));
+
+            Assert.Contains("public abstract class SharedBase\n{\n    [DataverseReadOnly(DataverseOperation.Update)]\n    [JsonPropertyName(\"ticketnumber\")]", text);
+            Assert.Equal(1, text.Split("[DataverseReadOnly").Length - 1);
+
+            // Both findings are corrected by the one edit.
+            Assert.Equal(["SharedOnIncident.TicketNumber", "SharedOnTask.TicketNumber"], plan.Outcomes.Select(o => o.Finding.Location));
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied));
+            Assert.All(plan.Outcomes, o => Assert.Equal(Path, o.File));
+        }
+
+        [Fact]
+        public void AnInheritedProperty_WhoseModelsNeedDifferentFixes_GetsTheFirst_AndSaysSoForTheOther()
+        {
+            var (text, plan) = Fix(Shared,
+                Finding<SharedOnIncident>(nameof(SharedBase.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Update)),
+                Finding<SharedOnTask>(nameof(SharedBase.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate)));
+
+            Assert.Contains("[DataverseReadOnly(DataverseOperation.Update)]", text);
+            Assert.DoesNotContain("CreateAndUpdate", text);
+            Assert.True(plan.Outcomes[0].Applied);
+            Assert.Equal("SharedBase.TicketNumber is inherited by SharedOnIncident as well, which needs a different change to it.", plan.Outcomes[1].NotAppliedBecause);
         }
 
         [Fact]

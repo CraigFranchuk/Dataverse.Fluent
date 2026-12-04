@@ -99,6 +99,7 @@ namespace Dataverse.Fluent.Schema
     public sealed class SchemaFinding
     {
         public string Code { get; }
+        public System.Type DeclaringModel { get; }
         public Dataverse.Fluent.Schema.SchemaFix? Fix { get; }
         public string Location { get; }
         public string Message { get; }
@@ -169,5 +170,6 @@ namespace Dataverse.Fluent.Schema
         public bool CheckSelect { get; set; }
         public System.Collections.Generic.ISet<string> IgnoreCodes { get; }
         public int MaxDegreeOfParallelism { get; set; }
+        public Dataverse.Fluent.Schema.SchemaValidationOptions Ignore(string code, System.Type model, string? property = null) { }
     }
 }

@@ -74,7 +74,8 @@ internal sealed class ModelChecker
             }
         }
 
-        if (_options.CheckSelect)
+        // Nothing to request when both of the check's findings are left out for the model.
+        if (_options.CheckSelect && !_options.IgnoresAll(_model, null, SchemaCodes.RejectedBySelect, SchemaCodes.SelectCheckSkipped))
             await new SelectCheck(_reader, this).RunAsync(table, mapping, _knownBad, ct).ConfigureAwait(false);
 
         return _findings;
@@ -200,11 +201,15 @@ internal sealed class ModelChecker
         if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
             Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
 
-        if (_options.CheckChoiceEnums && column.IsChoice && Underlying(member.Property.PropertyType) is { IsEnum: true } enumType && !HasConverter(member.Property))
+        // The options are not requested when both of the findings they lead to are left out.
+        var checkEnum = _options.CheckChoiceEnums
+            && !_options.IgnoresAll(_model, member.Property, SchemaCodes.EnumValueNotAnOption, SchemaCodes.OptionWithoutEnumMember);
+
+        if (checkEnum && column.IsChoice && Underlying(member.Property.PropertyType) is { IsEnum: true } enumType && !HasConverter(member.Property))
             await CheckEnumAsync(table, column, member, enumType, ct).ConfigureAwait(false);
 
         // A multi-select column mapped as a list of an enum: its members are checked against the options in the same way.
-        if (_options.CheckChoiceEnums && column.IsMultiSelectChoice && ClrTypeRules.MultiSelectValueType(member.Property.PropertyType) is { IsEnum: true } valueEnum
+        if (checkEnum && column.IsMultiSelectChoice && ClrTypeRules.MultiSelectValueType(member.Property.PropertyType) is { IsEnum: true } valueEnum
             && !HasConverter(member.Property))
         {
             await CheckEnumAsync(table, column, member, valueEnum, ct).ConfigureAwait(false);
@@ -626,12 +631,10 @@ internal sealed class ModelChecker
 
     internal void Add(string code, SchemaSeverity severity, PropertyInfo? property, string message, string? suggestion = null, SchemaFix? fix = null)
     {
-        if (_options.IgnoreCodes.Contains(code))
+        if (_options.Ignores(code, _model, property))
             return;
 
-        // A property inherited from a base model is reported against the model that declares it.
-        var model = property?.DeclaringType is { } declaring && declaring != _model && declaring.IsAssignableFrom(_model) ? declaring : _model;
-        _findings.Add(new SchemaFinding(code, severity, model, property, message, suggestion, fix));
+        _findings.Add(new SchemaFinding(code, severity, _model, property, message, suggestion, fix));
     }
 
     private static string CompanionSuggestion(TableSchema table, ColumnSchema companion)

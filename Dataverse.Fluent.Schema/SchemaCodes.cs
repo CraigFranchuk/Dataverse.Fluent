@@ -2,10 +2,21 @@ namespace Dataverse.Fluent.Schema;
 
 /// <summary>
 /// The codes of the findings <see cref="DataverseSchemaValidator"/> reports. Pass one to
-/// <see cref="SchemaValidationOptions.IgnoreCodes"/> to leave those findings out.
+/// <see cref="SchemaValidationOptions.IgnoreCodes"/> to leave those findings out everywhere, or to
+/// <see cref="SchemaValidationOptions.Ignore"/> to leave them out for one model or property.
 /// </summary>
 public static class SchemaCodes
 {
+    // Read from the constants below, so a new code needs no change here.
+    private static readonly HashSet<string> Known = new(
+        typeof(SchemaCodes).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!),
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether <paramref name="code"/> is one of the codes, ignoring case.</summary>
+    internal static bool IsKnown(string code) => code is not null && Known.Contains(code);
+
     /// <summary>DVS001 (error): the model's table does not exist, or no table has its entity set.</summary>
     public const string TableNotFound = "DVS001";
 
