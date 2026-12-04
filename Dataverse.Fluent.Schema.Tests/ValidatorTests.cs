@@ -961,13 +961,34 @@ public class ValidatorTests
     public async Task SelectCheck_NarrowsDownARejectionThatNamesNoColumn()
     {
         var environment = Environment();
-        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select")!.Split(',').Contains("score")
+        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select")?.Split(',').Contains("score") == true
             ? FakeEnvironment.Error(HttpStatusCode.BadRequest, "Term 'score' is not valid in a $select or $expand expression.")
             : FakeEnvironment.Error(HttpStatusCode.NotFound, "Does Not Exist"));
 
         var report = await environment.ValidateAsync(typeof(Selected));
 
         Assert.Equal(nameof(Selected.Score), Single(report, SchemaCodes.RejectedBySelect).Property!.Name);
+
+        // The retrieve itself is proved once, without a $select, before a column is blamed.
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
+    }
+
+    [Fact]
+    public async Task SelectCheck_DoesNotBlameTheColumns_ForATableThatRejectsEveryRetrieve()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.BadRequest,
+            "The 'Retrieve' method does not support entities of type 'incident'.", "0x80040800");
+
+        var report = await environment.ValidateAsync(typeof(Selected));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.SelectCheckSkipped, SchemaSeverity.Info), (finding.Code, finding.Severity));
+        Assert.Equal("The live $select check could not run: a retrieve from 'incidents' answers 400 whatever it selects: " +
+            "The 'Retrieve' method does not support entities of type 'incident'.", finding.Message);
+
+        // The retrieve with the columns, then the one without: no column is tried on its own.
+        Assert.Equal(2, environment.Transport.Requests.Count(r => r.Path.StartsWith("incidents(", StringComparison.Ordinal)));
     }
 
     [Fact]
