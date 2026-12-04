@@ -24,6 +24,14 @@ public class ScaffolderTests
             .Labels("new_colours", "Red", "Blue")
             .Lookup("customerid", "Customer", ("account", "customerid_account"), ("contact", "customerid_contact"))
             .Lookup("primarycontactid", "Lookup", ("contact", "primarycontactid"))
+            .Owner()
+            .Lookup("new_orphanid", "Lookup", ("new_notinstalled", "new_orphanid"))
+            .Column("entityimage", "Virtual", typeName: "ImageType")
+            .Column("versionnumber", "BigInt", create: false, update: false)
+            .Choice("statecode", "State", 0, 1)
+            .Labels("statecode", "Active", "Resolved")
+            .Choice("statuscode", "Status", 1, 5)
+            .Required("statecode", "SystemRequired")
             .Schema("duedate", "DueDate")
             .SchemaName = "Incident";
         return environment;
@@ -210,6 +218,81 @@ public class ScaffolderTests
 
         [DataverseLookup("primarycontactid", "contacts")]
         public Guid? PrimaryContactId { get; set; }
+
+        [DataverseLookup("ownerid")]
+        [DataverseLookupTarget("systemuser", "systemusers", "ownerid")]
+        [DataverseLookupTarget("team", "teams", "ownerid")]
+        public DataverseReference? OwnerId { get; set; }
+
+        [DataverseColumn("entityimage")]
+        public byte[]? EntityImage { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [DataverseColumn("versionnumber")]
+        public long? VersionNumber { get; set; }
+
+        [DataverseColumn("statecode")]
+        public int StateCode { get; set; }
+
+        [DataverseColumn("statuscode")]
+        public int StatusCode { get; set; }
+    }
+
+    [Fact]
+    public async Task TheOwnerLookup_IsAReference_ToAUserOrATeam_ThroughOneNavigationProperty()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest { LogicalName = "incident", Properties = [new("OwnerId", typeof(Guid?))] });
+
+        var owner = Assert.Single(model.Properties);
+        Assert.Equal((ScaffoldedPropertyKind.PolymorphicLookup, "ownerid", "DataverseReference", false, false), (owner.Kind, owner.LogicalName, owner.ClrType, owner.ClrTypeIsValueType, owner.TypeFits));
+        Assert.Equal([new SchemaLookupTarget("systemuser", "systemusers", "ownerid"), new SchemaLookupTarget("team", "teams", "ownerid")], owner.Targets);
+    }
+
+    // The table the lookup points at is not in the environment (its solution is not installed, say), so there is no
+    // entity set to bind to.
+    [Fact]
+    public async Task ALookupWhoseTargetHasNoEntitySet_IsNotMapped()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest { LogicalName = "incident", Properties = [new("New_OrphanId", typeof(Guid?))] });
+
+        var orphan = Assert.Single(model.Properties);
+        Assert.Equal(ScaffoldedPropertyKind.NotFound, orphan.Kind);
+        Assert.Equal("'new_orphanid' is a lookup, but the metadata names no table it can be bound to.", orphan.Message);
+    }
+
+    [Fact]
+    public async Task ImageBigIntStateAndStatusColumns_GetTheTypeThatHoldsThem()
+    {
+        var environment = Environment();
+
+        var model = await ScaffoldAsync(environment, new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            IncludeChoiceOptions = true,
+            Properties = [new("EntityImage", typeof(string)), new("VersionNumber", typeof(int?)), new("StateCode", typeof(int)), new("StatusCode", typeof(int)), new("StateCodeName")]
+        });
+
+        var (image, version, state, status) = (model.Properties[0], model.Properties[1], model.Properties[2], model.Properties[3]);
+        Assert.All(model.Properties.Take(4), p => Assert.Equal(ScaffoldedPropertyKind.Column, p.Kind));
+
+        // Base64 data: a byte array, and a string holds it as well.
+        Assert.Equal(("byte[]", false, true), (image.ClrType, image.ClrTypeIsValueType, image.TypeFits));
+
+        // An int cannot hold every 64-bit value. Dataverse sets the column itself.
+        Assert.Equal(("long", true, false, DataverseOperation.CreateAndUpdate), (version.ClrType, version.ClrTypeIsValueType, version.TypeFits, version.ReadOnlyFor));
+
+        // A state is required and Dataverse fills a status on every record, so neither is empty and a plain int fits.
+        Assert.Equal(("int", true, false, true), (state.ClrType, state.IsChoice, state.CanBeEmpty, state.TypeFits));
+        Assert.Equal(("int", true, false, true), (status.ClrType, status.IsChoice, status.CanBeEmpty, status.TypeFits));
+
+        // Each kind of choice has its own metadata type to read the options from.
+        Assert.Equal([new ScaffoldedOption(0, "Active"), new ScaffoldedOption(1, "Resolved")], state.Options);
+        Assert.Equal([1, 5], status.Options.Select(o => o.Value));
+        Assert.Single(environment.Transport.Requests, r => r.Path.EndsWith("/Microsoft.Dynamics.CRM.StateAttributeMetadata", StringComparison.Ordinal));
+        Assert.Single(environment.Transport.Requests, r => r.Path.EndsWith("/Microsoft.Dynamics.CRM.StatusAttributeMetadata", StringComparison.Ordinal));
+
+        // The name of a state is its display value, not a column.
+        Assert.Equal((ScaffoldedPropertyKind.NotFound, "Map 'statecode' instead."), (model.Properties[4].Kind, model.Properties[4].Suggestion));
     }
 
     // The round trip: AsScaffolded is written from the scaffolder's answer, property by property, and the validator
@@ -234,7 +317,8 @@ public class ScaffolderTests
             var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
 
             Assert.True(answer.TypeFits, property.Name);
-            Assert.Equal(type == typeof(List<int>) ? "List<int>" : type == typeof(string) ? "string" : type == typeof(decimal) ? "decimal" : type == typeof(int) ? "int" : type.Name, answer.ClrType);
+            Assert.Equal(type == typeof(List<int>) ? "List<int>" : type == typeof(string) ? "string" : type == typeof(decimal) ? "decimal" : type == typeof(int) ? "int"
+                : type == typeof(long) ? "long" : type == typeof(byte[]) ? "byte[]" : type.Name, answer.ClrType);
             Assert.Equal(member.Kind switch
             {
                 DataverseMemberKind.Lookup => ScaffoldedPropertyKind.Lookup,
@@ -246,7 +330,7 @@ public class ScaffolderTests
                 answer.Kind == ScaffoldedPropertyKind.PolymorphicLookup ? answer.Targets : []);
 
             // A value type is declared nullable exactly where the answer says the column can be empty.
-            if (type.IsValueType && answer.LogicalName != "createdon")
+            if (type.IsValueType && answer.LogicalName is not ("createdon" or "versionnumber"))
                 Assert.Equal(answer.CanBeEmpty, type != property.PropertyType);
         }
 

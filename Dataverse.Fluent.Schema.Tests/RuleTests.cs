@@ -169,8 +169,22 @@ public class RuleTests
         Assert.False(schema.IsCompanion(schema.Column("title")!));
         Assert.Equal("customerid_contact", schema.NavigationPropertyFor("customerid", "contact"));
         Assert.Equal("ownerid", schema.NavigationPropertyFor("ownerid", "team"));
-        // A relationship of a table with itself is read from both sides.
-        Assert.Equal(2, schema.ManyToMany.Count);
+        // A relationship of a table with itself is read from both sides, each through its own navigation property.
+        Assert.Equal([new ManyToManySchema("incident", "self_association"), new ManyToManySchema("incident", "self_association_from_incident")], schema.ManyToMany);
+    }
+
+    // A table is Entity1 of some many-to-many relationships and Entity2 of others, and each side has its own
+    // navigation property name: the table's own is the one a model can expand.
+    [Fact]
+    public void AManyToManyRelationship_IsReadThroughTheTablesOwnSide()
+    {
+        var table = new FakeTable("incident", "incidents")
+            .ManyToMany("incident_articles", "knowledgearticle", otherNavigation: "article_incidents")
+            .ManyToMany("incident_queues", "queue", otherNavigation: "queue_incidents", asSecond: true);
+
+        var schema = SchemaReader.Parse(table.Definition(), table.Lookups(), table.Dates());
+
+        Assert.Equal([new ManyToManySchema("knowledgearticle", "incident_articles"), new ManyToManySchema("queue", "incident_queues")], schema.ManyToMany);
     }
 
     [Fact]

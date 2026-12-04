@@ -305,7 +305,10 @@ public class ValidatorTests
     [Fact]
     public async Task ALogicalNameInAnotherCase_IsReported_WithTheTablesName()
     {
-        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
+        var environment = Environment();
+        environment.MatchesNamesIgnoringCase = true;
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
 
         var finding = Single(report, SchemaCodes.LogicalNameCaseMismatch);
         Assert.Equal(SchemaSeverity.Error, finding.Severity);
@@ -315,6 +318,16 @@ public class ValidatorTests
 
         Assert.Equal("The entity set of 'incident' is 'incidents', not 'incident'.", Single(report, SchemaCodes.EntitySetMismatch).Message);
         Single(report, SchemaCodes.ColumnNotFound, nameof(LogicalNameInAnotherCase.Missing));
+    }
+
+    // An environment that compares names with their case does not find the table at all.
+    [Fact]
+    public async Task ALogicalNameInAnotherCase_IsNotFound_WhereNamesAreMatchedWithTheirCase()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.TableNotFound, "Table 'Incident' does not exist.", "Did you mean 'incident'?"), (finding.Code, finding.Message, finding.Suggestion));
     }
 
     [Fact]
@@ -1188,6 +1201,123 @@ public class ValidatorTests
         Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
     }
 
+    // A 400 that names no column, for every column: the retrieve is proved once, the list is halved down to single
+    // columns, and each of them is reported.
+    [Fact]
+    public async Task SelectCheck_ReportsEveryColumn_WhenEachIsRejectedWithoutBeingNamed()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select") is null
+            ? FakeEnvironment.Error(HttpStatusCode.NotFound, "Does Not Exist")
+            : FakeEnvironment.Error(HttpStatusCode.BadRequest, "The query is not valid."));
+
+        var report = await environment.ValidateAsync(typeof(Selected));
+
+        Assert.Equal(
+            [nameof(Selected.PrimaryContactId), nameof(Selected.Quantity), nameof(Selected.Score), nameof(Selected.Title)],
+            report.Findings.Select(f => f.Property?.Name).Order(StringComparer.Ordinal));
+        Assert.All(report.Findings, f => Assert.Equal(SchemaCodes.RejectedBySelect, f.Code));
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
+    }
+
+    private const string Fifty = "abcdefghijklmnopqrstuvwxyabcdefghijklmnopqrstuvwxy";
+    private const string Long = Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty;
+
+    // Thirteen columns of 501 characters: more than one $select holds (SelectCheck.MaxSelectLength), so eleven go in
+    // the first request and two in the second.
+    [DataverseEntity("new_wide", "new_wides")]
+    public class Wide
+    {
+        [JsonPropertyName("a" + Long)]
+        public string? A { get; set; }
+
+        [JsonPropertyName("b" + Long)]
+        public string? B { get; set; }
+
+        [JsonPropertyName("c" + Long)]
+        public string? C { get; set; }
+
+        [JsonPropertyName("d" + Long)]
+        public string? D { get; set; }
+
+        [JsonPropertyName("e" + Long)]
+        public string? E { get; set; }
+
+        [JsonPropertyName("f" + Long)]
+        public string? F { get; set; }
+
+        [JsonPropertyName("g" + Long)]
+        public string? G { get; set; }
+
+        [JsonPropertyName("h" + Long)]
+        public string? H { get; set; }
+
+        [JsonPropertyName("i" + Long)]
+        public string? I { get; set; }
+
+        [JsonPropertyName("j" + Long)]
+        public string? J { get; set; }
+
+        [JsonPropertyName("k" + Long)]
+        public string? K { get; set; }
+
+        [JsonPropertyName("l" + Long)]
+        public string? L { get; set; }
+
+        [JsonPropertyName("m" + Long)]
+        public string? M { get; set; }
+    }
+
+    private static FakeEnvironment WideEnvironment()
+    {
+        var environment = Environment();
+        var table = environment.Table("new_wide", "new_wides");
+        foreach (var member in DataverseEntityMapping.For<Wide>().Members)
+            table.Column(member.Name, "String");
+        return environment;
+    }
+
+    private static List<string[]> WideSelects(FakeEnvironment environment)
+        => [.. environment.Transport.Requests.Where(r => r.Path.StartsWith("new_wides(", StringComparison.Ordinal)).Select(r => r.GetQueryOption("$select")!.Split(','))];
+
+    [Fact]
+    public async Task SelectCheck_SplitsColumnsThatDoNotFitOneRequest()
+    {
+        var environment = WideEnvironment();
+
+        None(await environment.ValidateAsync(typeof(Wide)));
+
+        var selects = WideSelects(environment);
+        Assert.Equal([11, 2], selects.Select(s => s.Length));
+        Assert.Equal(13, selects.SelectMany(s => s).Distinct().Count());
+        Assert.All(selects, s => Assert.True(string.Join(",", s).Length <= 6000));
+    }
+
+    [Fact]
+    public async Task SelectCheck_ReportsARejectedColumn_InALaterRequest()
+    {
+        var environment = WideEnvironment();
+        environment["new_wide"].RejectedInSelect.Add("m" + Long);
+
+        var report = await environment.ValidateAsync(typeof(Wide));
+
+        Assert.Equal(nameof(Wide.M), Single(report, SchemaCodes.RejectedBySelect).Property!.Name);
+        Assert.Equal([11, 2, 1], WideSelects(environment).Select(s => s.Length));
+    }
+
+    // A check that cannot run stops: the columns of the next request are not tried, and it is reported once.
+    [Fact]
+    public async Task SelectCheck_ThatStopsInOneRequest_DoesNotSendTheNext()
+    {
+        var environment = WideEnvironment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.Forbidden, "Principal user is missing prvReadnew_wide privilege.");
+
+        var report = await environment.ValidateAsync(typeof(Wide));
+
+        Assert.Equal(SchemaCodes.SelectCheckSkipped, Assert.Single(report.Findings).Code);
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("new_wides(", StringComparison.Ordinal));
+    }
+
     // Fails the lookups request of a table read at once, and holds its date behaviours request until released.
     private sealed class FailingLookupsTransport(IDataverseTransport inner) : IDataverseTransport
     {
@@ -1465,6 +1595,22 @@ public class ValidatorTests
         options.IgnoreCodes.Add("dvs010");
 
         None(await Environment().ValidateAsync(options, typeof(ColumnMistakes)));
+    }
+
+    // A column the model names wrongly is already reported (or ignored) as DVS010, so it is left out of the live
+    // check: it does not come back as DVS013.
+    [Fact]
+    public async Task AnIgnoredColumnNotFound_DoesNotComeBack_FromTheSelectCheck()
+    {
+        var environment = Environment();
+        environment["incident"].RejectedInSelect.Add("titel");
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add(SchemaCodes.ColumnNotFound);
+
+        None(await environment.ValidateAsync(options, typeof(DerivedCaseA)));
+
+        var retrieve = Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal));
+        Assert.Equal("description", retrieve.GetQueryOption("$select"));
     }
 
     [DataverseEntity("incident", "incidents")]

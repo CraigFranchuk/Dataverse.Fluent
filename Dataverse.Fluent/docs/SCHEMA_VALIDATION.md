@@ -58,6 +58,10 @@ with DVS013 and DVS005 ignored for a model its live `$select` retrieve is not se
 
 Columns that exist in Dataverse but are not on a model are never reported. A model only needs the columns it uses.
 
+A metadata request that fails is thrown as `DataverseException`, not reported as a finding. A metadata response that
+is paged (it carries `@odata.nextLink`) is thrown as `NotSupportedException`: the validator reads one page, and the
+rest would otherwise be missing without a sign.
+
 `ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models: a run that checks
 nothing (the models moved, or the name resolver was not registered) would otherwise keep passing.
 

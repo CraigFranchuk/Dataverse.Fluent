@@ -13,7 +13,7 @@ namespace Dataverse.Fluent.Schema.Tests;
 /// </summary>
 internal sealed partial class FakeEnvironment
 {
-    private readonly Dictionary<string, FakeTable> _tables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FakeTable> _tables = new(StringComparer.Ordinal);
 
     public FakeEnvironment()
     {
@@ -25,6 +25,20 @@ internal sealed partial class FakeEnvironment
 
     /// <summary>Responds to the record retrieves of the $select check; defaults to "not found".</summary>
     public Func<FakeRequest, DataverseResponse>? RetrieveOverride { get; set; }
+
+    /// <summary>
+    /// Whether a table is found by a name in another case. Off by default: a test that depends on Dataverse matching
+    /// names without their case says so.
+    /// </summary>
+    public bool MatchesNamesIgnoringCase { get; set; }
+
+    /// <summary>Fails the metadata requests it returns an exception for, before they are answered.</summary>
+    public Func<FakeRequest, Exception?>? MetadataFailure { get; set; }
+
+    /// <summary>Adds a next link under this name ("@odata.nextLink", "Attributes@odata.nextLink") to the metadata responses it returns one for.</summary>
+    public Func<FakeRequest, string?>? NextLinkProperty { get; set; }
+
+    private StringComparison NameComparison => MatchesNamesIgnoringCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     public FakeTable this[string logicalName] => _tables[logicalName];
 
@@ -58,20 +72,32 @@ internal sealed partial class FakeEnvironment
 
     private DataverseResponse Metadata(FakeRequest request)
     {
+        if (MetadataFailure?.Invoke(request) is { } failure)
+            throw failure;
+
+        var body = MetadataBody(request);
+        if (NextLinkProperty?.Invoke(request) is { } nextLink)
+            body[nextLink] = "https://org.crm.dynamics.com/api/data/v9.2/next";
+
+        return Respond(body);
+    }
+
+    private JsonObject MetadataBody(FakeRequest request)
+    {
         var path = request.Path;
         var match = TablePath().Match(path);
         if (!match.Success)
-            return Respond(Names(request.GetQueryOption("$filter")));
+            return Names(request.GetQueryOption("$filter"));
 
-        if (!_tables.TryGetValue(match.Groups[1].Value, out var table))
-            throw Error(HttpStatusCode.NotFound, $"EntityMetadata With Id = LogicalName='{match.Groups[1].Value}' does not exist.");
+        var table = _tables.Values.FirstOrDefault(t => string.Equals(t.LogicalName, match.Groups[1].Value, NameComparison))
+            ?? throw Error(HttpStatusCode.NotFound, $"EntityMetadata With Id = LogicalName='{match.Groups[1].Value}' does not exist.");
 
         return match.Groups[2].Value switch
         {
-            "" => Respond(table.Definition()),
-            "/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata" => Respond(table.Lookups()),
-            "/Attributes/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata" => Respond(table.Dates()),
-            var cast when cast.EndsWith("AttributeMetadata", StringComparison.Ordinal) => Respond(table.Options(ColumnInFilter(request.GetQueryOption("$filter")))),
+            "" => table.Definition(),
+            "/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata" => table.Lookups(),
+            "/Attributes/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata" => table.Dates(),
+            var cast when cast.EndsWith("AttributeMetadata", StringComparison.Ordinal) => table.Options(ColumnInFilter(request.GetQueryOption("$filter"))),
             _ => throw new InvalidOperationException($"Unexpected metadata request: {request.Url}")
         };
     }
@@ -83,7 +109,8 @@ internal sealed partial class FakeEnvironment
         {
             var logicalNames = FilterValues("LogicalName", filter);
             var entitySets = FilterValues("EntitySetName", filter);
-            tables = tables.Where(t => logicalNames.Contains(t.LogicalName) || entitySets.Contains(t.EntitySet));
+            tables = tables.Where(t => logicalNames.Any(n => string.Equals(n, t.LogicalName, NameComparison))
+                || entitySets.Any(n => string.Equals(n, t.EntitySet, NameComparison)));
         }
 
         return new JsonObject
@@ -112,7 +139,7 @@ internal sealed partial class FakeEnvironment
     private static DataverseResponse Respond(JsonObject body) => DataverseResponse.FromJson(body);
 
     private static HashSet<string> FilterValues(string property, string filter)
-        => FilterValue().Matches(filter).Where(m => m.Groups[1].Value == property).Select(m => m.Groups[2].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        => FilterValue().Matches(filter).Where(m => m.Groups[1].Value == property).Select(m => m.Groups[2].Value).ToHashSet(StringComparer.Ordinal);
 
     private static string ColumnInFilter(string? filter)
         => FilterValue().Match(filter ?? string.Empty) is { Success: true } m ? m.Groups[2].Value : throw new InvalidOperationException("Option requests filter by column.");
@@ -251,14 +278,20 @@ internal sealed class FakeTable(string logicalName, string entitySet)
         return this;
     }
 
-    public FakeTable ManyToMany(string navigation, string other)
+    /// <summary>
+    /// A many-to-many relationship with <paramref name="other"/>, read through <paramref name="navigation"/> from this
+    /// table. The other side has its own navigation property name, as in Dataverse. With <paramref name="asSecond"/>
+    /// this table is the relationship's Entity2, as the table on the far side of a relationship sees it.
+    /// </summary>
+    public FakeTable ManyToMany(string navigation, string other, string? otherNavigation = null, bool asSecond = false)
     {
+        otherNavigation ??= navigation is null ? null : navigation + "_from_" + other;
         _manyToMany.Add(new JsonObject
         {
-            ["Entity1LogicalName"] = LogicalName,
-            ["Entity2LogicalName"] = other,
-            ["Entity1NavigationPropertyName"] = navigation,
-            ["Entity2NavigationPropertyName"] = navigation
+            ["Entity1LogicalName"] = asSecond ? other : LogicalName,
+            ["Entity2LogicalName"] = asSecond ? LogicalName : other,
+            ["Entity1NavigationPropertyName"] = asSecond ? otherNavigation : navigation,
+            ["Entity2NavigationPropertyName"] = asSecond ? navigation : otherNavigation
         });
         return this;
     }
