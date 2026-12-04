@@ -956,6 +956,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: a table read that failed could leave a metadata request running after `ValidateAsync` or `ScaffoldAsync` had
+  thrown ([#230](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/230)). The lookups and date behaviours of a
+  table are read together; when one failed, the exception left while the other was still running, and that request
+  then failed with an `ObjectDisposedException` nothing observed, which reaches
+  `TaskScheduler.UnobservedTaskException`. Both requests now finish before the failure is thrown. The exception the
+  caller gets is unchanged.
 - Fixed: DVS027 (a lookup mapped as a plain column) suggested `[DataverseLookup("new_regionid", "new_regions")]`
   without the navigation property, so following it gave DVS021 on the next run
   ([#229](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/229)). For a lookup to one table on a `Guid`, the

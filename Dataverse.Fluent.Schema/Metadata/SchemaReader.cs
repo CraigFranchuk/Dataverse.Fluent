@@ -114,6 +114,10 @@ internal sealed class SchemaReader : IDisposable
 
         var lookupsTask = GetAsync(path + "/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata?$select=LogicalName,Targets", ct);
         var datesTask = GetAsync(path + "/Attributes/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata?$select=LogicalName,DateTimeBehavior", ct);
+
+        // Both have finished before a failure of either leaves: the caller disposes the reader on its way out, and a
+        // request still running would then release a disposed throttle, unobserved (#230).
+        await Task.WhenAll(lookupsTask, datesTask).ConfigureAwait(false);
         var lookups = await lookupsTask.ConfigureAwait(false);
         var dates = await datesTask.ConfigureAwait(false);
 
