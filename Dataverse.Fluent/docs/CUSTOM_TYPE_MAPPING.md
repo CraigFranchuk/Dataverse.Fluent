@@ -187,7 +187,8 @@ default, it is treated as unset and left out the same way: `Guid.Empty`, which D
 default `DateTime`, `DateTimeOffset` or `DateOnly` (0001-01-01), which is before Dataverse's 1753-01-01 minimum. A new
 record whose `Guid` key is not set can therefore be created with `SetFrom`. Any other default, `false` or `0`, is a value
 Dataverse stores: an unset `bool`, number or enum is written, and on an update it replaces the column's value. Model a
-column that can be empty as nullable (`bool?`, `int?`); the schema validator reports such a property as DVS043. An
+column that can be empty as nullable (`bool?`, `int?`, `Guid?`, `DateTime?`): a read of an empty column into a
+non-nullable property fails, and the schema validator reports such a property as DVS043. An
 explicit `Set(x => x.Property, value)` always sends its value.
 
 ```csharp

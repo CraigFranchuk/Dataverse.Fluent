@@ -38,4 +38,31 @@ public class NullColumnContractTests : IClassFixture<DataverseTestFixture>
         Assert.True(record.TryGetPropertyValue("numberofemployees", out var employees), "the empty number was left out");
         Assert.Null(employees);
     }
+
+    // The schema validator (DVS043) takes a business-required column (ApplicationRequired) as never empty. This writes
+    // to the test output whether the Web API enforces that level: a contact created without lastname, which is
+    // business required. Deleted by the fixture.
+    [Fact]
+    public async Task ABusinessRequiredColumn_LeftOutOfACreate()
+    {
+        ContractTest.RequireOptIn();
+        var ct = TestContext.Current.CancellationToken;
+
+        string outcome;
+        try
+        {
+            var created = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Post, "contacts",
+                new JsonObject { ["firstname"] = $"Null contract {Guid.NewGuid():N}"[..40] },
+                new Dictionary<string, string> { ["Prefer"] = "return=representation" }, ct);
+            var record = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+                $"contacts({(string)created["contactid"]!})?$select=lastname", ct: ct);
+            outcome = $"accepted; lastname afterwards: {record["lastname"]?.ToString() ?? "null"}";
+        }
+        catch (Dataverse.Fluent.Models.DataverseException ex)
+        {
+            outcome = $"rejected: {(int)ex.StatusCode} {ex.ErrorCode} {ex.Message}";
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"POST contacts without lastname (ApplicationRequired): {outcome}");
+    }
 }
