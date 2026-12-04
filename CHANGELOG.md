@@ -1236,6 +1236,10 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   source is now read with the project's symbols (`DEBUG`, `NET10_0`, `NET8_0_OR_GREATER`, the project's own) and
   language version, for the framework and configuration in use. A model or property that an `#if` leaves out is
   reported as that, in place of "not declared in the project's source". (#255)
+- Fixed: `fix --no-build` run twice, or run on source edited since the build, added `[DataverseLookup]` or a
+  `[DataverseLookupTarget]` a second time, which does not compile. `fix --no-build` now stops with exit code 2 when a
+  source file is newer than the assembly, with a message to build or to leave out `--no-build`. The two fixes also
+  leave a property that already has the attribute (or names the table) as it is, and say so. (#256)
 
 ### Dataverse.Fluent
 

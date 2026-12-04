@@ -51,6 +51,9 @@ internal sealed class ToolRunner(
                 throw new ToolException("fix edits source, so it needs the project (.csproj), not a built assembly.");
 
             var project = await projects.ResolveAsync(settings, build: !settings.NoBuild, ct).ConfigureAwait(false);
+            if (settings.NoBuild)
+                RefuseAnAssemblyOlderThanItsSource(project, BaseDirectory(settings));
+
             var (report, models) = await ValidateProjectAsync(settings, project, ct).ConfigureAwait(false);
 
             // A type written by --change-types is qualified unless the project imports System, perhaps globally.
@@ -113,6 +116,21 @@ internal sealed class ToolRunner(
             ReportWriter.WriteSummary(output, models, manual, mentionFix: false);
             return held.Count > 0 ? ExitCodes.Failure : ExitCode(manual, settings);
         });
+
+    // The findings are read from the assembly and the fixes are made to the source. When the source has changed since
+    // the build (by hand, or by an earlier fix --no-build, which does not rebuild), the findings are not the source's:
+    // a fix can be made a second time, or to code that no longer has the mistake.
+    private static void RefuseAnAssemblyOlderThanItsSource(ProjectOutput project, string? baseDirectory)
+    {
+        var built = File.GetLastWriteTimeUtc(project.AssemblyPath);
+        var newer = project.SourceFiles.Where(f => File.GetLastWriteTimeUtc(f) > built).ToList();
+        if (newer.Count == 0)
+            return;
+
+        throw new ToolException(
+            $"{ReportWriter.Relative(newer[0], baseDirectory).Replace('\\', '/')}{(newer.Count > 1 ? $" and {newer.Count - 1} more" : "")} changed after {Path.GetFileName(project.AssemblyPath)} was built, " +
+            "so the findings would not be those of the source. Build the project, or leave out --no-build.");
+    }
 
     /// <summary>
     /// Fills in the project's models from the environment, or with <c>--table</c> writes a new model for a table.
