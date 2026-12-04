@@ -271,13 +271,18 @@ internal sealed class ModelChecker
         var target = name[..at];
         var annotation = name[(at + 1)..];
 
-        // A write-only bind, e.g. "parentcustomerid_account@odata.bind": the navigation property must exist.
+        // A write-only bind, e.g. "parentcustomerid_account@odata.bind": the navigation property must exist. It is
+        // single-valued for a lookup, or collection-valued ("Incident_Tasks@odata.bind", a list of records to relate).
         if (string.Equals(annotation, "odata.bind", StringComparison.OrdinalIgnoreCase))
         {
-            if (!table.ManyToOne.Any(r => string.Equals(r.NavigationProperty, target, StringComparison.Ordinal)))
+            var navigations = table.ManyToOne.Select(r => r.NavigationProperty)
+                .Concat(table.OneToMany.Select(r => r.NavigationProperty))
+                .Concat(table.ManyToMany.Select(r => r.NavigationProperty))
+                .ToList();
+            if (!navigations.Contains(target, StringComparer.Ordinal))
             {
                 Add(SchemaCodes.NavigationNotFound, SchemaSeverity.Error, member.Property, $"Navigation property '{target}' does not exist on {table.LogicalName}.",
-                    NameSuggestions.DidYouMean(target, table.ManyToOne.Select(r => r.NavigationProperty)));
+                    NameSuggestions.DidYouMean(target, navigations));
             }
 
             return;
@@ -302,8 +307,44 @@ internal sealed class ModelChecker
             return;
         }
 
+        // "_title_value@...": Dataverse returns a value name, and annotations on it, for a lookup only.
+        if (column is not null && target != columnName && !column.IsLookup)
+        {
+            Add(SchemaCodes.LookupNotFound, SchemaSeverity.Error, member.Property,
+                $"'{name}' annotates the value of a lookup, but '{columnName}' is a {column.Description} column, so the property is never filled.",
+                $"Use '{columnName}@{annotation}'.");
+            return;
+        }
+
+        // "prioritycodename@...": the display value of another column is itself returned as an annotation of that one.
+        if (column is not null && target == columnName && table.IsCompanion(column))
+        {
+            Add(SchemaCodes.CompanionColumn, SchemaSeverity.Error, member.Property,
+                $"'{name}' annotates '{target}', the display value of '{column.AttributeOf}', which the Web API does not return as a column, so the property is never filled.",
+                CompanionSuggestion(table, column));
+            return;
+        }
+
+        // A misspelled annotation is one Dataverse never returns. Only a name close to one it does return is taken for
+        // a misspelling: there are annotations this list does not know. The client reads names without their case.
+        if (column is not null && !ColumnAnnotations.Contains(annotation, StringComparer.OrdinalIgnoreCase)
+            && NameSuggestions.Closest(annotation, ColumnAnnotations) is [var meant, ..])
+        {
+            Add(SchemaCodes.AnnotationNotReturned, SchemaSeverity.Error, member.Property,
+                $"Dataverse returns no annotation '{annotation}' on '{target}', so the property is never filled.",
+                $"Did you mean '{target}@{meant}'?");
+        }
+
         // An annotation is read, never written: the client leaves it out of every payload.
     }
+
+    // The annotations Dataverse returns on a column of a record.
+    private static readonly string[] ColumnAnnotations =
+    [
+        FormattedValue,
+        "Microsoft.Dynamics.CRM.lookuplogicalname",
+        "Microsoft.Dynamics.CRM.associatednavigationproperty"
+    ];
 
     // A column Dataverse sets or fixes itself is ignored when written (checked 2026-11-20), so SetFrom should not send it.
     private void CheckWritable(ColumnSchema column, DataverseMemberMapping member)
@@ -356,11 +397,15 @@ internal sealed class ModelChecker
         if (options is null)
             return;
 
+        // An option's value is an int. A member is compared by its full value, whatever the enum's underlying type: one
+        // outside the int range is no option, and a ulong member above long.MaxValue is not converted through long.
         var members = Enum.GetValues(enumType).Cast<object>()
-            .Select(v => (Name: Enum.GetName(enumType, v)!, Value: Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture)))
+            .Select(v => (Name: Enum.GetName(enumType, v)!,
+                Value: Enum.GetUnderlyingType(enumType) == typeof(ulong) ? (Int128)Convert.ToUInt64(v, System.Globalization.CultureInfo.InvariantCulture)
+                    : Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture)))
             .ToList();
 
-        var unknown = members.Where(m => !options.Contains((int)m.Value)).ToList();
+        var unknown = members.Where(m => m.Value < int.MinValue || m.Value > int.MaxValue || !options.Contains((int)m.Value)).ToList();
         if (unknown.Count > 0)
         {
             Add(SchemaCodes.EnumValueNotAnOption, SchemaSeverity.Warning, member.Property,
@@ -385,6 +430,14 @@ internal sealed class ModelChecker
         var column = FindLookupColumn(table, member);
         if (column is null)
             return;
+
+        // The metadata names no table the lookup can point at, so there is nothing to hold the mapped one against.
+        if (column.Targets.Count == 0)
+        {
+            CheckWritable(column, member);
+            CheckNullable(column, member);
+            return;
+        }
 
         var sets = await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false);
         if (column.Targets.Count > 1)
@@ -440,6 +493,13 @@ internal sealed class ModelChecker
         var column = FindLookupColumn(table, member);
         if (column is null)
             return;
+
+        // The metadata names no table the lookup can point at, so the mapped ones cannot be told right from wrong.
+        if (column.Targets.Count == 0)
+        {
+            CheckWritable(column, member);
+            return;
+        }
 
         var sets = await _reader.GetEntitySetsAsync(column.Targets.Concat(member.Targets.Select(t => t.LogicalName)), ct).ConfigureAwait(false);
         var mapped = member.Targets.ToDictionary(t => t.LogicalName, StringComparer.OrdinalIgnoreCase);

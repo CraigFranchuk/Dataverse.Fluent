@@ -1301,6 +1301,151 @@ public class ValidatorTests
         Assert.Equal(SchemaSeverity.Info, Single(await environment.ValidateAsync(typeof(Selected)), SchemaCodes.SelectCheckSkipped).Severity);
     }
 
+    // ───────── Smaller defects (#232) ─────────
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsWithoutTargets
+    {
+        [DataverseLookup("objectid", "accounts")]
+        public Guid? ObjectId { get; set; }
+
+        [DataverseLookup("regardingid")]
+        [DataverseLookupTarget("account", "accounts", "regardingid_account")]
+        public DataverseReference? RegardingId { get; set; }
+    }
+
+    // The metadata names no table for the lookup, so there is nothing to hold the mapped table against: no
+    // "'accounts' is not the entity set of a table 'objectid' can point at ()".
+    [Fact]
+    public async Task ALookupWhoseMetadataNamesNoTargets_IsNotHeldAgainstThem()
+    {
+        var environment = Environment();
+        environment["incident"].Lookup("objectid", "Lookup").Lookup("regardingid", "Lookup");
+
+        None(await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsWithoutTargets)));
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class CollectionBinds
+    {
+        [JsonPropertyName("Incident_Tasks@odata.bind")]
+        public List<string>? Tasks { get; set; }
+
+        [JsonPropertyName("knowledgearticle_incidents@odata.bind")]
+        public List<string>? Articles { get; set; }
+
+        [JsonPropertyName("Incident_Task@odata.bind")]
+        public List<string>? Misspelled { get; set; }
+    }
+
+    [Fact]
+    public async Task ABindOnACollectionNavigationProperty_IsFound()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(CollectionBinds));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.NavigationNotFound, nameof(CollectionBinds.Misspelled), "Did you mean 'Incident_Tasks'?"),
+            (finding.Code, finding.Property!.Name, finding.Suggestion));
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class MisspelledBind
+    {
+        [JsonPropertyName("primarycontactd@odata.bind")]
+        public string? Contact { get; set; }
+
+        [JsonPropertyName("Incident_Task")]
+        public List<Person>? Tasks { get; set; }
+    }
+
+    // Validation used to end in a NullReferenceException while it looked for a similar name.
+    [Fact]
+    public async Task ARelationshipWithoutANavigationPropertyName_IsLeftOut()
+    {
+        var environment = Environment();
+        environment["incident"].ManyToOne("new_hiddenid", "account", null!).OneToMany(null!, "annotation").ManyToMany(null!, "queue");
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(MisspelledBind), typeof(Case));
+
+        Assert.Equal("Did you mean 'primarycontactid'?", Single(report, SchemaCodes.NavigationNotFound, nameof(MisspelledBind.Contact)).Suggestion);
+        Assert.DoesNotContain(report.Findings, f => f.Model == typeof(Case));
+    }
+
+    public enum WidePriority : long { High = 1, Normal = 2, Low = 3, Wrapped = 4294967297 }
+
+    public enum HugePriority : ulong { High = 1, Normal = 2, Low = 3, Huge = ulong.MaxValue }
+
+    [DataverseEntity("incident", "incidents")]
+    public class EnumsOutsideInt
+    {
+        [JsonPropertyName("prioritycode")]
+        public WidePriority? Priority { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class EnumAboveLong
+    {
+        [JsonPropertyName("prioritycode")]
+        public HugePriority? Priority { get; set; }
+    }
+
+    // 4294967297 is 1 when cut to an int: it was taken for the option 1. ulong.MaxValue threw OverflowException.
+    [Fact]
+    public async Task AnEnumMemberOutsideTheIntRange_IsNotAnOption()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(EnumsOutsideInt), typeof(EnumAboveLong));
+
+        Assert.Equal("WidePriority has members that are not options of 'prioritycode': Wrapped = 4294967297.",
+            Assert.Single(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption && f.Model == typeof(EnumsOutsideInt)).Message);
+        Assert.Equal("HugePriority has members that are not options of 'prioritycode': Huge = 18446744073709551615.",
+            Assert.Single(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption && f.Model == typeof(EnumAboveLong)).Message);
+        Assert.DoesNotContain(report.Findings, f => f.Code == SchemaCodes.OptionWithoutEnumMember);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class AnnotationMistakes
+    {
+        [JsonPropertyName("prioritycode@OData.Community.Display.V1.FormatedValue")]
+        public string? Misspelled { get; set; }
+
+        [JsonPropertyName("_title_value@OData.Community.Display.V1.FormattedValue")]
+        public string? ValueOfAColumn { get; set; }
+
+        [JsonPropertyName("prioritycodename@OData.Community.Display.V1.FormattedValue")]
+        public string? OfACompanion { get; set; }
+
+        // Right: any case is read, and an annotation the validator does not know is not taken for a misspelling.
+        [JsonPropertyName("prioritycode@odata.community.display.v1.formattedvalue")]
+        public string? AnotherCase { get; set; }
+
+        [JsonPropertyName("prioritycode@Some.Other.annotation")]
+        public string? Unknown { get; set; }
+
+        [JsonPropertyName("_primarycontactid_value@Microsoft.Dynamics.CRM.associatednavigationproperty")]
+        public string? ContactNavigation { get; set; }
+    }
+
+    // Only the annotated column was checked, so each of these passed and was never filled.
+    [Fact]
+    public async Task AnAnnotationDataverseDoesNotReturn_IsReported()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(AnnotationMistakes));
+
+        Assert.Equal(3, report.Findings.Count);
+        Assert.All(report.Findings, f => Assert.Equal(SchemaSeverity.Error, f.Severity));
+
+        var misspelled = Single(report, SchemaCodes.AnnotationNotReturned, nameof(AnnotationMistakes.Misspelled));
+        Assert.Equal("Dataverse returns no annotation 'OData.Community.Display.V1.FormatedValue' on 'prioritycode', so the property is never filled.", misspelled.Message);
+        Assert.Equal("Did you mean 'prioritycode@OData.Community.Display.V1.FormattedValue'?", misspelled.Suggestion);
+
+        var value = Single(report, SchemaCodes.LookupNotFound, nameof(AnnotationMistakes.ValueOfAColumn));
+        Assert.Equal("'_title_value@OData.Community.Display.V1.FormattedValue' annotates the value of a lookup, but 'title' is a String column, so the property is never filled.", value.Message);
+        Assert.Equal("Use 'title@OData.Community.Display.V1.FormattedValue'.", value.Suggestion);
+
+        Assert.Equal("Read 'prioritycode@OData.Community.Display.V1.FormattedValue' instead.",
+            Single(report, SchemaCodes.CompanionColumn, nameof(AnnotationMistakes.OfACompanion)).Suggestion);
+    }
+
     [Fact]
     public async Task SelectCheck_CanBeTurnedOff()
     {

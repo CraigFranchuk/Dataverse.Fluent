@@ -137,15 +137,16 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS011 | error | The property's type cannot hold the column, or Dataverse rejects it on write. See [Types](#types). | |
 | DVS012 | warning | The property's type can lose part of the column's values (`double` for money, `int` for a BigInt). | |
 | DVS013 | error | Dataverse rejects the column in a `$select` (found by the live check). | |
-| DVS014 | warning | An enum member's value is not an option of the choice column it maps. | |
+| DVS014 | warning | An enum member's value is not an option of the choice column it maps, including one outside the `int` range of an enum based on `long`. | |
 | DVS015 | info | Options of the choice column that have no enum member. | |
 | DVS016 | error | The column is the display value of another one (`createdbyname`, `statecodename`, `customeridtype`). The Web API returns it as an annotation, such as `_createdby_value@OData.Community.Display.V1.FormattedValue`. | |
+| DVS017 | error | The property reads an annotation Dataverse does not return, such as a misspelled `prioritycode@OData.Community.Display.V1.FormatedValue`, so it is never filled. Reported for a name close to an annotation Dataverse returns on a column: the formatted value, and a lookup's `lookuplogicalname` and `associatednavigationproperty`. | |
 
 ### Lookups
 
 | Code | Severity | Finding | Fix |
 |------|----------|---------|-----|
-| DVS020 | error | The lookup column does not exist, or is not a lookup. | |
+| DVS020 | error | The lookup column does not exist, or is not a lookup. Also an annotation read on `_x_value` of a column that is not a lookup. | |
 | DVS021 | error | `NavigationProperty` is not the one Dataverse binds the lookup with. Custom lookups usually bind with the schema name (`new_RegionId`). | Yes |
 | DVS022 | error | The target entity set is not the entity set of the table the lookup points at. | Yes, for a single-table lookup |
 | DVS023 | warning | A single-table lookup (`Guid`) is mapped on a column that can point at several tables. A record pointing at another table is read without it. | |
@@ -160,7 +161,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | Code | Severity | Finding | Fix |
 |------|----------|---------|-----|
 | DVS030 | error | The collection navigation property does not exist. Names are case-sensitive (`Incident_Tasks`). | |
-| DVS031 | error | The single-valued navigation property does not exist, including the one a `...@odata.bind` property names. | |
+| DVS031 | error | The single-valued navigation property does not exist. Also the navigation property a `...@odata.bind` property names, single-valued or collection-valued. | |
 | DVS032 | warning | The related record's type maps a different table than the relationship leads to. | |
 
 ### Writes

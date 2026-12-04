@@ -67,6 +67,7 @@ namespace Dataverse.Fluent.Schema
     }
     public static class SchemaCodes
     {
+        public const string AnnotationNotReturned = "DVS017";
         public const string CollectionNavigationNotFound = "DVS030";
         public const string ColumnNotFound = "DVS010";
         public const string CompanionColumn = "DVS016";

@@ -51,6 +51,12 @@ public static class SchemaCodes
     /// </summary>
     public const string CompanionColumn = "DVS016";
 
+    /// <summary>
+    /// DVS017 (error): the property reads an annotation Dataverse does not return, such as a misspelled
+    /// <c>...FormatedValue</c>, so it is never filled.
+    /// </summary>
+    public const string AnnotationNotReturned = "DVS017";
+
     /// <summary>DVS020 (error): the lookup column does not exist, or is not a lookup.</summary>
     public const string LookupNotFound = "DVS020";
 
