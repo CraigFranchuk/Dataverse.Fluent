@@ -106,9 +106,11 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
   and navigation property; a lookup to several tables gets `[DataverseLookup]` and a `[DataverseLookupTarget]` per
   table.
 - **Types:** a type that cannot hold its column, or holds it with loss, is replaced: `DateOnly?` for a date-only
-  column, `decimal?` for money, `DataverseReference?` for a lookup to several tables. A type that already fits is kept
-  as you wrote it, and so is a type of your own, such as an enum. Each change is listed, because it can break code
-  that uses the property.
+  column, `decimal?` for money, `DataverseReference?` for a lookup to several tables, `List<int>?` for a multi-select
+  choice. A value type that is not nullable (`int`, `Guid`) is made nullable when its column can be empty, because
+  reading a record where it is empty fails; on a column Dataverse always fills, such as the primary key, it is kept. A
+  type that already fits is kept as you wrote it, and so is a type of your own, such as an enum. Each change is listed,
+  because it can break code that uses the property.
 - **Read-only markers:** `[DataverseReadOnly]` is added for columns Dataverse sets itself or that cannot be updated.
 - **Entity set:** filled in or corrected on `[DataverseEntity]`. One given as a constant is read but not rewritten: a
   wrong value is reported.
@@ -123,7 +125,7 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
 Running it again changes nothing, so you can add properties to a model later and scaffold again. It reads the project's
 source without building or restoring it, and only reads metadata from the environment. `--type` limits the run to the
 models you name, and `--enums` writes an enum for each choice column that is an `int`, named after the class and
-property, with a member per option.
+property, with a member per option. A multi-select choice becomes a list of its enum (`List<IncidentColours>?`).
 
 Scaffold reads the source the way the compiler does, so a name given as a constant, an attribute or type used through
 an alias, and a type of your own that shares a name with a framework type are all understood. The source is compiled

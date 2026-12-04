@@ -270,11 +270,19 @@ internal sealed class ModelScaffolder(
         StringBuilder newEnums)
     {
         // A type the tool does not know (an enum, a strongly typed ID) is the model's choice.
-        if (candidate.Type is null || scaffolded.ClrType is null)
+        if (candidate.Type is null)
             return null;
 
         var property = candidate.Property;
-        if (enums && scaffolded.IsChoice && scaffolded.Options.Count > 0)
+
+        // A column the rules do not know keeps its type, made nullable when the column can be empty.
+        if (scaffolded.ClrType is null)
+            return scaffolded.TypeFits == false ? property.Type + "?" : null;
+        // A multi-select choice is a list, of the enum or of int.
+        var list = scaffolded.IsMultiSelectChoice ? _semantics.ListQualifier(property.Type) + "List" : null;
+        string Declared(string enumName) => list is null ? enumName + "?" : $"{list}<{enumName}>{(nullableEnabled ? "?" : "")}";
+
+        if (enums && (scaffolded.IsChoice || scaffolded.IsMultiSelectChoice) && scaffolded.Options.Count > 0)
         {
             // The enum is written next to the model, so its name must be free there: in the source, and in what the
             // source imports.
@@ -286,17 +294,20 @@ internal sealed class ModelScaffolder(
             {
                 _newEnums.Add(fullName);
                 newEnums.Append(ModelText.Enum(name, scaffolded.Options, SourceFixer.Indentation(file, type), SourceFixer.NewLine(file, file.Text.Lines[0]), leadingBlankLine: true));
-                return name + "?";
+                return Declared(name);
             }
 
             // An enum of that name is there already (an earlier run wrote it): the property takes it. Something else
             // has the name, so the property keeps a plain type.
             if (state == TypeNameState.Enum)
-                return name + "?";
+                return Declared(name);
         }
 
         if (scaffolded.TypeFits != false)
             return null;
+
+        if (list is not null)
+            return Declared("int");
 
         var system = scaffolded.ClrType is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, scaffolded.ClrType) : "";
         return ModelText.TypeName(scaffolded, qualifier, nullableEnabled, system);
@@ -308,6 +319,7 @@ internal sealed class ModelScaffolder(
     /// </summary>
     internal static Type? KnownType(TypeSyntax syntax)
     {
+        var isNullable = syntax is NullableTypeSyntax;
         if (syntax is NullableTypeSyntax nullable)
             syntax = nullable.ElementType;
 
@@ -322,7 +334,7 @@ internal sealed class ModelScaffolder(
             _ => null
         };
 
-        return name switch
+        var known = name switch
         {
             "string" or "String" => typeof(string),
             "bool" or "Boolean" => typeof(bool),
@@ -340,6 +352,8 @@ internal sealed class ModelScaffolder(
             "DataverseReference" => typeof(DataverseReference),
             _ => null
         };
+
+        return isNullable && known is { IsValueType: true } ? typeof(Nullable<>).MakeGenericType(known) : known;
     }
 }
 
@@ -440,7 +454,10 @@ internal static class ModelText
     /// <summary>A new model file for a table and the columns asked for.</summary>
     public static string NewModel(ScaffoldedModel model, string className, string? @namespace, IReadOnlyList<(ScaffoldedProperty Property, string Name)> properties, bool enums)
     {
-        var lines = new List<string> { "#nullable enable", "using System;", "using Dataverse.Fluent;", "" };
+        var lines = new List<string> { "#nullable enable", "using System;" };
+        if (properties.Any(p => p.Property.IsMultiSelectChoice))
+            lines.Add("using System.Collections.Generic;");
+        lines.AddRange(["using Dataverse.Fluent;", ""]);
         if (@namespace is not null)
             lines.AddRange([$"namespace {@namespace};", ""]);
 
@@ -464,9 +481,9 @@ internal static class ModelText
             lines.AddRange(MappingAttributes(property, "").Select(a => "    " + a));
 
             string type;
-            if (enums && property.IsChoice && property.Options.Count > 0)
+            if (enums && (property.IsChoice || property.IsMultiSelectChoice) && property.Options.Count > 0)
             {
-                type = className + name + "?";
+                type = property.IsMultiSelectChoice ? $"List<{className}{name}>?" : className + name + "?";
                 newEnums.Add(Enum(className + name, property.Options, "", "\n", leadingBlankLine: false));
             }
             else

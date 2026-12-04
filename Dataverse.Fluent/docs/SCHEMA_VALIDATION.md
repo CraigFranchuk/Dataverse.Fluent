@@ -108,8 +108,11 @@ foreach (var property in model.Properties)
     Console.WriteLine($"{property.Name}: {property.Kind} {property.LogicalName} {property.ClrType}");
 ```
 
-Each `ScaffoldedProperty` gives the column it matched, the type that holds it, whether the type you passed fits, the
-lookup targets with their entity sets and navigation properties, and the operations the column cannot be written by.
+Each `ScaffoldedProperty` gives the column it matched, the type that holds it, whether the column can be empty,
+whether the type you passed fits, the lookup targets with their entity sets and navigation properties, and the
+operations the column cannot be written by. `TypeFits` judges the type as you declared it, the way the validator does:
+`typeof(int)` does not fit a column that can be empty, `typeof(int?)` does, and a type with its own `[JsonConverter]`
+always fits. A model written from the answer has no findings.
 
 ## Findings
 

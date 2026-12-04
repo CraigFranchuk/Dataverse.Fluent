@@ -956,6 +956,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: the scaffolder proposed mappings the validator rejects
+  ([#226](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/226)). `ScaffoldedProperty.TypeFits` now judges the
+  type as it is declared, the way the validator does:
+  - **Changed (breaking):** a value type that is not nullable (`int`, `bool`, `Guid`) does not fit a column or lookup
+    that can be empty (DVS043). Pass the declared type in `ScaffoldProperty.Type`: `typeof(int?)` for `int?`. The new
+    `ScaffoldedProperty.CanBeEmpty` says whether the column can be empty.
+  - **Changed (breaking):** a multi-select choice is recommended as `List<int>`, not `string`; the new
+    `ScaffoldedProperty.IsMultiSelectChoice` marks it, and `IncludeChoiceOptions` reads its options. `string` and a
+    list still fit.
+  - A type with its own `[JsonConverter]` fits, as the validator does not judge it.
+- Changed: `dataverse-fluent scaffold` makes a non-nullable value type nullable when its column can be empty
+  (`int` becomes `int?`), and keeps it on a column Dataverse always fills, such as the primary key. It writes a
+  multi-select choice as `List<int>?`, or with `--enums` as a list of its enum.
 - Changed (**breaking**): DVS024 is one warning per property, not one per table the polymorphic lookup leaves out
   ([#225](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/225)). A regarding lookup can point at every table
   enabled for activities, so one mapping decision gave a warning per table, and one more whenever a table was enabled

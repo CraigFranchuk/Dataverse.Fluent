@@ -70,7 +70,7 @@ public class ScaffoldTests : IDisposable
             public decimal? Revenue { get; set; }
 
             [DataverseColumn("prioritycode")]
-            public int PriorityCode { get; set; }
+            public int? PriorityCode { get; set; }
 
             [DataverseLookup("customerid")]
             [DataverseLookupTarget("account", "accounts", "customerid_account")]
@@ -81,7 +81,7 @@ public class ScaffoldTests : IDisposable
             public Guid? PrimaryContactId { get; set; }
 
             [DataverseLookup("new_regionid", "new_regions", NavigationProperty = "new_RegionId")]
-            public Guid New_RegionId { get; set; }
+            public Guid? New_RegionId { get; set; }
 
             [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
             [DataverseColumn("createdon")]
@@ -106,6 +106,7 @@ public class ScaffoldTests : IDisposable
         Directory.CreateDirectory(_directory);
         var incident = _environment.Table("incident", "incidents")
             .Column("incidentid", "Uniqueidentifier", update: false)
+            .Required("incidentid", "SystemRequired")
             .Column("title", "String")
             .Column("revenue", "Money")
             .Column("entityimage", "Virtual", typeName: "ImageType")
@@ -115,6 +116,8 @@ public class ScaffoldTests : IDisposable
             .DateTime("createdon", "UserLocal", create: false, update: false)
             .Choice("prioritycode", "Picklist", 1, 2, 3)
             .Labels("prioritycode", "High", "Normal", "Low priority")
+            .MultiSelect("new_colours", 1, 2)
+            .Labels("new_colours", "Red", "Blue")
             .Lookup("customerid", "Customer", ("account", "customerid_account"), ("contact", "customerid_contact"))
             .Lookup("primarycontactid", "Lookup", ("contact", "primarycontactid"))
             .Lookup("new_regionid", "Lookup", ("new_region", "new_RegionId"))
@@ -161,7 +164,7 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(1, result.Models);
         Assert.Empty(result.Skipped); // Summary is computed, which the client leaves alone
         // DueDate, Revenue, CustomerId and FollowUpBy; the types that already hold their column are kept as written.
-        Assert.Equal(4, result.Changes.Count(c => c.TypeChanged));
+        Assert.Equal(6, result.Changes.Count(c => c.TypeChanged));
         Assert.Contains(result.Changes, c => c is { Location: "Incident.CustomerId", Description: "mapped to the lookup 'customerid' (account, contact); type Guid -> DataverseReference?" });
         Assert.Contains(result.Changes, c => c is { Location: "Incident.IncidentId", Description: "mapped to 'incidentid'; read-only on update" });
         Assert.Contains(result.Changes, c => c is { Location: "Incident.FollowUpBy", Description: "type DateOnly? -> DateTime?" });
@@ -635,12 +638,99 @@ public class ScaffoldTests : IDisposable
             }
             """, enums: true);
 
-        // A and B each get their own enum; in C the name is a class, so the property keeps its int.
+        // A and B each get their own enum; in C the name is a class, so the property keeps its int, made nullable
+        // because the column can be empty.
         Assert.Null(SourceFile.Parse("Incident.cs", text).Verify());
         Assert.Equal(2, text.Split("public enum IncidentPriorityCode").Length - 1);
         Assert.Equal(2, text.Split("public IncidentPriorityCode? PriorityCode").Length - 1);
-        Assert.Contains("public int PriorityCode", text);
-        Assert.Equal(2, result.Changes.Count(c => c.TypeChanged));
+        Assert.Contains("public int? PriorityCode", text);
+        Assert.Equal(3, result.Changes.Count(c => c.TypeChanged));
+    }
+
+    // A value type that is not nullable cannot read an empty column (DVS043), so it is made nullable; one on a column
+    // Dataverse always fills is kept (#226).
+    [Fact]
+    public async Task ANonNullableValueType_IsMadeNullable_WhenItsColumnCanBeEmpty()
+    {
+        var (text, result) = await ScaffoldAsync("""
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public Guid IncidentId { get; set; }
+                public long PriorityCode { get; set; }
+                public Guid PrimaryContactId { get; set; }
+                public int SomethingNew { get; set; }
+                public decimal? Revenue { get; set; }
+            }
+            """);
+
+        Assert.Contains("public Guid IncidentId", text);
+        Assert.Contains("public int? PriorityCode", text);
+        Assert.Contains("public Guid? PrimaryContactId", text);
+        // A column type the rules do not know keeps its type.
+        Assert.Contains("public int? SomethingNew", text);
+        Assert.Contains("public decimal? Revenue", text);
+        Assert.Equal(3, result.Changes.Count(c => c.TypeChanged));
+    }
+
+    [Fact]
+    public async Task AMultiSelectChoice_IsAList_OfIntOrOfItsEnum()
+    {
+        const string Source = """
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public int? New_Colours { get; set; }
+            }
+            """;
+
+        var (plain, _) = await ScaffoldAsync(Source);
+        var (withEnums, _) = await ScaffoldAsync(Source, enums: true);
+        var (unqualified, _) = await ScaffoldAsync(Source, nullable: false, enums: false, implicitUsings: false);
+
+        Assert.Contains("public List<int>? New_Colours", plain);
+        Assert.Contains("public List<IncidentNew_Colours>? New_Colours", withEnums);
+        Assert.Contains("public enum IncidentNew_Colours", withEnums);
+        Assert.Contains("Red = 1,", withEnums);
+        // Without the namespace in scope the name is written in full, and without nullable annotations no "?".
+        Assert.Contains("public System.Collections.Generic.List<int> New_Colours", unqualified);
+
+        // Text holds the column too, and a list is the model's choice: both are kept.
+        var (kept, result) = await ScaffoldAsync("""
+            using System.Collections.Generic;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                [DataverseColumn("new_colours")]
+                public string New_Colours { get; set; }
+            }
+
+            [DataverseEntity("incident", "incidents")]
+            public class Other
+            {
+                [DataverseColumn("new_colours")]
+                public List<int> New_Colours { get; set; }
+            }
+            """);
+        Assert.Empty(result.Changes);
+        Assert.Contains("public string New_Colours", kept);
+    }
+
+    [Fact]
+    public async Task ScaffoldTable_WritesAMultiSelectChoice_AsAList()
+    {
+        var plain = TableSettings("Plain.cs", "new_colours") with { DryRun = true };
+        var enums = TableSettings("Enums.cs", "new_colours") with { Enums = true, DryRun = true };
+
+        await Runner().ScaffoldAsync(plain, Ct);
+        await Runner().ScaffoldAsync(enums, Ct);
+
+        var output = _output.ToString();
+        Assert.Contains("using System.Collections.Generic;", output);
+        Assert.Contains("public List<int>? NewColours { get; set; }", output);
+        Assert.Contains("public List<IncidentNewColours>? NewColours { get; set; }", output);
+        Assert.Contains("public enum IncidentNewColours", output);
     }
 
     [Fact]
@@ -706,7 +796,7 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(N(Scaffolded), await File.ReadAllTextAsync(path, Ct));
         Assert.Contains("Incident.cs", output);
         Assert.Contains("  Incident.Revenue  mapped to 'revenue'; type double -> decimal?", output);
-        Assert.Contains("1 model read: 11 changes, 4 types changed, 0 not matched, 0 left as they are.", output);
+        Assert.Contains("1 model read: 11 changes, 6 types changed, 0 not matched, 0 left as they are.", output);
         Assert.Contains("A changed type can break code that uses the property", output);
         // Metadata reads only.
         Assert.All(_environment.Transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));

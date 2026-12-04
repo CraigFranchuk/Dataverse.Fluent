@@ -42,9 +42,11 @@ namespace Dataverse.Fluent.Schema
     }
     public sealed class ScaffoldedProperty
     {
+        public bool CanBeEmpty { get; }
         public string? ClrType { get; }
         public bool ClrTypeIsValueType { get; }
         public bool IsChoice { get; }
+        public bool IsMultiSelectChoice { get; }
         public Dataverse.Fluent.Schema.ScaffoldedPropertyKind Kind { get; }
         public string? LogicalName { get; }
         public string? Message { get; }

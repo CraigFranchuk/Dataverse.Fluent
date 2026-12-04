@@ -118,12 +118,20 @@ internal sealed class ModelSemantics
 
     // ───────── Types ─────────
 
-    /// <summary>The CLR type a property is declared with, when it is one the type rules know; otherwise <see langword="null"/>.</summary>
+    /// <summary>
+    /// The CLR type a property is declared with, when it is one the type rules know; otherwise <see langword="null"/>.
+    /// A nullable value type is given as declared (<c>int?</c> as <c>typeof(int?)</c>): whether a column that can be
+    /// empty fits depends on it.
+    /// </summary>
     public Type? KnownType(TypeSyntax syntax)
     {
         var symbol = Model(syntax).GetTypeInfo(syntax).Type;
+        var isNullable = false;
         if (symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
             symbol = nullable.TypeArguments[0];
+            isNullable = true;
+        }
 
         if (symbol is IArrayTypeSymbol array)
             return array is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte } ? typeof(byte[]) : null;
@@ -132,7 +140,7 @@ internal sealed class ModelSemantics
         if (symbol is null || symbol.TypeKind == TypeKind.Error)
             return ModelScaffolder.KnownType(syntax);
 
-        return symbol.SpecialType switch
+        var known = symbol.SpecialType switch
         {
             SpecialType.System_String => typeof(string),
             SpecialType.System_Boolean => typeof(bool),
@@ -153,6 +161,8 @@ internal sealed class ModelSemantics
                 _ => null
             }
         };
+
+        return isNullable && known is { IsValueType: true } ? typeof(Nullable<>).MakeGenericType(known) : known;
     }
 
     /// <summary>
@@ -181,6 +191,11 @@ internal sealed class ModelSemantics
     public string SystemQualifier(SyntaxNode at, string typeName)
         => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: typeName)
             .Any(s => s is INamedTypeSymbol && s.ContainingNamespace?.ToDisplayString() == "System") ? "" : "System.";
+
+    /// <summary>"System.Collections.Generic." when <c>List&lt;T&gt;</c> does not resolve by its name alone at <paramref name="at"/>; otherwise "".</summary>
+    public string ListQualifier(SyntaxNode at)
+        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: "List")
+            .Any(s => s is INamedTypeSymbol { Arity: 1 } && s.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic") ? "" : "System.Collections.Generic.";
 
     /// <summary>What <paramref name="name"/> resolves to at <paramref name="at"/>, in the source or in what it imports.</summary>
     public TypeNameState TypeNameState(SyntaxNode at, string name)
