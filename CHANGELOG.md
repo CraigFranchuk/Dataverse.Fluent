@@ -951,10 +951,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   incompatible type (DVS011), and the suggestion for one that is incompatible is `List<int>?` or a list of an enum;
   `string` is still accepted. With `CheckChoiceEnums`, the enum's members are checked against the column's options
   ([#33](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/33)).
-- Added: DVS043 (warning), `SchemaCodes.DefaultWritten`: a non-nullable `bool`, number or enum mapped to a column that
-  can be empty (requirement level `None` or `Recommended`), which `SetFrom` writes as `false` or `0` over the column's
-  value when the property is not set ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). The
-  validator now reads each column's requirement level.
+- Added: DVS043 (error), `SchemaCodes.NotNullable`: a non-nullable value type (`int`, `bool`, `Guid`, `DateTime`, an
+  enum) mapped to a column or lookup that can be empty (requirement level `None` or `Recommended`)
+  ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31),
+  [#222](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/222)). Dataverse returns an empty column as `null`,
+  so reading a record where it is empty fails; an unset `bool`, number or enum is also written by `SetFrom` as `false`
+  or `0` over the column's value. It covers columns, lookups mapped with `[DataverseLookup]` and lookups read by their
+  value name, and leaves out `createdon`, `modifiedon`, `statuscode` and `versionnumber`, which Dataverse always
+  fills. The validator now reads each column's requirement level. **A model with such a property now fails
+  `ThrowIfAny()`**: declare the property as nullable.
 - Changed (**breaking**): DVS028 is now an info hint, and its constant is renamed from `SchemaCodes.LookupValueWritten`
   to `SchemaCodes.LookupReadByValueName` ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup
   mapped by its value name is no longer written, so it is not an error: it is read-only. The hint, and its fix to

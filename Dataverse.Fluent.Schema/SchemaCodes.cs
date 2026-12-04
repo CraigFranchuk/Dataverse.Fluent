@@ -99,8 +99,10 @@ public static class SchemaCodes
     public const string NotWritable = "DVS041";
 
     /// <summary>
-    /// DVS043 (warning): a non-nullable <c>bool</c>, number or enum is mapped to a column that can be empty, so
-    /// <c>SetFrom</c> writes its default (<c>false</c> or <c>0</c>) over the column's value when the property is not set.
+    /// DVS043 (error): a non-nullable value type (<c>int</c>, <c>bool</c>, <c>Guid</c>, <c>DateTime</c>, an enum) is
+    /// mapped to a column that can be empty. Dataverse returns an empty column as <c>null</c>, so reading a record where
+    /// it is empty fails. An unset <c>bool</c>, number or enum is also written by <c>SetFrom</c> as <c>false</c> or
+    /// <c>0</c> over the column's value.
     /// </summary>
-    public const string DefaultWritten = "DVS043";
+    public const string NotNullable = "DVS043";
 }

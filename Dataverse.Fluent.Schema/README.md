@@ -45,7 +45,8 @@ Columns that exist in Dataverse but are not on a model are never reported. A mod
 - **Tables:** the table exists, and the model's entity set is the table's.
 - **Columns:** each column exists (with a suggestion for a misspelled name), is not the display value of another column
   (`createdbyname`), and fits the property's type. For example, a date-only column must be `DateOnly`, and money must
-  be `decimal`. An enum mapped to a choice column is compared with its options.
+  be `decimal`. A column that can be empty needs a nullable type (`int?`, `Guid?`): Dataverse returns it as `null`.
+  An enum mapped to a choice column is compared with its options.
 - **Lookups:** the column is a lookup, the target entity set and navigation property are the ones Dataverse uses, and a
   polymorphic lookup maps exactly the tables the column can point at. A lookup mapped as a plain column, or by its
   `_x_value` name, is reported because it is never filled or cannot be written.

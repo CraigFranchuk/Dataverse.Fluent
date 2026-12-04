@@ -67,8 +67,15 @@ internal sealed record ColumnSchema(
     /// </summary>
     public string? RequiredLevel { get; init; }
 
-    /// <summary>Whether the column can be empty: its requirement level is known and is not a required one.</summary>
-    public bool CanBeEmpty => RequiredLevel is "None" or "Recommended";
+    // Columns Dataverse fills on every record, though their requirement level does not say so. AlwaysFilledColumnContractTests
+    // checks each one against a live environment.
+    private static readonly HashSet<string> AlwaysFilled = new(StringComparer.Ordinal) { "createdon", "modifiedon", "statuscode", "versionnumber" };
+
+    /// <summary>
+    /// Whether the column can be empty: its requirement level is known and is not a required one, and it is not one of
+    /// the columns Dataverse always fills (<c>createdon</c>, <c>modifiedon</c>, <c>statuscode</c>, <c>versionnumber</c>).
+    /// </summary>
+    public bool CanBeEmpty => RequiredLevel is "None" or "Recommended" && !AlwaysFilled.Contains(LogicalName);
 
     /// <summary>For a date and time column, its behaviour: <c>UserLocal</c>, <c>DateOnly</c> or <c>TimeZoneIndependent</c>.</summary>
     public string? DateTimeBehavior { get; init; }

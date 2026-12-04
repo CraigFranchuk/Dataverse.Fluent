@@ -182,7 +182,7 @@ internal sealed class ModelChecker
         }
 
         CheckWritable(column, member);
-        CheckDefaultWritten(column, member);
+        CheckNullable(column, member);
     }
 
     private async Task CheckLookupValueColumnAsync(TableSchema table, DataverseMemberMapping member, string lookupName, CancellationToken ct)
@@ -201,6 +201,8 @@ internal sealed class ModelChecker
 
         if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
             Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+
+        CheckNullable(column, member);
 
         // Read by its value name, so it is read-only: Dataverse rejects a write under that name with HTTP 400 ("use
         // navigation properties instead"; checked 2026-11-20), and the client never sends one. [DataverseLookup] reads
@@ -294,29 +296,26 @@ internal sealed class ModelChecker
         }
     }
 
-    // An unset bool, number or choice of a non-nullable type is written as its default, false or 0, and Dataverse
-    // stores it (checked 2026-12-01, see DefaultValueContractTests), so on update it replaces the column's value
-    // without an error. For a column that can be empty, a nullable type leaves it unset. A Guid or a date is safe: SetFrom
-    // leaves its default out.
-    private void CheckDefaultWritten(ColumnSchema column, DataverseMemberMapping member)
+    // Dataverse returns an empty column as null (checked 2026-12-01, see NullColumnContractTests), and the client fails
+    // the read of that null into a non-nullable value-type property, so a model that holds one for a column that can
+    // be empty throws on the first record where it is. An unset bool, number or choice of such a type is also written
+    // as its default, false or 0, and Dataverse stores it (checked 2026-12-01, see DefaultValueContractTests), so on
+    // update it replaces the column's value; a Guid or a date is not, because SetFrom leaves its default out.
+    private void CheckNullable(ColumnSchema column, DataverseMemberMapping member)
     {
-        if (!column.CanBeEmpty || !(member.IsWrittenOnCreate || member.IsWrittenOnUpdate) || HasConverter(member.Property))
-            return;
-        if (!column.IsValidForCreate && !column.IsValidForUpdate)
-            return; // Reported as not writable.
-
         var type = member.Property.PropertyType;
-        if (!type.IsValueType || Nullable.GetUnderlyingType(type) is not null
-            || type == typeof(Guid) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(DateOnly))
-        {
+        if (!column.CanBeEmpty || !type.IsValueType || Nullable.GetUnderlyingType(type) is not null || HasConverter(member.Property))
             return;
-        }
 
         var name = ClrTypeRules.Describe(type);
-        var value = type == typeof(bool) ? "false" : "0";
-        Add(SchemaCodes.DefaultWritten, SchemaSeverity.Warning, member.Property,
-            $"'{column.LogicalName}' can be empty, but {name} cannot: when the property is not set, SetFrom writes {value} over the column's value.",
-            $"Declare it as {name}?, so that an unset value is not written.");
+        var message = $"'{column.LogicalName}' can be empty, but {name} cannot: reading a record where it is empty fails.";
+
+        var writesDefault = (member.IsWrittenOnCreate || member.IsWrittenOnUpdate) && (column.IsValidForCreate || column.IsValidForUpdate)
+            && type != typeof(Guid) && type != typeof(DateTime) && type != typeof(DateTimeOffset) && type != typeof(DateOnly);
+        if (writesDefault)
+            message += $" When the property is not set, SetFrom also writes {(type == typeof(bool) ? "false" : "0")} over the column's value.";
+
+        Add(SchemaCodes.NotNullable, SchemaSeverity.Error, member.Property, message, $"Declare it as {name}?.");
     }
 
     private async Task CheckEnumAsync(TableSchema table, ColumnSchema column, DataverseMemberMapping member, Type enumType, CancellationToken ct)
@@ -392,6 +391,7 @@ internal sealed class ModelChecker
         }
 
         CheckWritable(column, member);
+        CheckNullable(column, member);
     }
 
     private async Task CheckPolymorphicLookupAsync(TableSchema table, DataverseMemberMapping member, CancellationToken ct)

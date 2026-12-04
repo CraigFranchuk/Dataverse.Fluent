@@ -40,7 +40,10 @@ public class ValidatorTests
             .Lookup("originid", "Lookup", ("incident", "originid"))
             .CreateOnly("originid")
             .OneToMany("Incident_Tasks", "task")
-            .ManyToMany("knowledgearticle_incidents", "knowledgearticle");
+            .ManyToMany("knowledgearticle_incidents", "knowledgearticle")
+            // As Dataverse has them: a primary key and a state are never empty.
+            .Required("incidentid", "SystemRequired")
+            .Required("statecode", "SystemRequired");
 
         return environment;
     }
@@ -801,9 +804,10 @@ public class ValidatorTests
     }
 
     [DataverseEntity("incident", "incidents")]
-    public class NonNullableDefaults
+    public class NonNullableValues
     {
-        // Written as false or 0 when not set, over a column that can be empty: reported.
+        // A column that can be empty: reading a record where it is empty fails. A bool, number or choice that SetFrom
+        // sends is also written as false or 0 when it is not set.
         [JsonPropertyName("isescalated")]
         public bool IsEscalated { get; set; }
 
@@ -813,45 +817,82 @@ public class ValidatorTests
         [JsonPropertyName("prioritycode")]
         public CasePriority Priority { get; set; }
 
-        // Not reported: nullable, required, read-only, or a type whose default SetFrom leaves out.
+        // Never sent, so only the read is reported.
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("score")]
+        public double Score { get; set; }
+
+        // SetFrom leaves an unset date or Guid out, so only the read is reported.
+        [JsonPropertyName("followupby")]
+        public DateTime FollowUpBy { get; set; }
+
+        [JsonPropertyName("duedate")]
+        public DateOnly DueDate { get; set; }
+
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid PrimaryContactId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_createdby_value")]
+        public Guid CreatedBy { get; set; }
+
+        // A JsonElement holds a JSON null, but the client fails the read of one into a non-nullable property all the same.
+        [JsonPropertyName("title")]
+        public System.Text.Json.JsonElement Title { get; set; }
+
+        // Not reported: nullable, a column that is never empty, or a property with its own converter.
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("createdon")]
+        public DateTime CreatedOn { get; set; }
+
         [JsonPropertyName("discount")]
         public decimal? Discount { get; set; }
 
         [JsonPropertyName("statecode")]
         public CaseState State { get; set; }
 
-        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
-        [JsonPropertyName("score")]
-        public double Score { get; set; }
-
         [JsonPropertyName("incidentid")]
         [DataverseReadOnly(DataverseOperation.Update)]
         public Guid IncidentId { get; set; }
 
-        [JsonPropertyName("followupby")]
-        public DateTime FollowUpBy { get; set; }
-
         [JsonPropertyName("revenue")]
         public decimal Revenue { get; set; }
+
+        [JsonPropertyName("description")]
+        [JsonConverter(typeof(CaseIdConverter))]
+        public CaseId Description { get; set; }
     }
 
     [Fact]
     public async Task ANonNullableValueType_OnAColumnThatCanBeEmpty_IsReported()
     {
         var environment = Environment();
-        environment["incident"].Required("statecode", "SystemRequired").Required("revenue").Required("quantity", "Recommended");
+        environment["incident"].Required("revenue").Required("quantity", "Recommended");
 
-        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(NonNullableDefaults));
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(NonNullableValues));
 
-        var escalated = Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.IsEscalated));
-        Assert.Equal(SchemaSeverity.Warning, escalated.Severity);
-        Assert.Equal("'isescalated' can be empty, but bool cannot: when the property is not set, SetFrom writes false over the column's value.", escalated.Message);
-        Assert.Equal("Declare it as bool?, so that an unset value is not written.", escalated.Suggestion);
-        Assert.Contains("writes 0", Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.Quantity)).Message);
-        Assert.Contains("CasePriority cannot", Single(report, SchemaCodes.DefaultWritten, nameof(NonNullableDefaults.Priority)).Message);
+        var escalated = Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.IsEscalated));
+        Assert.Equal(SchemaSeverity.Error, escalated.Severity);
+        Assert.Equal("'isescalated' can be empty, but bool cannot: reading a record where it is empty fails. When the property is not set, SetFrom also writes false over the column's value.", escalated.Message);
+        Assert.Equal("Declare it as bool?.", escalated.Suggestion);
+        Assert.Contains("writes 0", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Quantity)).Message);
+        Assert.Contains("CasePriority cannot", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Priority)).Message);
+
+        // Only the read fails: the property is never sent, or SetFrom leaves its default out.
+        Assert.Equal("'score' can be empty, but double cannot: reading a record where it is empty fails.",
+            Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Score)).Message);
+        Assert.Equal("'followupby' can be empty, but DateTime cannot: reading a record where it is empty fails.",
+            Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.FollowUpBy)).Message);
+        Assert.Equal("Declare it as Guid?.", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.PrimaryContactId)).Suggestion);
+
         Assert.Equal(
-            [nameof(NonNullableDefaults.IsEscalated), nameof(NonNullableDefaults.Quantity), nameof(NonNullableDefaults.Priority)],
-            report.Findings.Where(f => f.Code == SchemaCodes.DefaultWritten).Select(f => f.Property!.Name));
+            [
+                nameof(NonNullableValues.IsEscalated), nameof(NonNullableValues.Quantity), nameof(NonNullableValues.Priority), nameof(NonNullableValues.Score),
+                nameof(NonNullableValues.FollowUpBy), nameof(NonNullableValues.DueDate), nameof(NonNullableValues.PrimaryContactId), nameof(NonNullableValues.CreatedBy),
+                nameof(NonNullableValues.Title)
+            ],
+            report.Findings.Where(f => f.Code == SchemaCodes.NotNullable).Select(f => f.Property!.Name));
+        Assert.All(report.AtLeast(SchemaSeverity.Warning), f => Assert.Equal(SchemaCodes.NotNullable, f.Code));
     }
 
     [Fact]
