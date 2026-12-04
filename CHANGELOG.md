@@ -1261,6 +1261,14 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   `int?`) keeps its initializer. Over any other initializer (`= Defaults.Id`) the type is not changed: `scaffold`
   lists the property as left, with the reason, and still writes its mapping; `fix` reports why the fix was not
   applied. (#260)
+- Fixed: the qualified name `fix` writes for a new attribute did not compile inside a namespace with a part named
+  `Dataverse`: in `Contoso.Dataverse.Models`, `[Dataverse.Fluent.DataverseReadOnly(...)]` is looked for in
+  `Contoso.Dataverse` (CS0234). `fix` and `scaffold` now look the name up where it is written and write the least
+  that binds there: nothing where the namespace is imported, `Dataverse.Fluent.` where that binds, and
+  `global::Dataverse.Fluent.` otherwise; `System.` and `System.Collections.Generic.` likewise. `fix` now reads the
+  project's global usings on every run (not only with `--change-types`), so `<Using Include="Dataverse.Fluent" />`
+  gives an unqualified attribute, and it copies the qualifier of an existing attribute only when that attribute is
+  one of Dataverse.Fluent's. (#261)
 
 ### Dataverse.Fluent
 

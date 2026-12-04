@@ -56,8 +56,9 @@ internal sealed class ToolRunner(
 
             var (report, models) = await ValidateProjectAsync(settings, project, ct).ConfigureAwait(false);
 
-            // A type written by --change-types is qualified unless the project imports System, perhaps globally.
-            var globalUsings = settings.ChangeTypes ? (await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false)).GlobalUsings : [];
+            // An attribute or a type that a fix writes is qualified unless its namespace is imported, perhaps by the
+            // project (<Using Include="Dataverse.Fluent" />, implicit usings), which is not in the source.
+            var globalUsings = (await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false)).GlobalUsings;
             var fixer = SourceFixer.Load(project.SourceFiles, globalUsings, project.ParseOptions);
             var plan = fixer.Plan(report.Findings, settings.ChangeTypes);
             var baseDirectory = BaseDirectory(settings);

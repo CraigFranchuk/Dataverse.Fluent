@@ -62,6 +62,16 @@ namespace Elsewhere
     }
 }
 
+// A namespace with a part named Dataverse: inside it, "Dataverse.Fluent" is looked for in Contoso.Dataverse first.
+namespace Contoso.Dataverse.Models
+{
+    public class Tracked
+    {
+        public string? TicketNumber { get; set; }
+        public string? ExternalId { get; set; }
+    }
+}
+
 namespace Dataverse.Fluent.Tool.Tests
 {
     /// <summary>The fixer turns each kind of <see cref="SchemaFix"/> into a minimal edit of the model's attributes.</summary>
@@ -594,6 +604,101 @@ namespace Dataverse.Fluent.Tool.Tests
             var (text, _) = Fix(N(source), Finding<Elsewhere.Plain>(nameof(Elsewhere.Plain.Name), SchemaFix.SetReadOnly(DataverseOperation.Create)));
 
             Assert.Contains("    [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]\n    [System.Text.Json", text);
+        }
+
+        // ───────── The qualifier is the least that binds where it is written (#261) ─────────
+
+        private static void AssertCompiles(string source, params string[] globalUsings)
+        {
+            var platform = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            var references = new[] { typeof(object).Assembly.Location, System.IO.Path.Combine(platform, "System.Runtime.dll"), typeof(System.Text.Json.JsonSerializer).Assembly.Location, typeof(DataverseReference).Assembly.Location }
+                .Select(p => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p));
+            var trees = new[] { source, string.Concat(globalUsings.Select(u => $"global using {u};\n")) }
+                .Select(t => Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(t, cancellationToken: TestContext.Current.CancellationToken));
+            var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("fixed", trees, references,
+                new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+
+            Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Select(d => d.ToString()));
+        }
+
+        private const string TrackedSource = """
+            namespace Contoso.Dataverse.Models;
+
+            public class Tracked
+            {
+                [System.Text.Json.Serialization.JsonPropertyName("ticketnumber")]
+                public string? TicketNumber { get; set; }
+
+                public string? ExternalId { get; set; }
+            }
+            """;
+
+        private static SchemaFinding[] TrackedFindings =>
+        [
+            Finding<Contoso.Dataverse.Models.Tracked>("TicketNumber", SchemaFix.SetReadOnly(DataverseOperation.Update)),
+            Finding<Contoso.Dataverse.Models.Tracked>("ExternalId", SchemaFix.SetType("Guid?"))
+        ];
+
+        // Written as Dataverse.Fluent.DataverseReadOnly, it failed with CS0234: 'Fluent' does not exist in the
+        // namespace 'Contoso.Dataverse'.
+        [Fact]
+        public void InANamespaceWithAPartNamedDataverse_NewCodeStartsAtTheGlobalNamespace()
+        {
+            var plan = SourceFixer.FromSource((Path, N(TrackedSource))).Plan(TrackedFindings, changeTypes: true);
+            var text = plan.Files[Path].Edited().ToString();
+
+            Assert.All(plan.Outcomes, o => Assert.True(o.Applied, o.NotAppliedBecause));
+            Assert.Contains("    [global::Dataverse.Fluent.DataverseReadOnly(global::Dataverse.Fluent.DataverseOperation.Update)]\n    [System.Text.Json", text);
+            Assert.Contains("public System.Guid? ExternalId", text);
+            AssertCompiles(text);
+        }
+
+        [Fact]
+        public void WhereSomethingNearerIsNamedSystem_ANewTypeStartsAtTheGlobalNamespace()
+        {
+            // A type named System beside the model: "System.Guid" would be looked for in it.
+            var source = N(TrackedSource).Replace("public class Tracked", "public static class System { }\n\npublic class Tracked", StringComparison.Ordinal);
+            var plan = SourceFixer.FromSource((Path, source)).Plan(TrackedFindings, changeTypes: true);
+            var text = plan.Files[Path].Edited().ToString();
+
+            Assert.Contains("public global::System.Guid? ExternalId", text);
+        }
+
+        // <Using Include="Dataverse.Fluent" /> and implicit usings are the project's, not the source's.
+        [Fact]
+        public void WithAGlobalUsingOfTheProject_NewCodeIsNotQualified()
+        {
+            var plan = SourceFixer.FromSource(["Dataverse.Fluent", "System"], (Path, N(TrackedSource))).Plan(TrackedFindings, changeTypes: true);
+            var text = plan.Files[Path].Edited().ToString();
+
+            Assert.Contains("    [DataverseReadOnly(DataverseOperation.Update)]\n    [System.Text.Json", text);
+            Assert.Contains("public Guid? ExternalId", text);
+            AssertCompiles(text, "Dataverse.Fluent", "System");
+        }
+
+        // "Dataverse" in its name, but not ours: its qualifier gave [Contoso.Dataverse.Models.DataverseReadOnly].
+        [Fact]
+        public void TheQualifierOfAnAttributeFromAnotherNamespace_IsNotCopied()
+        {
+            var source = N(TrackedSource).Replace("public class Tracked", "[Contoso.Dataverse.Models.DataverseAudited]\npublic class Tracked", StringComparison.Ordinal)
+                + "\npublic sealed class DataverseAuditedAttribute : System.Attribute;\n";
+            var plan = SourceFixer.FromSource((Path, source)).Plan(TrackedFindings);
+            var text = plan.Files[Path].Edited().ToString();
+
+            Assert.Contains("    [global::Dataverse.Fluent.DataverseReadOnly(global::Dataverse.Fluent.DataverseOperation.Update)]\n", text);
+            AssertCompiles(text);
+        }
+
+        // One of ours on the class, through an alias: new code is written the same way.
+        [Fact]
+        public void TheQualifierOfADataverseFluentAttribute_IsCopied_ThroughAnAlias()
+        {
+            var source = "using DF = Dataverse.Fluent;\n" + N(TrackedSource).Replace("public class Tracked", "[DF.DataverseEntity(\"incident\", \"incidents\")]\npublic class Tracked", StringComparison.Ordinal);
+            var plan = SourceFixer.FromSource((Path, source)).Plan(TrackedFindings);
+            var text = plan.Files[Path].Edited().ToString();
+
+            Assert.Contains("    [DF.DataverseReadOnly(DF.DataverseOperation.Update)]\n", text);
+            AssertCompiles(text);
         }
 
         [Fact]

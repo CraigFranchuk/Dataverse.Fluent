@@ -342,6 +342,32 @@ public class ScaffoldTests : IDisposable
             result.Skipped);
     }
 
+    // Inside App.System.Models, "System.Guid" is looked for in App.System; and a second part that does not import
+    // Dataverse.Fluent, inside Contoso.Dataverse, cannot name it from there either (#261).
+    [Fact]
+    public async Task ANewTypeOrAttribute_StartsAtTheGlobalNamespace_WhereItsNamespaceIsHidden()
+    {
+        var (text, result) = await ScaffoldAsync("""
+            namespace Contoso.Dataverse.System
+            {
+                [global::Dataverse.Fluent.DataverseEntity("incident", "incidents")]
+                public partial class Incident
+                {
+                    public string IncidentId { get; set; }
+                }
+
+                public partial class Incident
+                {
+                    public string Title { get; set; }
+                }
+            }
+            """, nullable: true, enums: false, implicitUsings: false);
+
+        Assert.Contains("    public global::System.Guid? IncidentId { get; set; }", text);
+        Assert.Contains("        [global::Dataverse.Fluent.DataverseColumn(\"title\")]\n        public string Title", text);
+        Assert.Equal(2, result.Changes.Count);
+    }
+
     // ───────── Properties written outside the model's declaration (#259) ─────────
 
     // The second part was not read at all: Revenue stayed a double, and the misspelled Titel was not reported.
