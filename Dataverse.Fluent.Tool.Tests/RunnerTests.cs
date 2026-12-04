@@ -45,6 +45,7 @@ public class RunnerTests : IDisposable
         Directory.CreateDirectory(_directory);
         _source = Path.Combine(_directory, "RunnerCase.cs");
         File.WriteAllText(_source, Source.ReplaceLineEndings("\n"));
+        AsBuilt();
         _environment.Table("incident", "incidents")
             .Column("incidentid", "Uniqueidentifier", update: false)
             .Column("title", "String")
@@ -56,6 +57,10 @@ public class RunnerTests : IDisposable
         Directory.Delete(_directory, recursive: true);
         _output.Dispose();
     }
+
+    // The source is written by the test, after this assembly was built: fix --no-build refuses a source file newer than
+    // the assembly, so the file is dated as the one the assembly was built from.
+    private void AsBuilt() => File.SetLastWriteTimeUtc(_source, File.GetLastWriteTimeUtc(typeof(RunnerCase).Assembly.Location).AddMinutes(-1));
 
     private sealed class ThisAssembly(string source) : IProjectResolver
     {
@@ -157,6 +162,32 @@ public class RunnerTests : IDisposable
         Assert.Contains("[DataverseReadOnly(DataverseOperation.Update)]\n    [JsonPropertyName(\"ticketnumber\")]", await File.ReadAllTextAsync(_source, Ct));
         Assert.Contains("warning: the edit planned for RunnerCase.cs looks wrong: [DataverseReadOnly] would not be on RunnerCase.TicketNumber. It is kept (--force).", _output.ToString());
         Assert.Contains("1 finding fixed in 1 file.", _output.ToString());
+    }
+
+    // The findings come from the assembly. After a fix --no-build wrote the source, a second one read the same findings
+    // and added the same attributes again (#256).
+    [Fact]
+    public async Task Fix_NoBuild_IsRefused_WhenASourceFileIsNewerThanTheAssembly()
+    {
+        var first = await Runner().FixAsync(Settings(), Ct);
+        var written = await File.ReadAllTextAsync(_source, Ct);
+        Assert.Equal(ExitCodes.Findings, first);
+        Assert.Contains("1 finding fixed in 1 file.", _output.ToString());
+
+        _output.GetStringBuilder().Clear();
+        var second = await Runner().FixAsync(Settings(), Ct);
+
+        Assert.Equal(ExitCodes.Failure, second);
+        Assert.Equal(
+            $"error: RunnerCase.cs changed after {Path.GetFileName(typeof(RunnerCase).Assembly.Location)} was built, so the findings would not be those of the source. Build the project, or leave out --no-build.",
+            _output.ToString().ReplaceLineEndings("\n").Trim());
+        Assert.Equal(written, await File.ReadAllTextAsync(_source, Ct));
+
+        // A dry run would show a diff the source does not need.
+        Assert.Equal(ExitCodes.Failure, await Runner().FixAsync(Settings(dryRun: true), Ct));
+
+        // validate reads the assembly only, and is not refused.
+        Assert.Equal(ExitCodes.Findings, await Runner().ValidateAsync(Settings(), Ct));
     }
 
     [Fact]

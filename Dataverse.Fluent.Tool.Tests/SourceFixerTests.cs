@@ -435,6 +435,64 @@ namespace Dataverse.Fluent.Tool.Tests
                 text);
         }
 
+        // The findings of an assembly built before the source was fixed (fix --no-build, twice) ask for the same fixes
+        // again. A second [DataverseLookup] or a second target for a table does not compile (#256).
+        [Fact]
+        public void EveryFix_PlannedAgainOverItsOwnOutput_ChangesNothing()
+        {
+            var byName = Model.Replace("    [JsonPropertyName(\"_subjectid_value\")]\n", "", StringComparison.Ordinal);
+            Assert.NotEqual(Model, byName);
+
+            foreach (var source in new[] { Model, byName })
+            {
+                SchemaFinding[] findings =
+                [
+                    Finding<Incident>(null, SchemaFix.SetLogicalName("incident")),
+                    Finding<Incident>(null, SchemaFix.SetEntitySet("incidents")),
+                    Finding<Incident>(nameof(Incident.IncidentId), SchemaFix.SetReadOnly(DataverseOperation.Update)),
+                    Finding<Incident>(nameof(Incident.TicketNumber), SchemaFix.SetReadOnly(DataverseOperation.Create)),
+                    Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.SetLookupTarget("account", "accounts", "customerid_account")),
+                    Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(
+                        new SchemaLookupTarget("contact", "contacts", "customerid_contact"), new SchemaLookupTarget("lead", "leads", "customerid_lead"))),
+                    Finding<Incident>(nameof(Incident.RegionId), SchemaFix.SetLookupTargetEntitySet("new_regions")),
+                    Finding<Incident>(nameof(Incident.RegionId), SchemaFix.SetLookupNavigationProperty("new_RegionId")),
+                    Finding<Incident>(nameof(Incident.SubjectId), SchemaFix.MapAsLookup("subjectid", "subjects", "new_SubjectId", DataverseOperation.Update)),
+                ];
+
+                var (once, first) = Fix(source, findings);
+                Assert.All(first.Outcomes, o => Assert.True(o.Applied, o.NotAppliedBecause));
+                Assert.NotEqual(source, once);
+
+                var (twice, second) = Fix(once, findings);
+
+                Assert.Equal(once, twice);
+                Assert.Null(second.Files[Path].Verify());
+
+                // The two that add an attribute say why they did not.
+                const string Already = "the source already has it: the finding is from a build older than the source. Build the project and run again.";
+                Assert.Equal(
+                    [SchemaFixKind.AddLookupTargets, SchemaFixKind.MapAsLookup],
+                    second.Outcomes.Where(o => !o.Applied).Select(o => o.Finding.Fix!.Kind));
+                Assert.All(second.Outcomes.Where(o => !o.Applied), o => Assert.Equal(Already, o.NotAppliedBecause));
+            }
+
+            // A type change, which needs its own model.
+            SchemaFinding[] types = [Finding<TextIds>(nameof(TextIds.ExternalId), SchemaFix.SetType("Guid?")), Finding<TextIds>(nameof(TextIds.FollowUpBy), SchemaFix.SetType("DateTime?"))];
+            var retyped = SourceFixer.FromSource((Path, TextIdsSource("using System;"))).Plan(types, changeTypes: true).Files[Path].Edited().ToString();
+            Assert.Equal(retyped, SourceFixer.FromSource((Path, retyped)).Plan(types, changeTypes: true).Files[Path].Edited().ToString());
+        }
+
+        [Fact]
+        public void AddLookupTargets_AddsOnlyTheTablesThePropertyDoesNotName()
+        {
+            var (text, plan) = Fix(Model, Finding<Incident>(nameof(Incident.CustomerId), SchemaFix.AddLookupTargets(
+                new SchemaLookupTarget("account", "accounts", "customerid_account"), new SchemaLookupTarget("contact", "contacts", "customerid_contact"))));
+
+            Assert.True(Assert.Single(plan.Outcomes).Applied);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "DataverseLookupTarget\\(\"account\""));
+            Assert.Contains("    [DataverseLookupTarget(\"account\", \"account\", \"customerid\")]\n    [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")]\n", text);
+        }
+
         [Fact]
         public void ConflictingFixes_ApplyTheFirst()
         {

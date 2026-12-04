@@ -224,6 +224,10 @@ internal sealed class SourceFixer
 {
     private const string DataverseNamespace = "Dataverse.Fluent";
 
+    // The finding was read from an assembly built before the source was last changed (fix --no-build after an edit):
+    // the attribute a fix would add is there, and a second one does not compile (#256).
+    private const string AlreadyInSource = "the source already has it: the finding is from a build older than the source. Build the project and run again.";
+
     private readonly Dictionary<string, SourceFile> _files;
     private readonly bool _globalUsing;
     private readonly IReadOnlyList<string> _globalUsings;
@@ -440,10 +444,20 @@ internal sealed class SourceFixer
         if (property.Modifiers.Any(SyntaxKind.OverrideKeyword) && !property.AttributeLists.Any(l => l.Attributes.Any(a => IsNamed(a, "DataverseLookupTarget"))))
             return "the property overrides one whose [DataverseLookupTarget] attributes it keeps: add the target to the overridden property.";
 
+        // A table the property already names is not added again.
+        var named = property.AttributeLists.SelectMany(l => l.Attributes)
+            .Where(a => IsNamed(a, "DataverseLookupTarget"))
+            .Select(a => StringArgument(a, 0))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var targets = fix.Targets.Where(t => !named.Contains(t.LogicalName)).ToList();
+        if (targets.Count == 0)
+            return AlreadyInSource;
+
         // After the last target, or after the lookup when it has none yet.
         var anchor = property.AttributeLists.LastOrDefault(l => l.Attributes.Any(a => IsNamed(a, "DataverseLookupTarget")))
             ?? (AttributeListSyntax)lookup.Parent!;
-        foreach (var target in fix.Targets)
+        foreach (var target in targets)
         {
             var text = $"{Qualifier(lookup)}DataverseLookupTarget({Literal(target.LogicalName)}, {Literal(target.EntitySet)}, {Literal(target.NavigationProperty)})";
             if (InsertLineAfter(file, anchor, $"[{text}]") is { } reason)
@@ -485,6 +499,10 @@ internal sealed class SourceFixer
 
     private string? MapAsLookup(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
     {
+        // The finding is for a property mapped as a column. One that has the attribute is a lookup in the source.
+        if (FindAttribute(property.AttributeLists, "DataverseLookup") is not null)
+            return AlreadyInSource;
+
         // The property reads the lookup by its value name (DVS028), or is mapped as a column under the lookup's own
         // name (DVS027), in an attribute or by its own name.
         var valueName = $"_{fix.LookupLogicalName}_value";
