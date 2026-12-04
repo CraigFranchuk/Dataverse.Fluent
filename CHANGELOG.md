@@ -956,6 +956,20 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: smaller validator defects ([#232](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/232)):
+  - A lookup whose metadata lists no targets was reported as DVS022, "not the entity set of a table 'objectid' can
+    point at ()". With nothing to compare against, the mapped table is no longer checked.
+  - `{navigation}@odata.bind` on a collection-valued navigation property (`Incident_Tasks@odata.bind`) was reported as
+    DVS031. One-to-many and many-to-many navigation properties are now searched too.
+  - A relationship without a navigation property name ended validation in a `NullReferenceException`. Such a
+    relationship is left out.
+  - An enum based on `ulong` with a member above `long.MaxValue` ended validation in an `OverflowException`, and a
+    `long` member such as 4294967297 was taken for option 1. Members are compared by their full value, and one outside
+    the `int` range is reported as DVS014.
+  - Only the column an annotation is on was checked. Added: DVS017 (error), `SchemaCodes.AnnotationNotReturned`, for a
+    misspelled annotation such as `prioritycode@OData.Community.Display.V1.FormatedValue`. An annotation on
+    `_title_value` of a column that is not a lookup is DVS020, and one on the display value of another column
+    (`prioritycodename@...`) is DVS016. Each such property was never filled.
 - Changed: a live `$select` check that fails with anything but 401 or 403 now throws the `DataverseException`
   ([#231](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/231)). A 429, 500 or 503 on the retrieve was
   reported as DVS005 (info) and the check skipped, so `ThrowIfAny()` passed or failed depending on whether the
