@@ -67,6 +67,7 @@ public static class DataverseSchemaValidator
     /// <returns>The findings. Validation never throws for a mismatch; call <see cref="SchemaReport.ThrowIfAny"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="options"/> ignores a code that is not in <see cref="SchemaCodes"/>.</exception>
     /// <exception cref="Models.DataverseException">A metadata request failed, for example because the caller cannot read metadata.</exception>
+    /// <exception cref="NotSupportedException">A metadata response was paged (it carried <c>@odata.nextLink</c>); the validator reads one page.</exception>
     public static Task<SchemaReport> ValidateAsync(IDataverseTransport transport, IEnumerable<Type> models, SchemaValidationOptions? options = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(transport);

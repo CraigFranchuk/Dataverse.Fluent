@@ -956,6 +956,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Changed: a metadata response that is paged (it carries `@odata.nextLink`) makes validation and scaffolding throw
+  `NotSupportedException`. The reader reads one page, and a second page would have been left out without a sign: a
+  lookup on it would look like one with no targets
+  ([#234](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/234)).
+- Tests: coverage gaps closed ([#234](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/234)): the live
+  `$select` check over several requests and with rejections that name no column, failing and paged metadata requests,
+  entity sets read 25 at a time and kept, each side of a many-to-many relationship, an ignored DVS010 and the live
+  check, and the scaffolder's owner, image, BigInt, state and status columns. The fake environment the tests use now
+  matches table names with their case.
 - **Breaking:** API design gaps in the validator ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)):
   - `ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models. It used to return
     "0 models checked", so a CI step kept passing after the models moved or the resolver was no longer registered.

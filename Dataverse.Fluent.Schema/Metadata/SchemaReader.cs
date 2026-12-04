@@ -85,7 +85,21 @@ internal sealed class SchemaReader : IDisposable
         await _throttle.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await _transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: ct).ConfigureAwait(false);
+            var response = await _transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: ct).ConfigureAwait(false);
+
+            // The reader reads one page. Metadata responses are not expected to be paged (not yet checked against a
+            // live environment, see MetadataPagingContractTests); if one is, the rest of it would be missing, and a
+            // lookup on the next page would look like one without targets. Failing says so (#234).
+            foreach (var property in response)
+            {
+                if (property.Key.EndsWith("@odata.nextLink", StringComparison.Ordinal))
+                {
+                    throw new NotSupportedException(
+                        $"The response to '{url}' is paged ('{property.Key}'), and the schema reader reads one page, so the rest of the metadata would be missing.");
+                }
+            }
+
+            return response;
         }
         finally
         {
