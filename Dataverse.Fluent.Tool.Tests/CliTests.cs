@@ -17,9 +17,55 @@ public class CliTests
         });
 
         var error = new StringWriter();
-        var exit = await root.Parse(args).InvokeAsync(new InvocationConfiguration { Error = error, Output = new StringWriter() }, TestContext.Current.CancellationToken);
+        // The path Program takes.
+        var exit = await Cli.InvokeAsync(root, args, new InvocationConfiguration { Error = error, Output = new StringWriter() }, TestContext.Current.CancellationToken);
         return (exit, captured, fix, error.ToString());
     }
+
+    // 1 is the code for findings: a CI step would read a mistyped option as a model that failed its check (#263).
+    [Theory]
+    [InlineData("validate", "App.csproj", "--url", "https://org.crm.dynamics.com", "--warning-as-errors")]
+    [InlineData("validate", "--url")]
+    [InlineData("fix", "App.csproj", "--url", "https://org.crm.dynamics.com", "--dry-runn")]
+    [InlineData("validat", "App.csproj")]
+    [InlineData]
+    public async Task ArgumentsThatDoNotParse_EndWithTheCodeForARunThatDidNotHappen(params string[] args)
+    {
+        var (exit, settings, _, error) = await RunAsync(args);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.NotEmpty(error);
+    }
+
+    // With no project given, the mistyped option was taken for it, and the run failed later with
+    // "'--warning-as-errors' does not exist".
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task AMistypedOption_IsNotTakenForTheProject(string command)
+    {
+        var (exit, settings, _, error) = await RunAsync(command, "--url", "https://org.crm.dynamics.com", "--warning-as-errors");
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.Contains("'--warning-as-errors' is not an option of this command.", error);
+    }
+
+    [Fact]
+    public async Task AProjectWhoseNameStartsWithADash_IsGivenWithItsDirectory()
+    {
+        var (exit, settings, _, _) = await RunAsync("validate", "--url", "https://org.crm.dynamics.com", "./-app");
+
+        Assert.Equal(7, exit);
+        Assert.Equal("./-app", settings!.Target);
+    }
+
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("validate", "--help")]
+    public async Task Help_IsNotAFailure(params string[] args)
+        => Assert.Equal(ExitCodes.Success, (await RunAsync(args)).Exit);
 
     [Fact]
     public async Task Validate_ReadsEveryOption()

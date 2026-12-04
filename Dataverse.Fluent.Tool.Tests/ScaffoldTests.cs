@@ -1176,7 +1176,7 @@ public class ScaffoldTests : IDisposable
 
     private ToolSettings Settings() => new() { Target = Path.Combine(_directory, "App.csproj"), Url = "https://org.crm.dynamics.com" };
 
-    private ToolRunner Runner(params string[] files) => new(_output, new Sources(files), _ => _environment.Transport);
+    private ToolRunner Runner(params string[] files) => new(_output, _output, new Sources(files), _ => _environment.Transport);
 
     private string Write(string name, string source)
     {
@@ -1277,7 +1277,7 @@ public class ScaffoldTests : IDisposable
     public async Task Scaffold_SaysWhichFrameworkItRead_WhenTheProjectHasSeveral()
     {
         var path = Write("Incident.cs", Stub);
-        var runner = new ToolRunner(_output, new Sources(path) { Framework = "net10.0" }, _ => _environment.Transport);
+        var runner = new ToolRunner(_output, _output, new Sources(path) { Framework = "net10.0" }, _ => _environment.Transport);
 
         await runner.ScaffoldAsync(Settings() with { DryRun = true }, Ct);
 
@@ -1297,7 +1297,7 @@ public class ScaffoldTests : IDisposable
     {
         var incident = Write("Incident.cs", string.Format(System.Globalization.CultureInfo.InvariantCulture, OneModel, "incident", "Incident", "Title"));
         var account = Write("Account.cs", string.Format(System.Globalization.CultureInfo.InvariantCulture, OneModel, "account", "Account", "Name"));
-        var runner = new ToolRunner(_output, new Sources(incident, account), _ => _environment.Transport, f => f.Path == incident ? "it would not parse" : null);
+        var runner = new ToolRunner(_output, _output, new Sources(incident, account), _ => _environment.Transport, f => f.Path == incident ? "it would not parse" : null);
         return (runner, incident, account);
     }
 

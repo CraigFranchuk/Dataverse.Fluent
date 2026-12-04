@@ -87,8 +87,9 @@ public class RunnerTests : IDisposable
         DryRun = dryRun
     };
 
-    private ToolRunner Runner(Func<ToolSettings, IDataverseTransport>? connect = null)
-        => new(_output, new ThisAssembly(_source), connect ?? (_ => _environment.Transport));
+    // One writer for the report and the errors, as a terminal shows them; the test of the two streams gives its own.
+    private ToolRunner Runner(Func<ToolSettings, IDataverseTransport>? connect = null, TextWriter? errors = null)
+        => new(_output, errors ?? _output, new ThisAssembly(_source), connect ?? (_ => _environment.Transport));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -143,7 +144,7 @@ public class RunnerTests : IDisposable
     [Fact]
     public async Task Fix_HoldsBackAFileWhoseEditIsWrong_UnlessForced()
     {
-        ToolRunner Rejecting() => new(_output, new ThisAssembly(_source), _ => _environment.Transport, _ => "[DataverseReadOnly] would not be on RunnerCase.TicketNumber");
+        ToolRunner Rejecting() => new(_output, _output, new ThisAssembly(_source), _ => _environment.Transport, _ => "[DataverseReadOnly] would not be on RunnerCase.TicketNumber");
 
         var exit = await Rejecting().FixAsync(Settings(), Ct);
 
@@ -194,7 +195,7 @@ public class RunnerTests : IDisposable
     public async Task Fix_RebuildsAndChecksAgain_AfterWriting()
     {
         var projects = new ThisAssembly(_source);
-        var runner = new ToolRunner(_output, projects, _ => _environment.Transport);
+        var runner = new ToolRunner(_output, _output, projects, _ => _environment.Transport);
 
         await runner.FixAsync(Settings() with { NoBuild = false }, Ct);
 
@@ -282,7 +283,7 @@ public class RunnerTests : IDisposable
     public async Task AnUnknownIgnoreCode_IsRejected_BeforeAnythingRuns()
     {
         var projects = new ThisAssembly(_source);
-        var runner = new ToolRunner(_output, projects, _ => _environment.Transport);
+        var runner = new ToolRunner(_output, _output, projects, _ => _environment.Transport);
 
         var exit = await runner.ValidateAsync(Settings(ignore: ["dvs040", "DVS51"]) with { NoBuild = false }, Ct);
 
@@ -293,9 +294,44 @@ public class RunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task Cancellation_IsNotReportedAsAnError()
-        => await Assert.ThrowsAsync<OperationCanceledException>(
-            () => Runner(_ => throw new OperationCanceledException()).ValidateAsync(Settings(), Ct));
+    public async Task ACancelledRun_EndsWithOneLine_AndTheCodeForARunThatDidNotHappen()
+    {
+        // Let through, the command line reported it as an unhandled exception: a stack trace, and exit code 1 (#263).
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        using var errors = new StringWriter();
+        var runner = Runner(_ => throw new OperationCanceledException(cancelled.Token), errors);
+
+        Assert.Equal(ExitCodes.Failure, await runner.ValidateAsync(Settings(), cancelled.Token));
+        Assert.Equal(ExitCodes.Failure, await runner.FixAsync(Settings(), cancelled.Token));
+        Assert.Equal(ExitCodes.Failure, await runner.ScaffoldAsync(Settings() with { Table = "incident", Columns = ["title"], Output = Path.Combine(_directory, "New.cs") }, cancelled.Token));
+        Assert.Equal(string.Concat(Enumerable.Repeat("error: the run was cancelled." + Environment.NewLine, 3)), errors.ToString());
+    }
+
+    // A request that timed out is a cancellation nobody asked for: an error like any other.
+    [Fact]
+    public async Task ACancellationNobodyAskedFor_IsAnError()
+    {
+        using var errors = new StringWriter();
+
+        var exit = await Runner(_ => throw new TaskCanceledException("The request timed out."), errors).ValidateAsync(Settings(), Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.StartsWith("error: TaskCanceledException: The request timed out.", errors.ToString(), StringComparison.Ordinal);
+    }
+
+    // The report is standard output's, to pipe or save; the reason the tool could not run is standard error's.
+    [Fact]
+    public async Task AnError_IsWrittenToTheErrorWriter_NotTheReport()
+    {
+        using var errors = new StringWriter();
+
+        var exit = await Runner(errors: errors).ValidateAsync(Settings() with { Types = ["Nope"] }, Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.StartsWith("error: No model named 'Nope'", errors.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("error:", _output.ToString(), StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task AnUnknownModel_IsReported()
