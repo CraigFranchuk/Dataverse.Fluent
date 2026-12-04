@@ -22,7 +22,7 @@ internal sealed record FixPlan(IReadOnlyDictionary<string, SourceFile> Files, IR
 }
 
 /// <summary>An attribute or a type the planned edits are to leave on a property.</summary>
-/// <param name="Type">The full name of the type that declares the property.</param>
+/// <param name="Type">The full name of the type that declares the property, as the runtime gives it (<c>App.Base`1</c>).</param>
 /// <param name="Property">The property's name.</param>
 /// <param name="Attribute">The attribute's name without its namespace or "Attribute"; or <see langword="null"/>.</param>
 /// <param name="PropertyType">The property's type as written; or <see langword="null"/>.</param>
@@ -168,7 +168,7 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     public void Expect(PropertyDeclarationSyntax property, string? attribute = null, string? type = null)
     {
         if (property.Parent is TypeDeclarationSyntax declaring)
-            Expected.Add(new ExpectedEdit(SourceFixer.FullName(declaring), property.Identifier.ValueText, attribute, type));
+            Expected.Add(new ExpectedEdit(SourceFixer.MetadataName(declaring), property.Identifier.ValueText, attribute, type));
     }
 
     /// <summary>
@@ -190,13 +190,15 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
             return $"it would not parse (line {first.Location.GetLineSpan().StartLinePosition.Line + 1}: {first.GetMessage(CultureInfo.InvariantCulture)})";
         }
 
+        // The property the edit was for, not one that shares its name: A<T>.Name is not A.Name, and an explicit
+        // interface implementation (string? INamed.Name) is not the property the library maps (#262).
         var properties = edited.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>()
-            .Where(p => p.Parent is TypeDeclarationSyntax)
-            .ToLookup(p => (SourceFixer.FullName((TypeDeclarationSyntax)p.Parent!), p.Identifier.ValueText));
+            .Where(p => p.Parent is TypeDeclarationSyntax && p.ExplicitInterfaceSpecifier is null)
+            .ToLookup(p => (SourceFixer.MetadataName((TypeDeclarationSyntax)p.Parent!), p.Identifier.ValueText));
         foreach (var expected in Expected)
         {
             var found = properties[(expected.Type, expected.Property)].ToList();
-            var simple = expected.Type[(expected.Type.LastIndexOf('.') + 1)..];
+            var simple = found.Count > 0 ? SourceFixer.SourceName((TypeDeclarationSyntax)found[0].Parent!) : expected.Type[(expected.Type.LastIndexOf('.') + 1)..];
             if (expected.Attribute is { } attribute && !found.Any(p => SourceFixer.FindAttribute(p.AttributeLists, attribute) is not null))
                 return $"[{attribute}] would not be on {simple}.{expected.Property}";
             if (expected.PropertyType is { } type && !found.Any(p => p.Type.ToString() == type))
@@ -277,7 +279,9 @@ internal sealed class SourceFixer
         var fixedFor = new Dictionary<(Type Declaring, string Property), Type>();
         foreach (var finding in findings.Where(f => f.Fix is not null))
         {
-            var key = (finding.DeclaringModel, finding.Property?.Name, finding.Code, finding.Fix!.Description);
+            // Base<Guid> and Base<int> are one declaration, Base<TKey>.
+            var declaring = Definition(finding.DeclaringModel);
+            var key = (declaring, finding.Property?.Name, finding.Code, finding.Fix!.Description);
             if (made.TryGetValue(key, out var same))
             {
                 outcomes.Add(same with { Finding = finding });
@@ -288,14 +292,14 @@ internal sealed class SourceFixer
             {
                 // The models that inherit the property are mapped to tables that need different changes to it, and
                 // the one declaration can hold only one of them.
-                if (fixedFor.TryGetValue((finding.DeclaringModel, finding.Property.Name), out var other) && other != finding.Model)
+                if (fixedFor.TryGetValue((declaring, finding.Property.Name), out var other) && other != finding.Model)
                 {
                     outcomes.Add(new FixOutcome(finding, null,
-                        $"{finding.DeclaringModel.Name}.{finding.Property.Name} is inherited by {other.Name} as well, which needs a different change to it."));
+                        $"{SourceName(declaring)}.{finding.Property.Name} is inherited by {SourceName(other)} as well, which needs a different change to it."));
                     continue;
                 }
 
-                fixedFor[(finding.DeclaringModel, finding.Property.Name)] = finding.Model;
+                fixedFor[(declaring, finding.Property.Name)] = finding.Model;
             }
 
             var (file, reason) = finding.Fix.Kind == SchemaFixKind.SetType && !changeTypes
@@ -320,12 +324,14 @@ internal sealed class SourceFixer
     {
         var fix = finding.Fix!;
         // An inherited property is changed where it is declared.
-        var declarations = FindType(finding.DeclaringModel);
+        var declaring = Definition(finding.DeclaringModel);
+        var name = SourceName(declaring);
+        var declarations = FindType(declaring);
         if (declarations.Count == 0)
         {
-            return (null, _files.Values.Any(f => Inactive<BaseTypeDeclarationSyntax>(f.Tree.GetRoot()).Any(t => t.Identifier.ValueText == finding.DeclaringModel.Name))
-                ? $"{finding.DeclaringModel.Name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
-                : $"{finding.DeclaringModel.Name} is not declared in the project's source.");
+            return (null, _files.Values.Any(f => Inactive<BaseTypeDeclarationSyntax>(f.Tree.GetRoot()).Any(t => MetadataName(t) == declaring.Name))
+                ? $"{name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
+                : $"{name} is not declared in the project's source.");
         }
 
         if (fix.Kind == SchemaFixKind.SetEntitySet)
@@ -337,14 +343,16 @@ internal sealed class SourceFixer
         if (finding.Property is null)
             return (null, "the finding names no property.");
 
+        // Not an explicit interface implementation of the same name (string? INamed.Name => Name;): the library maps
+        // the class's own property, and an attribute on the other does nothing.
         var found = declarations
             .SelectMany(d => d.Type.Members.OfType<PropertyDeclarationSyntax>().Select(p => (d.File, Property: p)))
-            .FirstOrDefault(p => p.Property.Identifier.ValueText == finding.Property.Name);
+            .FirstOrDefault(p => p.Property.ExplicitInterfaceSpecifier is null && p.Property.Identifier.ValueText == finding.Property.Name);
         if (found.Property is null)
         {
-            return (null, declarations.Any(d => Inactive<PropertyDeclarationSyntax>(d.Type).Any(p => p.Identifier.ValueText == finding.Property.Name))
-                ? $"{finding.DeclaringModel.Name}.{finding.Property.Name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
-                : $"{finding.DeclaringModel.Name}.{finding.Property.Name} is not declared in the project's source.");
+            return (null, declarations.Any(d => Inactive<PropertyDeclarationSyntax>(d.Type).Any(p => p.ExplicitInterfaceSpecifier is null && p.Identifier.ValueText == finding.Property.Name))
+                ? $"{name}.{finding.Property.Name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
+                : $"{name}.{finding.Property.Name} is not declared in the project's source.");
         }
 
         var (file, property) = found;
@@ -363,7 +371,10 @@ internal sealed class SourceFixer
         return (file, reason);
     }
 
-    /// <summary>Every declaration of the type (several for a partial class), matched by namespace and nesting.</summary>
+    /// <summary>
+    /// Every declaration of the type (several for a partial class), matched by namespace, nesting and the number of
+    /// type parameters of the type and of each type around it: <c>A&lt;T&gt;</c> is not <c>A</c>.
+    /// </summary>
     private List<(SourceFile File, TypeDeclarationSyntax Type)> FindType(Type type)
     {
         var wanted = (type.FullName ?? type.Name).Replace('+', '.');
@@ -372,13 +383,32 @@ internal sealed class SourceFixer
         {
             foreach (var declaration in file.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (declaration.Identifier.ValueText == type.Name && FullName(declaration) == wanted)
+                if (MetadataName(declaration) == wanted)
                     matches.Add((file, declaration));
             }
         }
 
         return matches;
     }
+
+    // The type as it is declared: Base<Guid>, which a model inherits from, is declared as Base<TKey>.
+    private static Type Definition(Type type) => type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+
+    /// <summary>The type's name as its source writes it: <c>Base&lt;TKey&gt;</c>, where the runtime has <c>Base`1</c>.</summary>
+    private static string SourceName(Type type)
+    {
+        var tick = type.Name.IndexOf('`', StringComparison.Ordinal);
+        if (tick < 0)
+            return type.Name;
+
+        // A nested type lists the parameters of the types around it first; its own are the last ones.
+        var own = int.Parse(type.Name[(tick + 1)..], CultureInfo.InvariantCulture);
+        return $"{type.Name[..tick]}<{string.Join(", ", type.GetGenericArguments()[^own..].Select(a => a.Name))}>";
+    }
+
+    /// <summary>The declared type's name as its source writes it, with its type parameters.</summary>
+    internal static string SourceName(TypeDeclarationSyntax declaration)
+        => declaration.Identifier.ValueText + declaration.TypeParameterList?.ToString();
 
     // The declarations in the text an #if leaves out under the node, read as code. That text is a fragment, without
     // the namespace or class around it, so a declaration in it is known by its own name only.
@@ -388,6 +418,36 @@ internal sealed class SourceFixer
             .Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia))
             .SelectMany(t => CSharpSyntaxTree.ParseText(t.ToString()).GetRoot().DescendantNodes().OfType<T>());
 
+    /// <summary>
+    /// The declared type's full name as the runtime gives it, with nested types joined by a dot: each generic type
+    /// carries the number of its own type parameters (<c>App.Outer`1.Inner</c>).
+    /// </summary>
+    internal static string MetadataName(BaseTypeDeclarationSyntax declaration)
+    {
+        static string Part(BaseTypeDeclarationSyntax type)
+            => type is TypeDeclarationSyntax { TypeParameterList.Parameters.Count: > 0 and var arity }
+                ? string.Create(CultureInfo.InvariantCulture, $"{type.Identifier.ValueText}`{arity}")
+                : type.Identifier.ValueText;
+
+        var parts = new List<string> { Part(declaration) };
+        for (var node = declaration.Parent; node is not null; node = node.Parent)
+        {
+            switch (node)
+            {
+                case TypeDeclarationSyntax parent:
+                    parts.Add(Part(parent));
+                    break;
+                case BaseNamespaceDeclarationSyntax ns:
+                    parts.Add(ns.Name.ToString());
+                    break;
+            }
+        }
+
+        parts.Reverse();
+        return string.Join(".", parts);
+    }
+
+    /// <summary>The declared type's full name as its source reads, without type parameters: what the user names it by.</summary>
     internal static string FullName(BaseTypeDeclarationSyntax declaration)
     {
         var parts = new List<string> { declaration.Identifier.ValueText };
