@@ -1220,6 +1220,11 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   Windows-1252 and written back in it, with every byte outside the edit unchanged; a UTF-32 file with a byte order
   mark is read as UTF-32. An edit that adds a character the file's encoding cannot hold is held back, with a message
   to save the file as UTF-8. (#252)
+- Fixed: a project with its own `System.Text.Json.dll` in its output folder (it references the package) got findings
+  for a correct model, such as `DVS010 Column 'number' does not exist`, because its `[JsonPropertyName]` and
+  `[JsonIgnore]` were not seen. The tool now reads a model with the assemblies of its own .NET runtime, whatever
+  copies the output folder holds. A project that needs a newer `System.Text.Json` than that runtime has is not
+  checked: the tool stops with both versions and exit code 2. (#253)
 
 ### Dataverse.Fluent
 

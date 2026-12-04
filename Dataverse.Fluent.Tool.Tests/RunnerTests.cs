@@ -308,6 +308,110 @@ public class ModelLoaderTests
         Assert.Contains("does not implement IDataverseNameResolver",
             Assert.Throws<ToolException>(() => ModelLoader.RegisterResolver(assembly, typeof(RunnerCase).FullName!)).Message);
     }
+
+    private const string JsonModel = """
+        using System.Text.Json.Serialization;
+
+        namespace Models;
+
+        [Dataverse.Fluent.DataverseEntity("incident", "incidents")]
+        public class Incident
+        {
+            [JsonPropertyName("ticketnumber")] public string? Number { get; set; }
+            [JsonIgnore] public string? Scratch { get; set; }
+        }
+        """;
+
+    // A project that references the System.Text.Json package has the assembly in its output folder. Loaded from
+    // there, the model's JSON attributes were types of that copy, which the tool's Dataverse.Fluent does not see: the
+    // properties mapped to the columns 'number' and 'scratch' (#253).
+    [Fact]
+    public void Load_ReadsJsonAttributes_OfAProjectWithItsOwnSystemTextJson()
+    {
+        using var project = new CompiledProject();
+        File.Copy(typeof(JsonPropertyNameAttribute).Assembly.Location, Path.Combine(project.Directory, "System.Text.Json.dll"));
+        var path = project.Compile("Models", JsonModel, CompiledProject.Framework.Append(typeof(DataverseClient).Assembly.Location));
+
+        var assembly = ModelLoader.Load(path);
+
+        var mapping = DataverseEntityMapping.For(Assert.Single(ModelLoader.FindModels(assembly, [])));
+        Assert.Equal("ticketnumber", mapping.Members.Single(m => m.Property.Name == "Number").Name);
+        Assert.Equal(DataverseMemberKind.Ignored, mapping.Members.Single(m => m.Property.Name == "Scratch").Kind);
+        // The folder's copy is never loaded: the model's attributes are the tool's types.
+        Assert.Same(typeof(JsonPropertyNameAttribute).Assembly, mapping.Members[0].Property.GetCustomAttributesData()[0].AttributeType.Assembly);
+    }
+
+    [Fact]
+    public void Load_Stops_WhenTheProjectNeedsANewerSystemTextJsonThanTheRuntimeHas()
+    {
+        using var project = new CompiledProject();
+        // A System.Text.Json of a version no runtime has, with the one attribute the model uses.
+        var json = project.Compile("System.Text.Json", """
+            [assembly: System.Reflection.AssemblyVersion("99.0.0.0")]
+
+            namespace System.Text.Json.Serialization;
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class JsonPropertyNameAttribute(string name) : Attribute
+            {
+                public string Name { get; } = name;
+            }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class JsonIgnoreAttribute : Attribute;
+            """, CompiledProject.Framework.Where(p => Path.GetFileName(p) != "System.Text.Json.dll"));
+        var path = project.Compile("Models", JsonModel,
+            CompiledProject.Framework.Where(p => Path.GetFileName(p) != "System.Text.Json.dll").Append(json).Append(typeof(DataverseClient).Assembly.Location));
+
+        var ex = Assert.Throws<ToolException>(() => ModelLoader.Load(path));
+
+        var runtime = typeof(JsonPropertyNameAttribute).Assembly.GetName().Version;
+        Assert.StartsWith($"Models.dll needs System.Text.Json 99.0.0.0, and the .NET {Environment.Version} this tool runs on has {runtime}.", ex.Message);
+    }
+
+    [Fact]
+    public void AFrameworkAssembly_ComesFromTheToolsRuntime_UnlessTheProjectNeedsANewerOne()
+    {
+        var runtime = typeof(JsonPropertyNameAttribute).Assembly.GetName().Version!;
+
+        Assert.True(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("System.Text.Json") { Version = runtime }));
+        Assert.True(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("System.Text.Json") { Version = new Version(8, 0, 0, 0) }));
+        Assert.True(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("System.Text.Json")));
+        Assert.False(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("System.Text.Json") { Version = new Version(99, 0, 0, 0) }));
+        // Not part of the runtime: the project's own copy is the one to load.
+        Assert.False(ModelLoader.IsSuppliedByTheRuntime(new System.Reflection.AssemblyName("Newtonsoft.Json") { Version = new Version(13, 0, 0, 0) }));
+    }
+
+    /// <summary>A folder of assemblies compiled in the test, as a project's output folder.</summary>
+    private sealed class CompiledProject : IDisposable
+    {
+        /// <summary>The runtime's own assemblies, as references.</summary>
+        public static readonly IReadOnlyList<string> Framework =
+        [
+            .. new[] { "System.Private.CoreLib.dll", "System.Runtime.dll", "System.Text.Json.dll" }
+                .Select(f => Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, f))
+        ];
+
+        public string Directory { get; } = System.IO.Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"loader-{Guid.NewGuid():N}")).FullName;
+
+        public string Compile(string name, string source, IEnumerable<string> references)
+        {
+            var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+                name,
+                [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)],
+                references.Select(r => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(r)),
+                new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
+                    Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: Microsoft.CodeAnalysis.NullableContextOptions.Enable));
+
+            var path = Path.Combine(Directory, name + ".dll");
+            using var file = File.Create(path);
+            var result = compilation.Emit(file, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+            return path;
+        }
+
+        public void Dispose() => System.IO.Directory.Delete(Directory, recursive: true);
+    }
 }
 
 /// <summary>A real build of a small project, as the tool runs one.</summary>
