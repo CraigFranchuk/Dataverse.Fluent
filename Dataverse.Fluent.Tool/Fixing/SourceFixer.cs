@@ -47,11 +47,14 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     /// when it starts with that byte order mark. One that is not valid UTF-8 is in a code page, which the compiler
     /// reads as well: it is read so that every byte of it comes back as it was when the file is written (#252).
     /// </summary>
-    public static SourceFile Read(string path)
+    /// <param name="path">The file.</param>
+    /// <param name="options">The project's preprocessor symbols and language version. Without them no symbol is
+    /// defined, and under an <c>#if</c> the branch that is read is not the one the compiler builds (#255).</param>
+    public static SourceFile Read(string path, CSharpParseOptions? options = null)
     {
         var bytes = File.ReadAllBytes(path);
         var text = Decode(bytes);
-        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, path: path));
+        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, options, path));
     }
 
     // Decoders that fail on a byte they cannot read, and encoders that fail on a character they cannot write, in
@@ -106,10 +109,10 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     }
 
     /// <summary>Parses <paramref name="source"/> as the file at <paramref name="path"/>.</summary>
-    public static SourceFile Parse(string path, string source)
+    public static SourceFile Parse(string path, string source, CSharpParseOptions? options = null)
     {
         var text = SourceText.From(source, Encoding.UTF8);
-        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, path: path));
+        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, options, path));
     }
 
     /// <summary>Writes the file with the planned edits, in the encoding it was read in.</summary>
@@ -234,12 +237,16 @@ internal sealed class SourceFixer
             .Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && u.Alias is null && u.Name?.ToString() == DataverseNamespace));
     }
 
-    /// <summary>Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether a type written by <see cref="SchemaFixKind.SetType"/> is qualified.</summary>
-    public static SourceFixer Load(IEnumerable<string> paths, IReadOnlyList<string>? globalUsings = null)
+    /// <summary>
+    /// Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether a type written by
+    /// <see cref="SchemaFixKind.SetType"/> is qualified. <paramref name="options"/> are its preprocessor symbols and
+    /// language version, which decide the branch of an <c>#if</c> that is read.
+    /// </summary>
+    public static SourceFixer Load(IEnumerable<string> paths, IReadOnlyList<string>? globalUsings = null, CSharpParseOptions? options = null)
     {
         var files = new Dictionary<string, SourceFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
-            files[path] = SourceFile.Read(path);
+            files[path] = SourceFile.Read(path, options);
 
         return new SourceFixer(files, globalUsings);
     }
@@ -249,6 +256,9 @@ internal sealed class SourceFixer
 
     public static SourceFixer FromSource(IReadOnlyList<string> globalUsings, params (string Path, string Text)[] sources)
         => new(sources.ToDictionary(s => s.Path, s => SourceFile.Parse(s.Path, s.Text), StringComparer.OrdinalIgnoreCase), globalUsings);
+
+    public static SourceFixer FromSource(CSharpParseOptions options, params (string Path, string Text)[] sources)
+        => new(sources.ToDictionary(s => s.Path, s => SourceFile.Parse(s.Path, s.Text, options), StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// Plans the fix of each finding that has one. A fix that changes a property's type is made only with
@@ -308,7 +318,11 @@ internal sealed class SourceFixer
         // An inherited property is changed where it is declared.
         var declarations = FindType(finding.DeclaringModel);
         if (declarations.Count == 0)
-            return (null, $"{finding.DeclaringModel.Name} is not declared in the project's source.");
+        {
+            return (null, _files.Values.Any(f => Inactive<BaseTypeDeclarationSyntax>(f.Tree.GetRoot()).Any(t => t.Identifier.ValueText == finding.DeclaringModel.Name))
+                ? $"{finding.DeclaringModel.Name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
+                : $"{finding.DeclaringModel.Name} is not declared in the project's source.");
+        }
 
         if (fix.Kind == SchemaFixKind.SetEntitySet)
             return SetEntitySet(declarations, fix);
@@ -323,7 +337,11 @@ internal sealed class SourceFixer
             .SelectMany(d => d.Type.Members.OfType<PropertyDeclarationSyntax>().Select(p => (d.File, Property: p)))
             .FirstOrDefault(p => p.Property.Identifier.ValueText == finding.Property.Name);
         if (found.Property is null)
-            return (null, $"{finding.DeclaringModel.Name}.{finding.Property.Name} is not declared in the project's source.");
+        {
+            return (null, declarations.Any(d => Inactive<PropertyDeclarationSyntax>(d.Type).Any(p => p.Identifier.ValueText == finding.Property.Name))
+                ? $"{finding.DeclaringModel.Name}.{finding.Property.Name} is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read."
+                : $"{finding.DeclaringModel.Name}.{finding.Property.Name} is not declared in the project's source.");
+        }
 
         var (file, property) = found;
         var reason = fix.Kind switch
@@ -357,6 +375,14 @@ internal sealed class SourceFixer
 
         return matches;
     }
+
+    // The declarations in the text an #if leaves out under the node, read as code. That text is a fragment, without
+    // the namespace or class around it, so a declaration in it is known by its own name only.
+    private static IEnumerable<T> Inactive<T>(SyntaxNode node)
+        where T : SyntaxNode
+        => node.DescendantTrivia()
+            .Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia))
+            .SelectMany(t => CSharpSyntaxTree.ParseText(t.ToString()).GetRoot().DescendantNodes().OfType<T>());
 
     internal static string FullName(BaseTypeDeclarationSyntax declaration)
     {

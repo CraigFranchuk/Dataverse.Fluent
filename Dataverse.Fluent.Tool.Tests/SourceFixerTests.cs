@@ -718,6 +718,47 @@ namespace Dataverse.Fluent.Tool.Tests
             }
         }
 
+        private const string UnderAnIf = "namespace Elsewhere;\npublic class Plain\n{\n#if NET8_0_OR_GREATER\n    public string? Name { get; set; }\n#else\n    public string Name { get; set; } = \"\";\n#endif\n}\n";
+
+        // Read without the project's symbols, the #else copy was the code, and the fix went on the property the
+        // compiler does not build (#255).
+        [Theory]
+        [InlineData("NET8_0_OR_GREATER", "    [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]\n    public string? Name { get; set; }\n#else\n    public string Name { get; set; } = \"\";\n#endif")]
+        [InlineData("NET6_0", "#if NET8_0_OR_GREATER\n    public string? Name { get; set; }\n#else\n    [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]\n    public string Name")]
+        public void APropertyUnderAnIf_IsFixedInTheBranchTheCompilerBuilds(string symbol, string expected)
+        {
+            var fixer = SourceFixer.FromSource(Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithPreprocessorSymbols(symbol), (Path, UnderAnIf));
+
+            var plan = fixer.Plan([Finding<Elsewhere.Plain>(nameof(Elsewhere.Plain.Name), SchemaFix.SetReadOnly(DataverseOperation.Update))]);
+
+            Assert.True(Assert.Single(plan.Outcomes).Applied);
+            Assert.Null(plan.Files[Path].Verify());
+            var text = plan.Files[Path].Edited().ToString();
+            Assert.Contains(expected, text);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "DataverseReadOnly"));
+        }
+
+        [Fact]
+        public void AModelOrPropertyThatAnIfLeavesOut_IsReportedAsThat()
+        {
+            var options = Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithPreprocessorSymbols("NET8_0_OR_GREATER");
+            var fix = Finding<Elsewhere.Plain>(nameof(Elsewhere.Plain.Name), SchemaFix.SetReadOnly(DataverseOperation.Update));
+
+            var property = SourceFixer.FromSource(options, (Path, "namespace Elsewhere;\npublic class Plain\n{\n#if LEGACY\n    public string? Name { get; set; }\n#endif\n}\n")).Plan([fix]);
+            Assert.Equal(
+                "Plain.Name is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read.",
+                Assert.Single(property.Outcomes).NotAppliedBecause);
+
+            var model = SourceFixer.FromSource(options, (Path, "namespace Elsewhere;\n#if !NET8_0_OR_GREATER\npublic class Plain\n{\n    public string? Name { get; set; }\n}\n#endif\n")).Plan([fix]);
+            Assert.Equal(
+                "Plain is declared in code that is not compiled: an #if leaves it out for the framework and configuration that were read.",
+                Assert.Single(model.Outcomes).NotAppliedBecause);
+
+            // Not in the source at all: the message is the one it was.
+            var absent = SourceFixer.FromSource(options, (Path, "namespace Elsewhere;\npublic class Other { }\n")).Plan([fix]);
+            Assert.Equal("Plain is not declared in the project's source.", Assert.Single(absent.Outcomes).NotAppliedBecause);
+        }
+
         [Fact]
         public void ABinaryFile_IsNotReadAsSource()
             => Assert.Throws<InvalidDataException>(() => SourceFile.Decode([0x2F, 0x2F, 0x00, 0x00, 0x00, 0x00, 0xE9]));

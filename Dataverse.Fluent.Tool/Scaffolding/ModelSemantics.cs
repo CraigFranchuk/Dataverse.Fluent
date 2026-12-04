@@ -47,8 +47,9 @@ internal sealed class ModelSemantics
     public static ModelSemantics Create(IReadOnlyList<SourceFile> files, IReadOnlyList<string> globalUsings, bool nullableEnabled)
     {
         var trees = files.Select(f => f.Tree).Distinct().ToList();
+        // Parsed as the files are: a compilation takes one language version.
         if (globalUsings.Count > 0)
-            trees.Add(CSharpSyntaxTree.ParseText(string.Concat(globalUsings.Select(u => $"global using {u};\n"))));
+            trees.Add(CSharpSyntaxTree.ParseText(string.Concat(globalUsings.Select(u => $"global using {u};\n")), (CSharpParseOptions?)trees.FirstOrDefault()?.Options));
 
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
             nullableContextOptions: nullableEnabled ? NullableContextOptions.Enable : NullableContextOptions.Disable);

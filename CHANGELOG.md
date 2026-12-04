@@ -1231,6 +1231,11 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   assemblies in the project's NuGet package folders. An assembly that is still not found stops the run with exit code
   2 and a message that names it, in place of a finding on the model; for a `.dll` target the message says to pass the
   project. (#254)
+- Fixed: `fix` and `scaffold` read the source with no preprocessor symbol defined, so for a property declared under
+  `#if NET8_0_OR_GREATER ... #else ... #endif` they edited the `#else` copy, which the compiler does not build. The
+  source is now read with the project's symbols (`DEBUG`, `NET10_0`, `NET8_0_OR_GREATER`, the project's own) and
+  language version, for the framework and configuration in use. A model or property that an `#if` leaves out is
+  reported as that, in place of "not declared in the project's source". (#255)
 
 ### Dataverse.Fluent
 

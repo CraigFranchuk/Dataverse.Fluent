@@ -55,7 +55,7 @@ internal sealed class ToolRunner(
 
             // A type written by --change-types is qualified unless the project imports System, perhaps globally.
             var globalUsings = settings.ChangeTypes ? (await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false)).GlobalUsings : [];
-            var fixer = SourceFixer.Load(project.SourceFiles, globalUsings);
+            var fixer = SourceFixer.Load(project.SourceFiles, globalUsings, project.ParseOptions);
             var plan = fixer.Plan(report.Findings, settings.ChangeTypes);
             var baseDirectory = BaseDirectory(settings);
 
@@ -124,7 +124,7 @@ internal sealed class ToolRunner(
     private async Task<int> ScaffoldProjectAsync(ToolSettings settings, CancellationToken ct)
     {
         var sources = await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false);
-        var files = sources.SourceFiles.Select(SourceFile.Read).ToList();
+        var files = sources.SourceFiles.Select(f => SourceFile.Read(f, sources.ParseOptions)).ToList();
         if (sources.Framework is { } framework)
             output.WriteLine($"Reading the project for {framework}, its first target framework. Source that only another framework compiles is not read: name it with --framework.");
         output.WriteLine($"Scaffolding from {settings.WebApiUrl}...");
