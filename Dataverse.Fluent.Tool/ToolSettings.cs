@@ -110,6 +110,9 @@ internal static class ExitCodes
     /// <summary>The models have findings that fail the run.</summary>
     public const int Findings = 1;
 
-    /// <summary>The tool could not run: bad arguments, a failed build, or no access to the environment.</summary>
+    /// <summary>
+    /// The tool could not run, or did not finish: arguments that do not parse, a failed build, no access to the
+    /// environment, a run that was cancelled, or an edit that was held back.
+    /// </summary>
     public const int Failure = 2;
 }

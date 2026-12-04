@@ -30,7 +30,18 @@ error   Quote.ExpiresOn  DVS011  'expireson' is a date-only column (Edm.Date); D
 ```
 
 The exit code is 0 when there are no errors, 1 when there are (or warnings, with `--warnings-as-errors`), and 2 when the
-tool could not run. That makes `validate` a CI step.
+tool could not run. That makes `validate` a CI step. The three codes mean the same for every command:
+
+| Code | `validate` | `fix` | `scaffold` |
+| --- | --- | --- | --- |
+| 0 | No errors | No errors are left after the fixes | Every model and property was matched |
+| 1 | Errors (or warnings, with `--warnings-as-errors`) | Errors are left that need a decision | A model or property matched nothing |
+| 2 | The tool could not run | The tool could not run, or a file was held back | The tool could not run, or a file was held back |
+
+"Could not run" covers arguments that do not parse (an unknown option, a missing value), a build that failed, no
+access to the environment, and a run that was cancelled. The reason is written to standard error as `error: ...`; the
+report goes to standard output, so it can be piped or saved on its own. An option the command does not have is an
+error even where a project could stand: for a project whose name starts with `-`, write `./-name`.
 
 The project can also be a directory that holds one `.csproj`, or a built `.dll`.
 

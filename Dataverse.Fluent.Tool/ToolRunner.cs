@@ -10,12 +10,15 @@ namespace Dataverse.Fluent.Tool;
 
 /// <summary>Runs the <c>validate</c> and <c>fix</c> commands.</summary>
 /// <param name="output">Where the report is written.</param>
+/// <param name="errors">Where the reason is written when the tool could not run: standard error, so that the report
+/// on standard output can be piped or saved on its own.</param>
 /// <param name="projects">Finds a project's assembly and source.</param>
 /// <param name="connect">Connects to the environment.</param>
 /// <param name="verify">The check of a file's planned edits, which returns what is wrong with them or
 /// <see langword="null"/>. Default: <see cref="SourceFile.Verify"/>.</param>
 internal sealed class ToolRunner(
     TextWriter output,
+    TextWriter errors,
     IProjectResolver projects,
     Func<ToolSettings, IDataverseTransport> connect,
     Func<SourceFile, string?>? verify = null)
@@ -42,7 +45,7 @@ internal sealed class ToolRunner(
                 output.WriteLine();
             ReportWriter.WriteSummary(output, models, report.Findings, mentionFix: project.SourceFiles.Count > 0);
             return ExitCode(report.Findings, settings);
-        });
+        }, ct);
 
     public Task<int> FixAsync(ToolSettings settings, CancellationToken ct)
         => GuardAsync(settings, async () =>
@@ -116,7 +119,7 @@ internal sealed class ToolRunner(
             output.WriteLine();
             ReportWriter.WriteSummary(output, models, manual, mentionFix: false);
             return held.Count > 0 ? ExitCodes.Failure : ExitCode(manual, settings);
-        });
+        }, ct);
 
     // The findings are read from the assembly and the fixes are made to the source. When the source has changed since
     // the build (by hand, or by an earlier fix --no-build, which does not rebuild), the findings are not the source's:
@@ -138,7 +141,7 @@ internal sealed class ToolRunner(
     /// Exits with 1 when a model or property could not be matched.
     /// </summary>
     public Task<int> ScaffoldAsync(ToolSettings settings, CancellationToken ct)
-        => GuardAsync(settings, () => settings.Table is null ? ScaffoldProjectAsync(settings, ct) : ScaffoldTableAsync(settings, ct));
+        => GuardAsync(settings, () => settings.Table is null ? ScaffoldProjectAsync(settings, ct) : ScaffoldTableAsync(settings, ct), ct);
 
     private async Task<int> ScaffoldProjectAsync(ToolSettings settings, CancellationToken ct)
     {
@@ -435,7 +438,9 @@ internal sealed class ToolRunner(
         }
     }
 
-    private async Task<int> GuardAsync(ToolSettings settings, Func<Task<int>> run)
+    // Every way the tool can fail to run ends here, with its reason on the error writer and exit code 2: exit code 1
+    // is kept for findings, so that a CI step can tell a model that failed its check from a run that did not happen.
+    private async Task<int> GuardAsync(ToolSettings settings, Func<Task<int>> run, CancellationToken ct)
     {
         try
         {
@@ -444,26 +449,33 @@ internal sealed class ToolRunner(
         }
         catch (ToolException ex)
         {
-            output.WriteLine($"error: {ex.Message}");
+            errors.WriteLine($"error: {ex.Message}");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Ctrl+C, or the host stopping the run. Let through, the command line reported it as an unhandled
+            // exception, with a stack trace and exit code 1 (#263).
+            errors.WriteLine("error: the run was cancelled.");
         }
         catch (AuthenticationFailedException ex)
         {
-            output.WriteLine($"error: could not sign in to Dataverse: {FirstLine(ex.Message)}");
-            output.WriteLine("Sign in with 'az login', set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID, or pass --interactive.");
+            errors.WriteLine($"error: could not sign in to Dataverse: {FirstLine(ex.Message)}");
+            errors.WriteLine("Sign in with 'az login', set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID, or pass --interactive.");
         }
         catch (DataverseException ex)
         {
-            output.WriteLine($"error: Dataverse answered {(int)ex.StatusCode}: {ex.Message}");
+            errors.WriteLine($"error: Dataverse answered {(int)ex.StatusCode}: {ex.Message}");
         }
         catch (HttpRequestException ex)
         {
-            output.WriteLine($"error: could not reach the environment: {ex.Message}");
+            errors.WriteLine($"error: could not reach the environment: {ex.Message}");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // Anything else is the tool failing, not the models: exit code 1 is kept for findings.
-            output.WriteLine($"error: {ex.GetType().Name}: {ex.Message}");
-            output.WriteLine(settings.Verbose ? ex.ToString() : "Run again with --verbose for the stack trace.");
+            // Anything else is the tool failing, not the models. A cancellation nobody asked for (a request that
+            // timed out) is one of them.
+            errors.WriteLine($"error: {ex.GetType().Name}: {ex.Message}");
+            errors.WriteLine(settings.Verbose ? ex.ToString() : "Run again with --verbose for the stack trace.");
         }
 
         return ExitCodes.Failure;

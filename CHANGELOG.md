@@ -1275,6 +1275,14 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   longer lands on `Twin<T>.Name`; and a property inherited from a generic base class (`EntityBase<TKey>`), which was
   reported as "EntityBase`1 is not declared in the project's source", is fixed once in the base class. A generic type
   is named in messages as its source writes it. (#262)
+- Fixed: exit code 1, which means findings, was also given for arguments that do not parse (an unknown option, a
+  missing value, no command) and for a cancelled run, which ended with a stack trace. Both now exit with 2, the code
+  for a run that did not happen, and a cancelled run prints one line. A mistyped option with no project given
+  (`validate --url ... --warning-as-errors`) was taken for the project; it is now refused as an option the command
+  does not have (write `./-name` for a project whose name starts with `-`). (#263)
+- **Breaking:** the tool's `error:` lines are written to standard error, where the command line's own errors already
+  went; the report stays on standard output. A script that read the error from standard output must read standard
+  error. (#263)
 
 ### Dataverse.Fluent
 
