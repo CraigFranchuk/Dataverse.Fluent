@@ -785,14 +785,92 @@ public class ValidatorTests
         public Guid? CustomerValueReadOnly { get; set; }
     }
 
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsUnderTheirOwnNames
+    {
+        [JsonPropertyName("new_regionid")]
+        public Guid? RegionId { get; set; }
+
+        [JsonPropertyName("originid")]
+        public Guid? OriginId { get; set; }
+
+        [JsonPropertyName("createdby")]
+        public Guid? CreatedBy { get; set; }
+
+        [JsonPropertyName("primarycontactid")]
+        public string? PrimaryContactId { get; set; }
+
+        [JsonPropertyName("customerid")]
+        public Guid? CustomerId { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupUnderItsOwnName_MarkedReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("originid")]
+        public Guid? OriginId { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsUnderTheirOwnNames_Fixed
+    {
+        [DataverseLookup("new_regionid", "new_regions", NavigationProperty = "new_RegionId")]
+        public Guid? RegionId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [DataverseLookup("originid", "incidents")]
+        public Guid? OriginId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [DataverseLookup("createdby", "systemusers")]
+        public Guid? CreatedBy { get; set; }
+    }
+
+    // The fix is the mapping DVS028 gives, navigation property included: following the old suggestion gave DVS021 on
+    // the next run (#229).
+    [Fact]
+    public async Task ALookupMappedAsAColumn_CarriesTheFixThatMapsIt_AndTheFixedModelHasNoFindings()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false };
+        var report = await Environment().ValidateAsync(options, typeof(LookupsUnderTheirOwnNames), typeof(LookupUnderItsOwnName_MarkedReadOnly));
+        SchemaFinding Of(string property)
+            => Assert.Single(report.Findings, f => f.Code == SchemaCodes.LookupMappedAsColumn && f.Model == typeof(LookupsUnderTheirOwnNames) && f.Property?.Name == property);
+
+        var region = Of(nameof(LookupsUnderTheirOwnNames.RegionId));
+        Assert.Null(region.Suggestion);
+        Assert.Equal((SchemaFixKind.MapAsLookup, "new_regionid", "new_regions", "new_RegionId", DataverseOperation.None),
+            (region.Fix!.Kind, region.Fix.LookupLogicalName, region.Fix.EntitySet, region.Fix.NavigationProperty, region.Fix.ReadOnlyFor));
+        Assert.Equal("map it with [DataverseLookup(\"new_regionid\", \"new_regions\", NavigationProperty = \"new_RegionId\")]", region.Fix.Description);
+
+        // A lookup that an operation cannot write is kept out of it, unless the property is marked already.
+        Assert.Equal(DataverseOperation.Update, Of(nameof(LookupsUnderTheirOwnNames.OriginId)).Fix!.ReadOnlyFor);
+        Assert.Equal(DataverseOperation.CreateAndUpdate, Of(nameof(LookupsUnderTheirOwnNames.CreatedBy)).Fix!.ReadOnlyFor);
+        Assert.Equal(DataverseOperation.None,
+            Assert.Single(report.Findings, f => f.Model == typeof(LookupUnderItsOwnName_MarkedReadOnly)).Fix!.ReadOnlyFor);
+
+        // [DataverseLookup] with an entity set maps a Guid, so on another type the mapping is advice.
+        var text = Of(nameof(LookupsUnderTheirOwnNames.PrimaryContactId));
+        Assert.Null(text.Fix);
+        Assert.Equal("Declare it as Guid? and map it with [DataverseLookup(\"primarycontactid\", \"contacts\")].", text.Suggestion);
+
+        // A lookup to several tables needs a decision: which tables to map.
+        var customer = Of(nameof(LookupsUnderTheirOwnNames.CustomerId));
+        Assert.Null(customer.Fix);
+        Assert.Equal("Map it as a DataverseReference with [DataverseLookup(\"customerid\")] and a [DataverseLookupTarget] for each of account, contact.", customer.Suggestion);
+
+        None(await Environment().ValidateAsync(options, typeof(LookupsUnderTheirOwnNames_Fixed)));
+    }
+
     [Fact]
     public async Task LookupsMappedAsColumns_AreReported()
     {
         var report = await Environment().ValidateAsync(
             new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsAsColumns), typeof(LookupValueMarkedReadOnly));
 
-        Assert.Equal("Map it with [DataverseLookup(\"primarycontactid\", \"contacts\")].",
-            Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactId)).Suggestion);
+        var asColumn = Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactId));
+        Assert.Null(asColumn.Suggestion);
+        Assert.Equal("map it with [DataverseLookup(\"primarycontactid\", \"contacts\")]", asColumn.Fix!.Description);
         Assert.Equal("Use '_primarycontactid_value@OData.Community.Display.V1.FormattedValue'.",
             Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactName)).Suggestion);
 

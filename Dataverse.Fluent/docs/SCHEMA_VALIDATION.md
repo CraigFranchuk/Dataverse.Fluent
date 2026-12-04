@@ -152,7 +152,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 | DVS024 | warning | A polymorphic lookup is missing tables the column can point at, so a retrieved record pointing at one of them cannot be written back. One finding per property, naming the tables. | Yes: adds a `[DataverseLookupTarget]` for each |
 | DVS025 | error | A polymorphic lookup maps a table the column cannot point at. | |
 | DVS026 | error | A polymorphic target's entity set or navigation property is wrong. | Yes |
-| DVS027 | error | A lookup is mapped as a plain column under its logical name (`[JsonPropertyName("primarycontactid")]`). Dataverse returns it as `_primarycontactid_value`, so the property is never filled. | |
+| DVS027 | error | A lookup is mapped as a plain column under its logical name (`[JsonPropertyName("primarycontactid")]`). Dataverse returns it as `_primarycontactid_value`, so the property is never filled. | Yes: becomes `[DataverseLookup]` with its entity set and navigation property, for a single-table lookup on a `Guid` (with `[DataverseReadOnly]` when it cannot be written) |
 | DVS028 | info | A lookup the model could write is mapped by its value name (`[JsonPropertyName("_primarycontactid_value")]`), so it is read-only: the client never writes a lookup under that name, which Dataverse rejects. Not reported for a lookup Dataverse sets itself (`createdby`), or one marked `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]`. | Yes: becomes `[DataverseLookup]`, for a single-table lookup (with `[DataverseReadOnly(DataverseOperation.Update)]` when it cannot be updated) |
 
 ### Navigation properties

@@ -127,8 +127,8 @@ public class SchemaValidatorTests(DataverseTestFixture fixture)
         Assert.Contains("Urgent = 99", Single(report, nameof(BrokenIncident.Priority), SchemaCodes.EnumValueNotAnOption).Message);
         Assert.Contains("_createdby_value@OData.Community.Display.V1.FormattedValue",
             Single(report, nameof(BrokenIncident.CreatedByName), SchemaCodes.CompanionColumn).Suggestion);
-        Assert.Contains("[DataverseLookup(\"parentcaseid\", \"incidents\")]",
-            Single(report, nameof(BrokenIncident.ParentCaseId), SchemaCodes.LookupMappedAsColumn).Suggestion);
+        Assert.Contains("[DataverseLookup(\"parentcaseid\", \"incidents\"",
+            Single(report, nameof(BrokenIncident.ParentCaseId), SchemaCodes.LookupMappedAsColumn).Fix!.Description);
 
         var subject = Single(report, nameof(BrokenIncident.SubjectId), SchemaCodes.LookupReadByValueName).Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, "subjectid", "subjects", "subjectid"),

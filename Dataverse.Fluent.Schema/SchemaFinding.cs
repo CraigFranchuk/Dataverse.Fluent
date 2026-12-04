@@ -88,8 +88,9 @@ public enum SchemaFixKind
     SetReadOnly,
 
     /// <summary>
-    /// Replace the property's <c>[JsonPropertyName("_{column}_value")]</c> or <see cref="DataverseColumnAttribute"/>
-    /// with <see cref="DataverseLookupAttribute"/> for <see cref="SchemaFix.LookupLogicalName"/>,
+    /// Replace the property's <c>[JsonPropertyName]</c> or <see cref="DataverseColumnAttribute"/>, which names the
+    /// lookup by its value name (<c>_{column}_value</c>) or by its logical name, with
+    /// <see cref="DataverseLookupAttribute"/> for <see cref="SchemaFix.LookupLogicalName"/>,
     /// <see cref="SchemaFix.EntitySet"/> and <see cref="SchemaFix.NavigationProperty"/>. When
     /// <see cref="SchemaFix.ReadOnlyFor"/> is not <see cref="DataverseOperation.None"/>, also add that
     /// <see cref="DataverseReadOnlyAttribute"/>: the lookup cannot be written by those operations.

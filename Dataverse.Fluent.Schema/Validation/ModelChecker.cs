@@ -169,12 +169,31 @@ internal sealed class ModelChecker
             // The live check would report it again only when no navigation property has the same name (see
             // SchemaContractTests; checked 2026-11-20).
             _knownBad.Add(name);
-            var single = column.Targets.Count == 1 ? (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] : null;
+
+            // A lookup to one table is mapped with its entity set and the navigation property it is bound through,
+            // which a custom lookup names by its schema name: the same mapping DVS028 gives (#229). A lookup that
+            // cannot be written by an operation is kept out of it, unless the property is marked already.
+            SchemaFix? map = null;
+            if (column.Targets.Count == 1
+                && table.NavigationPropertyFor(name, column.Targets[0]) is { } navigation
+                && (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] is { } entitySet)
+            {
+                var readOnly = !column.IsValidForCreate && !column.IsValidForUpdate ? DataverseOperation.CreateAndUpdate
+                    : !column.IsValidForUpdate ? DataverseOperation.Update
+                    : DataverseOperation.None;
+                map = SchemaFix.MapAsLookup(name, entitySet, navigation, member.ReadOnlyFor.HasFlag(readOnly) ? DataverseOperation.None : readOnly);
+            }
+
+            // [DataverseLookup] with an entity set maps a Guid: on another type the mapping is advice, not a fix.
+            var isGuid = Underlying(member.Property.PropertyType) == typeof(Guid);
             Add(SchemaCodes.LookupMappedAsColumn, SchemaSeverity.Error, member.Property,
                 $"'{name}' is a lookup, which Dataverse returns as '_{name}_value', so the property is never filled.",
-                single is not null
-                    ? $"Map it with [DataverseLookup(\"{name}\", \"{single}\")]."
-                    : $"Map it as a DataverseReference with [DataverseLookup(\"{name}\")] and a [DataverseLookupTarget] for each of {string.Join(", ", column.Targets)}.");
+                map is not null
+                    ? isGuid ? null : $"Declare it as Guid? and {map.Description}."
+                    : column.Targets.Count > 1
+                        ? $"Map it as a DataverseReference with [DataverseLookup(\"{name}\")] and a [DataverseLookupTarget] for each of {string.Join(", ", column.Targets)}."
+                        : $"Map it with [DataverseLookup(\"{name}\", \"entityset\")].",
+                isGuid ? map : null);
             return;
         }
 
