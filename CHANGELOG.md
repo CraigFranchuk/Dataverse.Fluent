@@ -1254,6 +1254,13 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   it and from its base classes in the source, and each is edited in the file that declares it. A base class that
   models of different tables inherit is left and listed, and so are the positional parameters of a record. `--skip`
   takes the name of the base class as well as the model's. (#259)
+- Fixed: a type change by `scaffold` or `fix --change-types` kept the property's initializer, so
+  `public string IncidentId { get; set; } = "";` became `public Guid? IncidentId { get; set; } = "";`, which does not
+  compile. An initializer that only stood for "no value" in the old type (a literal, `string.Empty`, `default`,
+  `null!`) is now removed with the type change, and the change says so. A type that is only made nullable (`int` to
+  `int?`) keeps its initializer. Over any other initializer (`= Defaults.Id`) the type is not changed: `scaffold`
+  lists the property as left, with the reason, and still writes its mapping; `fix` reports why the fix was not
+  applied. (#260)
 
 ### Dataverse.Fluent
 

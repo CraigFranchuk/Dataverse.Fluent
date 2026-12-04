@@ -536,10 +536,79 @@ internal sealed class SourceFixer
         _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, nullableEnabled: false);
         var system = name is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, name) : "";
         var type = system + fix.ClrType;
-        if (Change(file, property.Type.Span, type) is { } conflict)
+        if (InitializerProblem(property, type) is { } initializer)
+            return $"{initializer}: change the type and the initializer by hand.";
+
+        if (ChangeType(file, property, type, out _) is { } conflict)
             return conflict;
 
         file.Expect(property, type: type);
+        return null;
+    }
+
+    /// <summary>What a type change does with the property's initializer.</summary>
+    private enum InitializerFate
+    {
+        /// <summary>There is none, or it compiles with the new type as it is.</summary>
+        Kept,
+
+        /// <summary>It only stood for "no value" in the old type (<c>= ""</c>, <c>= null!</c>): it goes with the type.</summary>
+        Removed,
+
+        /// <summary>It gives a value of the old type that the tool cannot rewrite.</summary>
+        Blocks
+    }
+
+    private static InitializerFate FateOfInitializer(PropertyDeclarationSyntax property, string type)
+    {
+        if (property.Initializer is not { Value: var value })
+            return InitializerFate.Kept;
+
+        // Made nullable (int -> int?): what initialized the type still does.
+        if (type == property.Type + "?")
+            return InitializerFate.Kept;
+
+        if (value is PostfixUnaryExpressionSyntax suppressed && suppressed.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            value = suppressed.Operand;
+        if (value is PrefixUnaryExpressionSyntax signed && (signed.IsKind(SyntaxKind.UnaryMinusExpression) || signed.IsKind(SyntaxKind.UnaryPlusExpression)))
+            value = signed.Operand;
+
+        return value is LiteralExpressionSyntax or DefaultExpressionSyntax
+            || value is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Empty", Expression: var owner } && owner.ToString() is "string" or "String" or "System.String"
+            ? InitializerFate.Removed
+            : InitializerFate.Blocks;
+    }
+
+    /// <summary>
+    /// Why the property's type cannot be changed to <paramref name="type"/>, or <see langword="null"/> when it can: an
+    /// initializer that gives a value of the old type (<c>= Defaults.Id</c>) would no longer compile, and the tool does
+    /// not know what to write in its place (#260).
+    /// </summary>
+    internal static string? InitializerProblem(PropertyDeclarationSyntax property, string type)
+        => FateOfInitializer(property, type) == InitializerFate.Blocks
+            ? $"its initializer, {property.Initializer!.ToString().Trim()}, was written for {property.Type} and would not compile with {type}"
+            : null;
+
+    /// <summary>
+    /// Changes the property's type, and removes with it an initializer that only stood for "no value" in the old type
+    /// (a literal, <c>string.Empty</c>, <c>default</c>, <c>null!</c>): left behind, <c>Guid? Id { get; set; } = "";</c>
+    /// does not compile. Both edits are made, or neither. Ask <see cref="InitializerProblem"/> first.
+    /// </summary>
+    internal static string? ChangeType(SourceFile file, PropertyDeclarationSyntax property, string type, out bool initializerRemoved)
+    {
+        initializerRemoved = FateOfInitializer(property, type) == InitializerFate.Removed;
+        if (!initializerRemoved)
+            return Change(file, property.Type.Span, type);
+
+        // From the end of what precedes the '=' to the end of the ';' that closes the initializer.
+        var initializer = TextSpan.FromBounds(property.Initializer!.EqualsToken.GetPreviousToken().Span.End, property.SemicolonToken.Span.End);
+        if (file.Overlaps(initializer))
+            return "it conflicts with another fix to the same code.";
+
+        if (Change(file, property.Type.Span, type) is { } conflict)
+            return conflict;
+
+        file.Changes.Add(new TextChange(initializer, ""));
         return null;
     }
 

@@ -319,7 +319,18 @@ internal sealed class ModelScaffolder(
                 : $"mapped to the lookup '{scaffolded.LogicalName}' ({string.Join(", ", scaffolded.Targets.Select(t => t.LogicalName))})");
         }
 
+        var enumsBefore = newEnums.Length;
         var newType = NewType(file, type, candidate, scaffolded, qualifier, newEnums);
+
+        // An initializer that gives a value of the old type would not compile with the new one: the type is kept,
+        // with the reason, and the rest of the property is still filled in. validate reports the type (#260).
+        if (newType is not null && SourceFixer.InitializerProblem(property, newType) is { } initializer)
+        {
+            _skipped.Add(new ScaffoldSkip(location, $"its type was not changed to {newType}: {initializer}"));
+            newEnums.Length = enumsBefore;
+            newType = null;
+        }
+
         if (lines.Count == 0 && newType is null)
             return;
 
@@ -331,8 +342,8 @@ internal sealed class ModelScaffolder(
 
         if (problem is null && newType is not null)
         {
-            problem = SourceFixer.Change(file, property.Type.Span, newType);
-            notes.Add($"type {property.Type} -> {newType}");
+            problem = SourceFixer.ChangeType(file, property, newType, out var initializerRemoved);
+            notes.Add($"type {property.Type} -> {newType}{(initializerRemoved ? $" (initializer {property.Initializer!.ToString().Trim()} removed)" : "")}");
         }
 
         if (problem is not null)
