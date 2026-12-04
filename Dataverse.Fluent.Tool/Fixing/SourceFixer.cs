@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Dataverse.Fluent.Schema;
+using Dataverse.Fluent.Tool.Scaffolding;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -138,27 +139,38 @@ internal sealed class SourceFixer
 
     private readonly Dictionary<string, SourceFile> _files;
     private readonly bool _globalUsing;
+    private readonly IReadOnlyList<string> _globalUsings;
+    private ModelSemantics? _semantics;
 
-    private SourceFixer(Dictionary<string, SourceFile> files)
+    private SourceFixer(Dictionary<string, SourceFile> files, IReadOnlyList<string>? globalUsings = null)
     {
         _files = files;
+        _globalUsings = globalUsings ?? [];
         _globalUsing = files.Values.Any(f => f.Tree.GetCompilationUnitRoot().Usings
             .Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && u.Alias is null && u.Name?.ToString() == DataverseNamespace));
     }
 
-    public static SourceFixer Load(IEnumerable<string> paths)
+    /// <summary>Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether a type written by <see cref="SchemaFixKind.SetType"/> is qualified.</summary>
+    public static SourceFixer Load(IEnumerable<string> paths, IReadOnlyList<string>? globalUsings = null)
     {
         var files = new Dictionary<string, SourceFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
             files[path] = SourceFile.Read(path);
 
-        return new SourceFixer(files);
+        return new SourceFixer(files, globalUsings);
     }
 
     public static SourceFixer FromSource(params (string Path, string Text)[] sources)
-        => new(sources.ToDictionary(s => s.Path, s => SourceFile.Parse(s.Path, s.Text), StringComparer.OrdinalIgnoreCase));
+        => FromSource([], sources);
 
-    public FixPlan Plan(IEnumerable<SchemaFinding> findings)
+    public static SourceFixer FromSource(IReadOnlyList<string> globalUsings, params (string Path, string Text)[] sources)
+        => new(sources.ToDictionary(s => s.Path, s => SourceFile.Parse(s.Path, s.Text), StringComparer.OrdinalIgnoreCase), globalUsings);
+
+    /// <summary>
+    /// Plans the fix of each finding that has one. A fix that changes a property's type is made only with
+    /// <paramref name="changeTypes"/>: it can break code that uses the property, which no attribute change can.
+    /// </summary>
+    public FixPlan Plan(IEnumerable<SchemaFinding> findings, bool changeTypes = false)
     {
         // A property inherited by several models is reported for each of them, and its fix is one edit of the class
         // that declares it: the edit is made once, and every finding it corrects shares the outcome.
@@ -188,7 +200,9 @@ internal sealed class SourceFixer
                 fixedFor[(finding.DeclaringModel, finding.Property.Name)] = finding.Model;
             }
 
-            var (file, reason) = Apply(finding);
+            var (file, reason) = finding.Fix.Kind == SchemaFixKind.SetType && !changeTypes
+                ? (null, "it changes the property's type, which can break code that uses it: run fix with --change-types to make it.")
+                : Apply(finding);
             outcomes.Add(made[key] = new FixOutcome(finding, file?.Path, reason));
         }
 
@@ -236,6 +250,7 @@ internal sealed class SourceFixer
             SchemaFixKind.SetLookupTarget => SetLookupTarget(file, property, fix),
             SchemaFixKind.SetReadOnly => SetReadOnly(file, property, fix.ReadOnlyFor),
             SchemaFixKind.MapAsLookup => MapAsLookup(file, property, fix),
+            SchemaFixKind.SetType => SetType(file, property, fix),
             _ => $"the tool cannot apply a {fix.Kind} fix."
         };
 
@@ -384,6 +399,20 @@ internal sealed class SourceFixer
             return problem;
 
         return InsertLinesBefore(file, property, [$"[{replacement}]"]);
+    }
+
+    // The type as the fix gives it (Guid?), qualified with System. where the file does not import it.
+    private string? SetType(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)
+    {
+        var name = fix.ClrType!.TrimEnd('?');
+        _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, nullableEnabled: false);
+        var system = name is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, name) : "";
+        var type = system + fix.ClrType;
+        if (Change(file, property.Type.Span, type) is { } conflict)
+            return conflict;
+
+        file.Expect(property, type: type);
+        return null;
     }
 
     private static string? WithAttribute(SourceFile file, PropertyDeclarationSyntax property, string name, Func<AttributeSyntax, string?> edit)

@@ -66,8 +66,17 @@ public class CliTests
         Assert.True(fix);
         Assert.Equal(".", settings!.Target);
         Assert.True(settings.DryRun);
+        Assert.False(settings.ChangeTypes);
         Assert.Equal("Debug", settings.Configuration);
         Assert.Equal("https://org.crm.dynamics.com/api/data/v9.2", settings.WebApiUrl);
+    }
+
+    [Fact]
+    public async Task Fix_TakesChangeTypes()
+    {
+        var (_, settings, _, _) = await RunAsync("fix", "--url", "https://org.crm.dynamics.com", "--change-types");
+
+        Assert.True(settings!.ChangeTypes);
     }
 
     [Fact]

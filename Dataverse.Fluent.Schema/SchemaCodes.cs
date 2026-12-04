@@ -68,6 +68,13 @@ public static class SchemaCodes
     /// </summary>
     public const string AnnotationNotReturned = "DVS017";
 
+    /// <summary>
+    /// DVS018 (info): a <see cref="string"/> holds a uniqueidentifier, a lookup's value or a date as text. It works,
+    /// but <c>Guid?</c>, <c>DateOnly?</c> or <c>DateTime?</c> holds the value as what it is. Fixable with
+    /// <c>dataverse-fluent fix --change-types</c>.
+    /// </summary>
+    public const string StringOnTypedColumn = "DVS018";
+
     /// <summary>DVS020 (error): the lookup column does not exist, or is not a lookup.</summary>
     public const string LookupNotFound = "DVS020";
 

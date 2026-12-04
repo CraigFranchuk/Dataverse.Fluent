@@ -198,8 +198,7 @@ internal sealed class ModelChecker
             return;
         }
 
-        if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
-            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+        CheckType(column, member);
 
         // The options are not requested when both of the findings they lead to are left out.
         var checkEnum = _options.CheckChoiceEnums
@@ -233,9 +232,7 @@ internal sealed class ModelChecker
             return;
         }
 
-        if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
-            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
-
+        CheckType(column, member);
         CheckNullable(column, member);
 
         // Read by its value name, so it is read-only: Dataverse rejects a write under that name with HTTP 400 ("use
@@ -352,6 +349,34 @@ internal sealed class ModelChecker
     ];
 
     // A column Dataverse sets or fixes itself is ignored when written (checked 2026-11-20), so SetFrom should not send it.
+    // A type the column's values do not fit is an error or a warning. A string that holds an ID or a date as its text
+    // works (#227), and gets a hint towards the type that holds the value (#241).
+    private void CheckType(ColumnSchema column, DataverseMemberMapping member)
+    {
+        if (HasConverter(member.Property))
+            return;
+
+        var type = member.Property.PropertyType;
+        if (ClrTypeRules.Check(column, type) is { } problem)
+        {
+            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+            return;
+        }
+
+        if (ClrTypeRules.TypedForm(column, type) is { } typed)
+        {
+            var kind = typed switch
+            {
+                nameof(Guid) => column.IsLookup ? "a lookup, read as an ID" : "a uniqueidentifier column",
+                nameof(DateOnly) => "a date-only column",
+                _ => "a date and time column"
+            };
+            Add(SchemaCodes.StringOnTypedColumn, SchemaSeverity.Info, member.Property,
+                $"'{column.LogicalName}' is {kind}: string holds its text, {typed}? holds its value.",
+                fix: SchemaFix.SetType(typed + "?"));
+        }
+    }
+
     private void CheckWritable(ColumnSchema column, DataverseMemberMapping member)
     {
         if (!column.IsValidForCreate && !column.IsValidForUpdate)

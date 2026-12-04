@@ -27,9 +27,13 @@ internal static class ReportWriter
         var infos = findings.Count - errors - warnings;
         var line = $"{models} model{Plural(models)} checked: {errors} error{Plural(errors)}, {warnings} warning{Plural(warnings)}, {infos} info.";
 
-        var fixable = findings.Count(f => f.Fix is not null);
+        // A fix that changes a type is made only on request, so it is counted apart.
+        var fixable = findings.Count(f => f.Fix is { Kind: not SchemaFixKind.SetType });
+        var types = findings.Count(f => f.Fix is { Kind: SchemaFixKind.SetType });
         if (mentionFix && fixable > 0)
             line += $" {fixable} can be fixed with 'dataverse-fluent fix'.";
+        if (mentionFix && types > 0)
+            line += $" {types} can be fixed with 'dataverse-fluent fix --change-types'.";
 
         output.WriteLine(line);
     }
