@@ -38,6 +38,11 @@ public class ParityModel
     [JsonPropertyName("title")]
     public int? MappedByBothColumnFirst { get; set; }
 
+    // Its own converter: the type is the converter's to decide, so scaffold does not judge it.
+    [DataverseColumn("incidentid")]
+    [JsonConverter(typeof(ParityTextIdConverter))]
+    public string? Converted { get; set; }
+
     [JsonPropertyName("_subjectid_value")]
     public Guid? LookupValue { get; set; }
 
@@ -135,6 +140,15 @@ public class ParityModel
     {
         set => _backed = value;
     }
+}
+
+public sealed class ParityTextIdConverter : JsonConverter<string>
+{
+    public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+        => reader.GetString();
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, string value, System.Text.Json.JsonSerializerOptions options)
+        => writer.WriteStringValue(value);
 }
 
 [EntitySet("contacts")]
