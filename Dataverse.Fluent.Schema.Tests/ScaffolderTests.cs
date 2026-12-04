@@ -32,6 +32,8 @@ public class ScaffolderTests
             .Labels("statecode", "Active", "Resolved")
             .Choice("statuscode", "Status", 1, 5)
             .Required("statecode", "SystemRequired")
+            .Column("isprivate", "Boolean", read: false)
+            .Column("to", "PartyList")
             .Schema("duedate", "DueDate")
             .SchemaName = "Incident";
         return environment;
@@ -93,6 +95,26 @@ public class ScaffolderTests
 
         // A property that is already a DataverseReference stays one, with its single target.
         Assert.Equal((ScaffoldedPropertyKind.PolymorphicLookup, true), (model.Properties[2].Kind, model.Properties[2].TypeFits));
+    }
+
+    // Dataverse rejects both in a $select (checked 2026-12-03, UnreadableColumnContractTests), so a model mapped from a
+    // Column answer would fail: they are not offered, nor suggested for a name that matches nothing.
+    [Fact]
+    public async Task AColumnTheWebApiDoesNotReturn_IsNotFound_WithTheReason()
+    {
+        var model = await ScaffoldAsync(Environment(), new ScaffoldRequest
+        {
+            LogicalName = "incident",
+            Properties = [new("To"), new("IsPrivate", typeof(bool?)), new("IsPrivat")]
+        });
+
+        var (to, isPrivate, misspelled) = (model.Properties[0], model.Properties[1], model.Properties[2]);
+        Assert.Equal((ScaffoldedPropertyKind.NotFound, "'to' is an activity party list, which the Web API does not return as a column.",
+            "Read the activity's parties through its activity party relationship."), (to.Kind, to.Message, to.Suggestion));
+        Assert.Equal((ScaffoldedPropertyKind.NotFound, "'isprivate' cannot be read: its metadata says it is not valid for read, and the Web API does not return it.", (string?)null),
+            (isPrivate.Kind, isPrivate.Message, isPrivate.Suggestion));
+        Assert.Equal(ScaffoldedPropertyKind.NotFound, misspelled.Kind);
+        Assert.Null(misspelled.Suggestion);
     }
 
     [Fact]

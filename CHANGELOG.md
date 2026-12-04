@@ -956,6 +956,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Schema
 
+- Fixed: the scaffolder answered `Column` for a column the Web API does not return as a property, so a model written
+  from the answer failed the `$select` check (DVS013). An activity party list (`to`, `cc`) and a column whose metadata
+  says it is not valid for read (`isprivate`) are now `NotFound` with the reason, and are no longer suggested for a
+  name that matches nothing. Both were checked against a live environment on 2026-12-03
+  ([#226](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/226)).
 - Added: DVS018 (info), a `string` on a uniqueidentifier, a lookup read by its value name, or a date column. The
   validator accepts the string (#227), and now names the type that holds the value: `Guid?`, or `DateOnly?` /
   `DateTime?` by the column's behaviour. The finding carries a fix of the new kind `SchemaFixKind.SetType`, with the

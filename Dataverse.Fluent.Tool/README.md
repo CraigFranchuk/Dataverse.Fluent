@@ -104,7 +104,9 @@ For every class with `[DataverseEntity]` or `[EntitySet]` in the project's sourc
 
 - **Matching:** a property without a mapping is matched to a column by name, ignoring case. One that matches no column
   is left alone and listed with the closest names, and the command exits with 1. For a property that is not a column,
-  mark it `[JsonIgnore]`, or pass `--skip Incident.Summary` to have scaffold leave it alone.
+  mark it `[JsonIgnore]`, or pass `--skip Incident.Summary` to have scaffold leave it alone. A column the Web API does
+  not return as a property, such as an activity party list (`to`) or one that is not valid for read, is not matched
+  and is listed with the reason.
 - **Mapping:** a column gets `[DataverseColumn]`; a lookup to one table gets `[DataverseLookup]` with its entity set
   and navigation property; a lookup to several tables gets `[DataverseLookup]` and a `[DataverseLookupTarget]` per
   table.

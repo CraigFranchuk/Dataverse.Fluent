@@ -66,7 +66,16 @@ public static class DataverseModelScaffolder
         if (column is null)
         {
             return ScaffoldedProperty.NotFound(property.Name, $"No column '{property.Name.ToLowerInvariant()}' on {table.LogicalName}.",
-                NameSuggestions.DidYouMean(property.Name.ToLowerInvariant(), table.Columns.Values.Where(c => !table.IsCompanion(c)).Select(c => c.LogicalName)));
+                NameSuggestions.DidYouMean(property.Name.ToLowerInvariant(), table.Columns.Values.Where(c => c.IsProperty && !table.IsCompanion(c)).Select(c => c.LogicalName)));
+        }
+
+        // A column the Web API does not return as a property cannot be mapped: a model that selects it fails (#226).
+        if (!column.IsProperty)
+        {
+            return ScaffoldedProperty.NotFound(property.Name, column.AttributeType == "PartyList"
+                ? $"'{column.LogicalName}' is an activity party list, which the Web API does not return as a column."
+                : $"'{column.LogicalName}' cannot be read: its metadata says it is not valid for read, and the Web API does not return it.",
+                column.AttributeType == "PartyList" ? "Read the activity's parties through its activity party relationship." : null);
         }
 
         if (table.IsCompanion(column))
