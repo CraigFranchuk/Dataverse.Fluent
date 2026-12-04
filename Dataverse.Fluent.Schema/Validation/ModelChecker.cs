@@ -394,6 +394,15 @@ internal sealed class ModelChecker
                 $"'{column.LogicalName}' cannot be updated, but SetFrom sends it on update, where Dataverse ignores it.",
                 fix: SchemaFix.SetReadOnly(DataverseOperation.Update));
         }
+        else if (!column.IsValidForCreate && member.IsWrittenOnCreate)
+        {
+            // Dataverse accepts such a column on create and ignores it: a contact created with statecode = 1 comes back
+            // active (checked 2026-12-03, CreateOnlyColumnContractTests). A [DataverseReadOnly(Create)] marker would
+            // also keep it out of updates, where it can be set, so this is a hint without a fix (#233).
+            Add(SchemaCodes.NotSetOnCreate, SchemaSeverity.Info, member.Property,
+                $"'{column.LogicalName}' cannot be set on create, but SetFrom sends it on create, where Dataverse ignores it without an error.",
+                "To create a record with another value, update it after the create.");
+        }
     }
 
     // Dataverse returns an empty column as null (checked 2026-12-01, see NullColumnContractTests), and the client fails

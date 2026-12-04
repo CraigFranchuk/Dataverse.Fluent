@@ -1181,6 +1181,35 @@ public class ValidatorTests
         Assert.DoesNotContain(report.Findings, f => f.Property?.Name is nameof(UnmarkedSystemColumns.CreatedOnText) or nameof(UnmarkedSystemColumns.ETag));
     }
 
+    [DataverseEntity("incident", "incidents")]
+    public class States
+    {
+        [JsonPropertyName("statecode")]
+        public int StateCode { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class StatesReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("statecode")]
+        public int StateCode { get; set; }
+    }
+
+    // Dataverse ignores a column that cannot be set on create when a create sends it (checked 2026-12-03,
+    // CreateOnlyColumnContractTests). No marker leaves it out of creates only, so the hint has no fix.
+    [Fact]
+    public async Task AColumnThatCannotBeSetOnCreate_SentOnCreate_IsAHintWithoutAFix()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(States), typeof(StatesReadOnly));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.NotSetOnCreate, SchemaSeverity.Info, typeof(States)), (finding.Code, finding.Severity, finding.Model));
+        Assert.Equal("'statecode' cannot be set on create, but SetFrom sends it on create, where Dataverse ignores it without an error.", finding.Message);
+        Assert.Equal("To create a record with another value, update it after the create.", finding.Suggestion);
+        Assert.Null(finding.Fix);
+    }
+
     // ───────── The live $select check ─────────
 
     [DataverseEntity("incident", "incidents")]

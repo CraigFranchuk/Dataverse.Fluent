@@ -190,6 +190,7 @@ silently ignored; **info** is worth knowing. **Fix** marks the findings that `da
 |------|----------|---------|-----|
 | DVS040 | warning | The column cannot be updated (`ticketnumber`, a primary key), but `SetFrom` sends it on update, where Dataverse ignores it. | Yes: `[DataverseReadOnly(DataverseOperation.Update)]` |
 | DVS041 | warning | The column cannot be written at all (`createdon`, `fullname`, `versionnumber`), but `SetFrom` sends it. | Yes: `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]` |
+| DVS042 | info | The column can be updated but not set on create (`statecode`), and `SetFrom` sends it on create. Dataverse accepts it and ignores it without an error: a contact created with `statecode = 1` is active. No marker leaves a property out of creates only (`[DataverseReadOnly(DataverseOperation.Create)]` also leaves it out of updates), so to create a record in another state, update it after the create. | |
 | DVS043 | error | A non-nullable value type (`int`, `bool`, `Guid`, `DateTime`, an enum) is mapped to a column or lookup that can be empty (requirement level `None` or `Recommended`). Dataverse returns an empty column as `null`, so reading a record where it is empty fails. An unset `bool`, number or enum is also written by `SetFrom` as `false` or `0` over the column's value, which Dataverse stores without an error. Declare the property as nullable (`int?`). Not reported: a property with a `[JsonConverter]`, and `createdon`, `modifiedon`, `statuscode` and `versionnumber`, which Dataverse fills on every record. | |
 
 ### Types

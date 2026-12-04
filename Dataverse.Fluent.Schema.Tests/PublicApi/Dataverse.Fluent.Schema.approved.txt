@@ -86,6 +86,7 @@ namespace Dataverse.Fluent.Schema
         public const string MissingLookupTarget = "DVS024";
         public const string NavigationNotFound = "DVS031";
         public const string NotNullable = "DVS043";
+        public const string NotSetOnCreate = "DVS042";
         public const string NotWritable = "DVS041";
         public const string OptionWithoutEnumMember = "DVS015";
         public const string PolymorphicColumnMappedAsSingleTable = "DVS023";
