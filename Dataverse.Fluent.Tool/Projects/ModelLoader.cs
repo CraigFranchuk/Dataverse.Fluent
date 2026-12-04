@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Schema;
 
 namespace Dataverse.Fluent.Tool.Projects;
@@ -12,6 +14,10 @@ namespace Dataverse.Fluent.Tool.Projects;
 /// project's output folder holds: the mapping reads <c>[JsonPropertyName]</c> and <c>[JsonIgnore]</c> as the runtime's
 /// types, and sees none of them on a model bound to another copy. Assemblies are loaded from memory, so the files
 /// stay unlocked and the project can be rebuilt after a fix.
+/// <para>
+/// A class library's output folder does not hold the assemblies of its NuGet packages. They are found through the
+/// library's <c>.deps.json</c>, in the package folders MSBuild reports for the project.
+/// </para>
 /// </summary>
 internal sealed class ModelLoader : AssemblyLoadContext
 {
@@ -39,20 +45,49 @@ internal sealed class ModelLoader : AssemblyLoadContext
 
     private readonly AssemblyDependencyResolver _resolver;
 
-    private ModelLoader(string assemblyPath)
+    // The assemblies of the project's packages that are not in its output folder, by name.
+    private readonly Dictionary<string, string> _packages;
+
+    // Whether the package folders are known: they are for a project, and not for an assembly given on its own.
+    private readonly bool _hasPackageFolders;
+
+    // What the model's context was asked for and nothing supplied, in the order asked.
+    private readonly List<AssemblyName> _missing = [];
+
+    private ModelLoader(string assemblyPath, IReadOnlyList<string> packageFolders)
         : base($"dataverse-fluent: {Path.GetFileName(assemblyPath)}", isCollectible: true)
     {
         _resolver = new AssemblyDependencyResolver(assemblyPath);
+        _packages = PackageAssemblies(assemblyPath, packageFolders);
+        _hasPackageFolders = packageFolders.Count > 0;
+
+        // Raised when neither Load below nor the tool's own context has the assembly. A satellite assembly is asked
+        // for by culture and is not a dependency.
+        Resolving += (_, name) =>
+        {
+            if (string.IsNullOrEmpty(name.CultureName))
+            {
+                lock (_missing)
+                {
+                    if (!_missing.Exists(m => m.FullName == name.FullName))
+                        _missing.Add(name);
+                }
+            }
+
+            return null;
+        };
     }
 
     /// <summary>Loads the assembly at <paramref name="assemblyPath"/>.</summary>
+    /// <param name="assemblyPath">The project's assembly.</param>
+    /// <param name="packageFolders">The project's NuGet package folders; none for an assembly given on its own.</param>
     /// <exception cref="ToolException">
     /// It was built against a newer Dataverse.Fluent than the tool's, or needs a newer version of a runtime assembly
     /// than the tool's runtime has.
     /// </exception>
-    public static Assembly Load(string assemblyPath)
+    public static Assembly Load(string assemblyPath, IReadOnlyList<string>? packageFolders = null)
     {
-        var context = new ModelLoader(assemblyPath);
+        var context = new ModelLoader(assemblyPath, packageFolders ?? []);
         var assembly = context.LoadFromBytes(assemblyPath);
 
         var tool = typeof(DataverseClient).Assembly.GetName().Version;
@@ -108,7 +143,7 @@ internal sealed class ModelLoader : AssemblyLoadContext
             var needs = references.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Version;
 
             // The copy in the output folder is the newest any of the project's dependencies asks for.
-            if (_resolver.ResolveAssemblyToPath(new AssemblyName(name)) is { } local
+            if (PathOf(new AssemblyName(name)) is { } local
                 && AssemblyName.GetAssemblyName(local).Version is { } shipped
                 && (needs is null || shipped > needs))
             {
@@ -126,9 +161,83 @@ internal sealed class ModelLoader : AssemblyLoadContext
     }
 
     /// <summary>The models of <paramref name="assembly"/>, optionally narrowed to the named types.</summary>
+    /// <exception cref="ToolException">
+    /// No model has one of the names, or a model uses an assembly that could not be loaded. The second is the tool
+    /// failing to read the project, and not a mistake in the model to report as a finding.
+    /// </exception>
     public static IReadOnlyList<Type> FindModels(Assembly assembly, IReadOnlyList<string> names)
     {
-        var models = DataverseSchemaValidator.FindModels(assembly);
+        var models = Chosen(assembly, names);
+        foreach (var model in models)
+        {
+            try
+            {
+                DataverseEntityMapping.For(model);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
+            {
+                throw MissingDependency(assembly, model.Name, ex);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TypeLoadException or IOException or BadImageFormatException or ArgumentException or NotSupportedException)
+            {
+                // A mapping that is wrong in itself: the validator reports it.
+            }
+        }
+
+        return models;
+    }
+
+    /// <summary>
+    /// A sentence that names the assemblies the project asked for and nothing supplied, to add to a message about
+    /// models that were not found: a class that uses one of them is not read as a model. Empty when there are none.
+    /// </summary>
+    public static string MissingNote(Assembly assembly)
+    {
+        var missing = Missing(assembly);
+        return missing.Count == 0
+            ? ""
+            : $" {string.Join(", ", missing.Select(Display))} could not be loaded, so a class that uses {(missing.Count == 1 ? "it" : "them")} was not read. {Advice(assembly)}";
+    }
+
+    private static List<AssemblyName> Missing(Assembly assembly)
+    {
+        if (GetLoadContext(assembly) is not ModelLoader context)
+            return [];
+
+        lock (context._missing)
+            return [.. context._missing];
+    }
+
+    private static string Display(AssemblyName name) => name.Version is { } version ? $"{name.Name} {version}" : name.Name ?? name.FullName;
+
+    private static string Advice(Assembly assembly)
+        => GetLoadContext(assembly) is ModelLoader { _hasPackageFolders: false }
+            ? "Pass the project (.csproj) in place of the assembly: the tool then finds the assemblies of its NuGet packages."
+            : "Restore the project's packages and build it, then run again.";
+
+    private static ToolException MissingDependency(Assembly assembly, string? model, Exception ex)
+    {
+        var missing = Missing(assembly);
+        var named = missing.Count > 0
+            ? string.Join(", ", missing.Select(Display))
+            : (ex as FileNotFoundException)?.FileName ?? (ex as FileLoadException)?.FileName ?? ex.Message;
+        return new ToolException(
+            $"{(model is null ? $"{assembly.GetName().Name}.dll" : model)} cannot be read: {named} could not be loaded. {Advice(assembly)}", ex);
+    }
+
+    private static IReadOnlyList<Type> Chosen(Assembly assembly, IReadOnlyList<string> names)
+    {
+        IReadOnlyList<Type> models;
+        try
+        {
+            models = DataverseSchemaValidator.FindModels(assembly);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
+        {
+            // An attribute on a class, from an assembly that is not there.
+            throw MissingDependency(assembly, null, ex);
+        }
+
         if (names.Count == 0)
             return models;
 
@@ -139,7 +248,7 @@ internal sealed class ModelLoader : AssemblyLoadContext
                 || string.Equals(t.FullName?.Replace('+', '.'), name, StringComparison.Ordinal)
                 || string.Equals(t.Name, name, StringComparison.Ordinal)).ToList();
             if (matches.Count == 0)
-                throw new ToolException($"No model named '{name}' in {assembly.GetName().Name}.");
+                throw new ToolException($"No model named '{name}' in {assembly.GetName().Name}.{MissingNote(assembly)}");
             if (matches.Count > 1)
                 throw new ToolException($"'{name}' matches {string.Join(", ", matches.Select(m => m.FullName))}; use the full name.");
             chosen.AddRange(matches);
@@ -181,7 +290,54 @@ internal sealed class ModelLoader : AssemblyLoadContext
         if (IsSuppliedByTheRuntime(assemblyName))
             return null;
 
-        return _resolver.ResolveAssemblyToPath(assemblyName) is { } path ? LoadFromBytes(path) : null;
+        return PathOf(assemblyName) is { } path ? LoadFromBytes(path) : null;
+    }
+
+    // In the output folder, or else in one of the project's package folders.
+    private string? PathOf(AssemblyName assemblyName)
+        => _resolver.ResolveAssemblyToPath(assemblyName)
+            ?? (assemblyName.Name is { } name && string.IsNullOrEmpty(assemblyName.CultureName) && _packages.TryGetValue(name, out var path) ? path : null);
+
+    // The .deps.json beside the assembly lists each package's runtime assemblies by their path in the package, and
+    // the package's folder under a package folder: "lib/net6.0/Newtonsoft.Json.dll" in "newtonsoft.json/13.0.3".
+    private static Dictionary<string, string> PackageAssemblies(string assemblyPath, IReadOnlyList<string> packageFolders)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var depsPath = Path.ChangeExtension(assemblyPath, ".deps.json");
+        if (packageFolders.Count == 0 || !File.Exists(depsPath))
+            return found;
+
+        JsonNode? deps;
+        try
+        {
+            deps = JsonNode.Parse(File.ReadAllBytes(depsPath));
+        }
+        catch (JsonException)
+        {
+            return found;
+        }
+
+        if (deps?["targets"] is not JsonObject targets || deps["libraries"] is not JsonObject libraries)
+            return found;
+
+        var target = (Text(deps["runtimeTarget"]?["name"]) is { } runtimeTarget ? targets[runtimeTarget] : null) ?? targets.FirstOrDefault().Value;
+        foreach (var (library, entry) in target as JsonObject ?? [])
+        {
+            if (libraries[library] is not JsonObject info || Text(info["type"]) != "package" || entry?["runtime"] is not JsonObject assets)
+                continue;
+
+            var package = Text(info["path"]) ?? library.ToLowerInvariant();
+            foreach (var (asset, _) in assets)
+            {
+                var path = packageFolders.Select(f => Path.GetFullPath(Path.Combine(f, package, asset))).FirstOrDefault(File.Exists);
+                if (path is not null)
+                    found.TryAdd(Path.GetFileNameWithoutExtension(asset), path);
+            }
+        }
+
+        return found;
+
+        static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     }
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
