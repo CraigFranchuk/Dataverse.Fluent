@@ -1276,6 +1276,31 @@ public class ValidatorTests
         Assert.Contains("prvReadIncident", finding.Message);
     }
 
+    // A check skipped because the environment was busy would make the result depend on chance, so the failure is
+    // thrown, as one from a metadata request is (#231).
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task SelectCheck_ThatFailsOnTheServer_Throws(HttpStatusCode status)
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(status, "Service unavailable.");
+
+        var ex = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => environment.ValidateAsync(typeof(Selected)));
+
+        Assert.Equal(status, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task SelectCheck_ThatIsNotAuthorized_IsReportedAsInfo()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.Unauthorized, "The user is not a member of the organization.");
+
+        Assert.Equal(SchemaSeverity.Info, Single(await environment.ValidateAsync(typeof(Selected)), SchemaCodes.SelectCheckSkipped).Severity);
+    }
+
     [Fact]
     public async Task SelectCheck_CanBeTurnedOff()
     {

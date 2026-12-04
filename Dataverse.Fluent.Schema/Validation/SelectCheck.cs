@@ -16,6 +16,10 @@ namespace Dataverse.Fluent.Schema.Validation;
 /// way. Before any column is blamed for one, the same retrieve is sent once without a <c>$select</c>. When that fails
 /// with 400 too, the check cannot tell the columns apart, so it stops and reports that it could not run.
 /// </para>
+/// <para>
+/// It also reports that it could not run when the caller may not read the table (401 or 403). Any other failure is
+/// thrown.
+/// </para>
 /// </summary>
 internal sealed partial class SelectCheck
 {
@@ -86,13 +90,19 @@ internal sealed partial class SelectCheck
                 await CheckAsync(entitySet, names[half..], ct).ConfigureAwait(false);
                 return;
             }
-            catch (DataverseException ex)
+            catch (DataverseException ex) when (CannotRead(ex))
             {
                 Stop($"{(int)ex.StatusCode} {ex.Message}");
                 return;
             }
         }
     }
+
+    // The caller is not allowed to read the table: the check cannot run for it, which is worth knowing and no more.
+    // Any other failure (429, 500, 503) is thrown, as it is from a metadata request: a check skipped because the
+    // environment was busy would let the run pass or fail by chance (#231).
+    private static bool CannotRead(DataverseException ex)
+        => ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
     // Whether a retrieve of a random ID that selects nothing gets past the request's validation (a 404). Asked once per
     // model, the first time a 400 names no column. A 400 here means the table rejects the retrieve whatever it selects.
@@ -113,7 +123,7 @@ internal sealed partial class SelectCheck
             Stop($"a retrieve from '{entitySet}' answers 400 whatever it selects: {TrimErrorCode(ex.Message)}");
             return false;
         }
-        catch (DataverseException ex)
+        catch (DataverseException ex) when (CannotRead(ex))
         {
             Stop($"{(int)ex.StatusCode} {ex.Message}");
             return false;
