@@ -587,6 +587,13 @@ public class ProjectResolverTests : IDisposable
         Assert.Equal("Account.cs", Path.GetFileName(Assert.Single(output.SourceFiles)));
         Assert.Contains("Building Models.csproj...", log.ToString());
 
+        // The symbols the SDK defines for the framework and the configuration, which an #if in the source can test.
+        var symbols = output.ParseOptions!.PreprocessorSymbolNames;
+        Assert.Contains("NET10_0", symbols);
+        Assert.Contains("NET8_0_OR_GREATER", symbols);
+        Assert.Contains("DEBUG", symbols);
+        Assert.DoesNotContain("RELEASE", symbols);
+
         var model = Assert.Single(ModelLoader.FindModels(ModelLoader.Load(output.AssemblyPath), []));
         Assert.Equal("Models.Account", model.FullName);
     }
@@ -673,6 +680,22 @@ public class ProjectResolverTests : IDisposable
         Assert.DoesNotContain("System.Net.Http", sources.GlobalUsings);
         Assert.Contains("static System.Math", sources.GlobalUsings);
         Assert.Contains("Json = System.Text.Json", sources.GlobalUsings);
+
+        // The symbols are the first framework's, and another framework's when it is named.
+        Assert.Contains("NET10_0", sources.ParseOptions!.PreprocessorSymbolNames);
+        Assert.DoesNotContain("NET9_0", sources.ParseOptions.PreprocessorSymbolNames);
+
+        var older = await new DotnetProjectResolver(TextWriter.Null).ReadSourcesAsync(
+            new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com", Framework = "net9.0", Configuration = "Release" }, TestContext.Current.CancellationToken);
+
+        Assert.Null(older.Framework);
+        Assert.Contains("NET9_0", older.ParseOptions!.PreprocessorSymbolNames);
+        Assert.Contains("NET8_0_OR_GREATER", older.ParseOptions.PreprocessorSymbolNames);
+        Assert.Contains("RELEASE", older.ParseOptions.PreprocessorSymbolNames);
+        Assert.DoesNotContain("NET10_0", older.ParseOptions.PreprocessorSymbolNames);
+        Assert.DoesNotContain("NET10_0_OR_GREATER", older.ParseOptions.PreprocessorSymbolNames);
+        // net9.0 compiles as C# 13 unless the project says otherwise.
+        Assert.Equal(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13, older.ParseOptions.LanguageVersion);
     }
 
     [Theory]

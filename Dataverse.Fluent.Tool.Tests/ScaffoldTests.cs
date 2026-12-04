@@ -181,6 +181,33 @@ public class ScaffoldTests : IDisposable
         Assert.Empty(result.Misses);
     }
 
+    // Without the project's symbols neither is defined, and the #else copy was the one mapped and retyped (#255).
+    [Fact]
+    public async Task APropertyUnderAnIf_IsScaffoldedInTheBranchTheCompilerBuilds()
+    {
+        var source = N("""
+            [Dataverse.Fluent.DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+            #if NET8_0_OR_GREATER
+                public DateOnly? DueDate { get; set; }
+            #else
+                public DateTime? DueDate { get; set; }
+            #endif
+            }
+            """);
+        var options = Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithPreprocessorSymbols("NET8_0_OR_GREATER");
+        var file = SourceFile.Parse("Incident.cs", source, options);
+
+        var result = await new ModelScaffolder(_environment.Transport, true, false, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync([file], [], Ct);
+
+        Assert.Null(file.Verify());
+        var text = file.Edited().ToString();
+        var change = Assert.Single(result.Changes, c => c.Location == "Incident.DueDate");
+        Assert.False(change.TypeChanged);
+        Assert.Contains("\"duedate\")]\n    public DateOnly? DueDate { get; set; }\n#else\n    public DateTime? DueDate { get; set; }\n#endif", text);
+    }
+
     [Fact]
     public async Task APropertyThatMatchesNoColumn_IsLeftAlone_AndReported()
     {
