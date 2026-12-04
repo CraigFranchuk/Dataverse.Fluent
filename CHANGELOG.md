@@ -1215,6 +1215,11 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
 - `scaffold` and `fix` parse each edited file again before writing it. A file whose edit would break it, or leave an
   attribute on the wrong declaration, is held back with its diff printed, and the others are written; the exit code is
   2. `--force` writes it anyway.
+- Fixed: `fix` and `scaffold` read every source file as UTF-8, so a file in a code page (Windows-1252, say) lost each
+  character that is not ASCII when it was written back, anywhere in the file. A file that is not UTF-8 is now read as
+  Windows-1252 and written back in it, with every byte outside the edit unchanged; a UTF-32 file with a byte order
+  mark is read as UTF-32. An edit that adds a character the file's encoding cannot hold is held back, with a message
+  to save the file as UTF-8. (#252)
 
 ### Dataverse.Fluent
 

@@ -42,13 +42,67 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     /// <summary>What the planned edits are meant to leave on a property, for <see cref="Verify"/> to hold them to.</summary>
     public List<ExpectedEdit> Expected { get; } = [];
 
-    /// <summary>Reads and parses the file at <paramref name="path"/>, keeping its encoding.</summary>
+    /// <summary>
+    /// Reads and parses the file at <paramref name="path"/>, keeping its encoding. A file is UTF-8, or UTF-16 or UTF-32
+    /// when it starts with that byte order mark. One that is not valid UTF-8 is in a code page, which the compiler
+    /// reads as well: it is read so that every byte of it comes back as it was when the file is written (#252).
+    /// </summary>
     public static SourceFile Read(string path)
     {
-        SourceText text;
-        using (var stream = File.OpenRead(path))
-            text = SourceText.From(stream, throwIfBinaryDetected: true);
+        var bytes = File.ReadAllBytes(path);
+        var text = Decode(bytes);
         return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, path: path));
+    }
+
+    // Decoders that fail on a byte they cannot read, and encoders that fail on a character they cannot write, in
+    // place of the replacement characters the defaults use: a replaced character is a changed file.
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private static readonly Encoding Latin1 = Encoding.GetEncoding("iso-8859-1", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
+    internal static SourceText Decode(byte[] bytes)
+    {
+        // SourceText knows the UTF-8 and UTF-16 byte order marks only, and reads a UTF-32 mark as UTF-16's.
+        foreach (var utf32 in new[] { new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true), new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true) })
+        {
+            var mark = utf32.GetPreamble();
+            if (bytes.AsSpan().StartsWith(mark))
+                return SourceText.From(utf32.GetString(bytes, mark.Length, bytes.Length - mark.Length), utf32);
+        }
+
+        try
+        {
+            return SourceText.From(bytes, bytes.Length, StrictUtf8, throwIfBinaryDetected: true);
+        }
+        catch (DecoderFallbackException)
+        {
+            // Not UTF-8. Windows-1252 is what the compiler falls back to, so the text reads as its author wrote it;
+            // where the bytes are not that either, ISO-8859-1 gives every byte a character of its own. Either is
+            // used only when it writes the same bytes back.
+            foreach (var encoding in new[] { Windows1252(), Latin1 })
+            {
+                if (encoding is not null && TryDecode(bytes, encoding) is { } text)
+                    return text;
+            }
+
+            throw;
+        }
+    }
+
+    private static Encoding? Windows1252()
+        => CodePagesEncodingProvider.Instance.GetEncoding(1252, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
+    private static SourceText? TryDecode(byte[] bytes, Encoding encoding)
+    {
+        try
+        {
+            var text = SourceText.From(bytes, bytes.Length, encoding, throwIfBinaryDetected: true);
+            return encoding.GetBytes(text.ToString()).AsSpan().SequenceEqual(bytes) ? text : null;
+        }
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Parses <paramref name="source"/> as the file at <paramref name="path"/>.</summary>
@@ -59,12 +113,39 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     }
 
     /// <summary>Writes the file with the planned edits, in the encoding it was read in.</summary>
+    /// <exception cref="ToolException">The edited text has a character the file's encoding cannot hold. Nothing is written.</exception>
     public void Write()
     {
-        var edited = Edited();
-        var encoding = Text.Encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        using var writer = new StreamWriter(Path, append: false, encoding);
-        edited.Write(writer);
+        var encoding = Text.Encoding ?? StrictUtf8;
+        byte[] bytes;
+        try
+        {
+            // Encoded before the file is opened, so a character that cannot be written leaves the file as it was.
+            bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes(Edited().ToString())];
+        }
+        catch (EncoderFallbackException)
+        {
+            throw new ToolException($"{Path} is in {encoding.WebName}, which cannot hold a character the edit adds. Save the file as UTF-8 and run again.");
+        }
+
+        File.WriteAllBytes(Path, bytes);
+    }
+
+    // The planned edits add a character the file's encoding cannot hold (an option's label in a file that is not Unicode).
+    private string? EncodingProblem()
+    {
+        if (Text.Encoding is not { } encoding)
+            return null;
+
+        try
+        {
+            encoding.GetByteCount(Edited().ToString());
+            return null;
+        }
+        catch (EncoderFallbackException)
+        {
+            return $"the file is in {encoding.WebName}, which cannot hold a character the edit adds (save the file as UTF-8)";
+        }
     }
 
     /// <summary>The file with the planned edits. Insertions at the same position keep the order they were planned in.</summary>
@@ -88,12 +169,15 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     }
 
     /// <summary>
-    /// Checks the file as the planned edits leave it, before it is written: it must parse with no more syntax errors
-    /// than it had, and every attribute and type the edits were to give a property must be on that property. Returns
+    /// Checks the file as the planned edits leave it, before it is written: its encoding must hold every character
+    /// of it, it must parse with no more syntax errors than it had, and every attribute and type the edits were to give a property must be on that property. Returns
     /// what is wrong, or <see langword="null"/>.
     /// </summary>
     public string? Verify()
     {
+        if (EncodingProblem() is { } unwritable)
+            return unwritable;
+
         var edited = CSharpSyntaxTree.ParseText(Edited(), (CSharpParseOptions)Tree.Options, Path);
         var before = Tree.GetDiagnostics().Count(d => d.Severity == DiagnosticSeverity.Error);
         var errors = edited.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
