@@ -107,7 +107,7 @@ internal sealed class ModelSemantics
 
         var edited = file.EditedTree();
         var root = edited.GetRoot();
-        var written = file.Changes.Select(c => Written(root, new TextSpan(file.Mapped(c.Span.Start), c.NewText?.Length ?? 0))).ToList();
+        var written = file.EditedSpans().Select(s => Written(root, s)).ToList();
 
         var before = Errors(_compilation, file.Tree).ToList();
         var had = before.Select(Identity).ToHashSet();

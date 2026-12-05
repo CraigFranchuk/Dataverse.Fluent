@@ -133,6 +133,51 @@ public class CliTests
         Assert.Equal("https://org.crm.dynamics.com/api/data/v9.0", settings!.WebApiUrl);
     }
 
+    // Sets an environment variable for a test, and puts back what it was. No other test class reads DATAVERSE_URL, and
+    // the tests of one class run one at a time.
+    private sealed class EnvironmentVariable : IDisposable
+    {
+        private readonly string _name;
+        private readonly string? _before;
+
+        public EnvironmentVariable(string name, string? value)
+        {
+            (_name, _before) = (name, Environment.GetEnvironmentVariable(name));
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        public void Dispose() => Environment.SetEnvironmentVariable(_name, _before);
+    }
+
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task TheUrl_IsDATAVERSE_URL_UnlessOneIsGiven(string command)
+    {
+        using var url = new EnvironmentVariable(Cli.UrlVariable, "https://fromenv.crm.dynamics.com");
+
+        var (exit, settings, _, _) = await RunAsync(command, "App.csproj");
+        Assert.Equal(7, exit);
+        Assert.Equal("https://fromenv.crm.dynamics.com/api/data/v9.2", settings!.WebApiUrl);
+
+        (_, settings, _, _) = await RunAsync(command, "App.csproj", "--url", "https://org.crm.dynamics.com");
+        Assert.Equal("https://org.crm.dynamics.com/api/data/v9.2", settings!.WebApiUrl);
+    }
+
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task WithoutAUrl_NothingRuns(string command)
+    {
+        using var url = new EnvironmentVariable(Cli.UrlVariable, null);
+
+        var (exit, settings, _, error) = await RunAsync(command, "App.csproj");
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.Equal($"error: pass --url, or set {Cli.UrlVariable}.", error.Trim());
+    }
+
     [Fact]
     public async Task AnHttpUrl_IsRejected()
     {

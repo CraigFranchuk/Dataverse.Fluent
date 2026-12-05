@@ -1076,6 +1076,54 @@ public class ScaffoldTests : IDisposable
         Assert.Empty(result.Changes);
     }
 
+    // What is written into a file takes its line breaks and its indentation: an enum's members were indented with four
+    // spaces in a file indented with tabs (#276).
+    [Fact]
+    public async Task AFileWithCrlfAndTabs_IsWrittenInItsOwnStyle()
+    {
+        static string Tabbed(string text)
+            => System.Text.RegularExpressions.Regex.Replace(N(text), "(?m)^((?:    )+)", m => new string('\t', m.Length / 4)).Replace("\n", "\r\n", StringComparison.Ordinal);
+
+        var file = SourceFile.Parse("Incident.cs", Tabbed("""
+            namespace App
+            {
+                [DataverseEntity("incident")]
+                public class Incident
+                {
+                    public int PriorityCode { get; set; }
+
+                    public DateTime CreatedOn { get; set; }
+                }
+            }
+            """));
+
+        await new ModelScaffolder(_environment.Transport, Microsoft.CodeAnalysis.NullableContextOptions.Enable, true, ModelSemantics.ImplicitUsings, []).ScaffoldAsync([file], [], Ct);
+
+        Assert.Null(file.Verify());
+        Assert.Equal(Tabbed("""
+            namespace App
+            {
+                [DataverseEntity("incident", "incidents")]
+                public class Incident
+                {
+                    [DataverseColumn("prioritycode")]
+                    public IncidentPriorityCode? PriorityCode { get; set; }
+
+                    [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+                    [DataverseColumn("createdon")]
+                    public DateTime CreatedOn { get; set; }
+                }
+
+                public enum IncidentPriorityCode
+                {
+                    High = 1,
+                    Normal = 2,
+                    LowPriority = 3
+                }
+            }
+            """), file.Edited().ToString());
+    }
+
     [Fact]
     public async Task AnEnum_IsWrittenPerNamespace_AndDoesNotTakeAnotherTypesName()
     {
@@ -1284,7 +1332,7 @@ public class ScaffoldTests : IDisposable
     [Fact]
     public void EnumMembers_AreDistinct_WhenARepeatedLabelMeetsAnotherLabel()
     {
-        var text = ModelText.Enum("State", [new(5, "ActiveOption2"), new(1, "Active"), new(2, "Active")], "", "\n", leadingBlankLine: false);
+        var text = ModelText.Enum("State", [new(5, "ActiveOption2"), new(1, "Active"), new(2, "Active")], "", "    ", "\n", leadingBlankLine: false);
 
         Assert.Equal(N("""
             public enum State

@@ -257,6 +257,11 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
 
+        // A build that runs in parallel (a project with several frameworks) starts MSBuild worker nodes, which inherit
+        // the pipes to dotnet's output. A node kept for reuse lives for minutes after the build, holding them open:
+        // the tool waited for the end of the output until it exited, with the build long done (#276).
+        start.ArgumentList.Add("-nodeReuse:false");
+
         using var process = Process.Start(start) ?? throw new ToolException("Could not start 'dotnet'.");
         var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);

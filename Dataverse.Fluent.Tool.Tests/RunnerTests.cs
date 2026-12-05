@@ -286,6 +286,43 @@ public class RunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEnvironmentThatCannotBeReached_IsReported_WithExitCode2()
+    {
+        using var errors = new StringWriter();
+        var transport = new Testing.FakeDataverseTransport();
+        transport.On(_ => true).Respond(_ => throw new HttpRequestException("No such host is known. (org.crm.dynamics.com:443)"));
+
+        var exit = await Runner(_ => transport, errors).ValidateAsync(Settings(), Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Equal("error: could not reach the environment: No such host is known. (org.crm.dynamics.com:443)", errors.ToString().Trim());
+    }
+
+    // A built assembly is read as it is: nothing is built, and there is no source for fix or scaffold to edit.
+    [Fact]
+    public async Task Validate_ReadsABuiltAssembly_AndTheCommandsThatEditSourceRefuseIt()
+    {
+        var runner = new ToolRunner(_output, _output, new DotnetProjectResolver(_output), _ => _environment.Transport);
+        var assembly = Settings() with { Target = typeof(RunnerCase).Assembly.Location, NoBuild = false };
+
+        var exit = await runner.ValidateAsync(assembly, Ct);
+
+        var output = _output.ToString();
+        Assert.Equal(ExitCodes.Findings, exit);
+        Assert.DoesNotContain("Building", output);
+        Assert.Contains("error   RunnerCase.Title  DVS010", output);
+        Assert.Contains("1 model checked: 1 error, 1 warning, 0 info.", output);
+        Assert.DoesNotContain("dataverse-fluent fix", output);
+
+        _output.GetStringBuilder().Clear();
+        Assert.Equal(ExitCodes.Failure, await runner.ScaffoldAsync(assembly, Ct));
+        Assert.Equal(ExitCodes.Failure, await runner.ValidateAsync(assembly with { Target = Path.Combine(_directory, "Missing.dll") }, Ct));
+        Assert.Equal(
+            ["error: scaffold edits source, so it needs the project (.csproj), not a built assembly.", $"error: '{Path.Combine(_directory, "Missing.dll")}' does not exist."],
+            _output.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'));
+    }
+
+    [Fact]
     public async Task AnUnexpectedError_IsReported_WithExitCode2_NotAsFindings()
     {
         var exit = await Runner(_ => throw new InvalidDataException("The stream is not text.")).ValidateAsync(Settings(), Ct);
@@ -500,6 +537,44 @@ public class ModelLoaderTests
         Assert.Contains("No type named", Assert.Throws<ToolException>(() => ModelLoader.RegisterResolver(assembly, "Missing.Resolver")).Message);
         Assert.Contains("does not implement IDataverseNameResolver",
             Assert.Throws<ToolException>(() => ModelLoader.RegisterResolver(assembly, typeof(RunnerCase).FullName!)).Message);
+    }
+
+    // --resolver: a model the project maps with its own IDataverseNameResolver has no attribute to be found by. The
+    // resolver stays registered for the rest of the run, as it does in the tool; it maps only its own model.
+    [Fact]
+    public void RegisterResolver_MapsTheModelsTheResolverMaps()
+    {
+        using var project = new CompiledProject();
+        var path = project.Compile("Models", """
+            using System;
+            using System.Reflection;
+            using Dataverse.Fluent;
+
+            namespace Models;
+
+            public class Ticket
+            {
+                public string? Number { get; set; }
+            }
+
+            public sealed class TicketResolver : IDataverseNameResolver
+            {
+                public string? ResolvePropertyName(MemberInfo member)
+                    => member.DeclaringType == typeof(Ticket) && member.Name == nameof(Ticket.Number) ? "ticketnumber" : null;
+
+                public string? ResolveEntitySetName(Type type) => type == typeof(Ticket) ? "incidents" : null;
+
+                public string? ResolveEntityLogicalName(Type type) => type == typeof(Ticket) ? "incident" : null;
+            }
+            """, CompiledProject.Framework.Append(typeof(DataverseClient).Assembly.Location));
+        var assembly = ModelLoader.Load(path);
+        Assert.Empty(ModelLoader.FindModels(assembly, []));
+
+        ModelLoader.RegisterResolver(assembly, "Models.TicketResolver");
+
+        var mapping = DataverseEntityMapping.For(Assert.Single(ModelLoader.FindModels(assembly, ["Ticket"])));
+        Assert.Equal(("incident", "incidents"), (mapping.LogicalName, mapping.EntitySet));
+        Assert.Equal("ticketnumber", Assert.Single(mapping.Members).Name);
     }
 
     private const string JsonModel = """
@@ -1009,6 +1084,83 @@ public class ProjectResolverTests : IDisposable
         Assert.DoesNotContain("NET10_0_OR_GREATER", older.ParseOptions.PreprocessorSymbolNames);
         // net9.0 compiles as C# 13 unless the project says otherwise.
         Assert.Equal(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13, older.ParseOptions.LanguageVersion);
+    }
+
+    private const string Net10Project = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net10.0</TargetFramework>
+            <Nullable>enable</Nullable>
+          </PropertyGroup>
+        </Project>
+        """;
+
+    // What the compiler said, with the file and the error, as the build printed it.
+    [Fact]
+    public async Task ABuildThatFails_SaysWhy()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), Net10Project, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Account.cs"), "public class Account { public int Count => \"none\"; }", TestContext.Current.CancellationToken);
+
+        var ex = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ResolveAsync(
+            new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" }, build: true, TestContext.Current.CancellationToken));
+
+        Assert.StartsWith("The build failed:", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Account.cs", ex.Message);
+        Assert.Contains("CS0029", ex.Message);
+    }
+
+    [Fact]
+    public async Task NoBuild_OfAProjectThatWasNeverBuilt_SaysToBuildIt()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), Net10Project, TestContext.Current.CancellationToken);
+
+        var ex = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ResolveAsync(
+            new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com", NoBuild = true }, build: false, TestContext.Current.CancellationToken));
+
+        Assert.EndsWith($"{Path.Combine("bin", "Debug", "net10.0", "Models.dll")} does not exist. Build the project, or leave out --no-build.", ex.Message, StringComparison.Ordinal);
+    }
+
+    // Built for every framework, and read for the first: the path holds spaces, which reach dotnet as one argument.
+    [Fact]
+    public async Task AMultiTargetedProject_InAFolderWithSpaces_IsBuilt_AndReadForItsFirstFramework()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_directory, "My Models")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "My Models.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+              </PropertyGroup>
+            </Project>
+            """, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(folder, "Account.cs"), "public class Account { }", TestContext.Current.CancellationToken);
+
+        var output = await new DotnetProjectResolver(TextWriter.Null).ResolveAsync(
+            new ToolSettings { Target = Path.Combine(folder, "My Models.csproj"), Url = "https://org.crm.dynamics.com" }, build: true, TestContext.Current.CancellationToken);
+
+        Assert.EndsWith(Path.Combine("My Models", "bin", "Debug", "net10.0", "My Models.dll"), output.AssemblyPath, StringComparison.Ordinal);
+        Assert.True(File.Exists(output.AssemblyPath));
+        Assert.True(File.Exists(Path.Combine(folder, "bin", "Debug", "net11.0", "My Models.dll")));
+        Assert.Equal(Path.Combine(folder, "Account.cs"), Assert.Single(output.SourceFiles), ignoreCase: true);
+        Assert.Contains("NET10_0", output.ParseOptions!.PreprocessorSymbolNames);
+        Assert.DoesNotContain("NET11_0", output.ParseOptions.PreprocessorSymbolNames);
+    }
+
+    [Fact]
+    public async Task AFolderWithTwoProjects_IsReported()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), Net10Project, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.Tests.csproj"), Net10Project, TestContext.Current.CancellationToken);
+        var settings = new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" };
+
+        var built = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ResolveAsync(settings, build: true, TestContext.Current.CancellationToken));
+        var read = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ReadSourcesAsync(settings, TestContext.Current.CancellationToken));
+
+        Assert.Equal($"'{_directory}' holds more than one .csproj file; name the one to use.", built.Message);
+        Assert.Equal(built.Message, read.Message);
     }
 
     [Theory]

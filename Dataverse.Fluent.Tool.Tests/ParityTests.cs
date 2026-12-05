@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json.Serialization;
 using Dataverse.Fluent.Tool.Fixing;
 using Dataverse.Fluent.Tool.Scaffolding;
 using Dataverse.Fluent.Tool.Tests.Fixtures;
@@ -7,43 +9,63 @@ namespace Dataverse.Fluent.Tool.Tests;
 
 /// <summary>
 /// The library decides what each property of a model is from the compiled type; the scaffolder decides again from the
-/// source. These tests run both over the same class, <see cref="ParityModel"/>, so that one cannot drift from the other.
+/// source. These tests run both over the same models, in Fixtures/ParityModel.cs, so that one cannot drift from the
+/// other: what each property is, the column it is read by, and the type scaffold holds it to.
 /// </summary>
 public class ParityTests
 {
-    private static readonly Dictionary<string, ClassifiedProperty> Classified = ClassifySource();
+    // A class in two parts with a base class, a record, and a model whose base class is generic.
+    public static TheoryData<Type> Models => new() { typeof(ParityModel), typeof(ParityRecord), typeof(ParityGeneric) };
 
-    private static readonly Dictionary<string, PropertyRole> Roles = Classified.ToDictionary(c => c.Key, c => c.Value.Role);
+    private static readonly SourceFile Fixture = ReadFixture();
 
-    private static readonly Dictionary<string, DataverseMemberKind> Kinds =
-        DataverseEntityMapping.For<ParityModel>().Members.ToDictionary(m => m.Property.Name, m => m.Kind);
+    private static readonly ModelSemantics Semantics = ModelSemantics.Create([Fixture], ModelSemantics.ImplicitUsings, Microsoft.CodeAnalysis.NullableContextOptions.Enable);
 
-    // The model's source, embedded next to its compiled type, classified the way scaffold does.
-    private static Dictionary<string, ClassifiedProperty> ClassifySource()
+    // The fixture's source, embedded next to its compiled types.
+    private static SourceFile ReadFixture()
     {
         using var stream = typeof(ParityModel).Assembly.GetManifestResourceStream("Fixtures.ParityModel.cs")
             ?? throw new InvalidOperationException("Fixtures/ParityModel.cs is not embedded in the test assembly.");
         using var reader = new StreamReader(stream);
-        var file = SourceFile.Parse("ParityModel.cs", reader.ReadToEnd());
+        return SourceFile.Parse("ParityModel.cs", reader.ReadToEnd());
+    }
 
-        var semantics = ModelSemantics.Create([file], ModelSemantics.ImplicitUsings, Microsoft.CodeAnalysis.NullableContextOptions.Enable);
-        var classifier = new PropertyClassifier(semantics);
+    private static TypeDeclarationSyntax Declaration(Type model)
+        => Fixture.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().First(t => t.Identifier.ValueText == model.Name);
 
-        // Every part of the model and its base class, as scaffold collects them (#259).
-        var model = file.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().First(c => c.Identifier.ValueText == nameof(ParityModel));
-        return ModelSemantics.Properties(semantics.Symbol(model))
+    // Every part of the model and its base classes, classified as scaffold collects them (#259).
+    private static Dictionary<string, ClassifiedProperty> Classified(Type model)
+    {
+        var classifier = new PropertyClassifier(Semantics);
+        return ModelSemantics.Properties(Semantics.Symbol(Declaration(model)))
             .ToDictionary(p => p.Property.Identifier.ValueText, p => classifier.Classify(p.Property));
     }
 
-    [Fact]
-    public void EveryProperty_IsWhatTheLibrarySaysItIs()
+    private static Dictionary<string, DataverseMemberMapping> Library(Type model)
+        => DataverseEntityMapping.For(model).Members.ToDictionary(m => m.Property.Name);
+
+    // The columns scaffold matches or checks.
+    private static List<KeyValuePair<string, ClassifiedProperty>> Columns(Type model)
+        => [.. Classified(model).Where(c => c.Value.Role is PropertyRole.Unmapped or PropertyRole.Mapped)];
+
+    // As the validator reads it (ModelChecker.HasConverter): a converter on the property, or on its type.
+    private static bool HasConverter(PropertyInfo property)
+        => property.IsDefined(typeof(JsonConverterAttribute), inherit: true)
+            || (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType).IsDefined(typeof(JsonConverterAttribute), inherit: false);
+
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void EveryProperty_IsWhatTheLibrarySaysItIs(Type model)
     {
-        Assert.NotEmpty(Roles);
-        Assert.All(Roles, pair =>
+        var library = Library(model);
+        var roles = Classified(model);
+
+        Assert.NotEmpty(roles);
+        Assert.All(roles, pair =>
         {
-            var (name, role) = pair;
-            PropertyRole[] expected = Kinds.TryGetValue(name, out var kind)
-                ? kind switch
+            var (name, role) = (pair.Key, pair.Value.Role);
+            PropertyRole[] expected = library.TryGetValue(name, out var member)
+                ? member.Kind switch
                 {
                     DataverseMemberKind.Ignored => [PropertyRole.Ignored],
                     DataverseMemberKind.Lookup or DataverseMemberKind.PolymorphicLookup => [PropertyRole.Lookup],
@@ -54,77 +76,131 @@ public class ParityTests
                 }
                 : [PropertyRole.None];
 
-            Assert.True(expected.Contains(role), $"{name}: the library says {(Kinds.ContainsKey(name) ? kind : "it is not part of the model")}, scaffold says {role}.");
+            Assert.True(expected.Contains(role), $"{name}: the library says {(member is null ? "it is not part of the model" : member.Kind)}, scaffold says {role}.");
         });
     }
 
-    // The column scaffold checks a mapped property against is the one the library reads and writes. With both
+    // But for a record's positional parameters, which scaffold lists for the author to map.
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void TheLibrarySeesNoProperty_ThatTheSourceDoesNotDeclare(Type model)
+    {
+        var parameters = (Declaration(model) as RecordDeclarationSyntax)?.ParameterList?.Parameters.Select(p => p.Identifier.ValueText) ?? [];
+
+        Assert.Equal(parameters.Order(StringComparer.Ordinal), Library(model).Keys.Except(Classified(model).Keys).Order(StringComparer.Ordinal));
+    }
+
+    // The column scaffold checks a property against is the one the library reads and writes: a mapped property's
+    // exactly, and an unmapped property's by its name, which scaffold matches to a column without its case. With both
     // [JsonPropertyName] and [DataverseColumn], scaffold took the first in the source and the library the second (#257).
-    [Fact]
-    public void AMappedProperty_HasTheNameTheLibraryGivesIt()
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void EveryColumn_HasTheNameTheLibraryGivesIt(Type model)
     {
-        var names = DataverseEntityMapping.For<ParityModel>().Members.ToDictionary(m => m.Property.Name, m => m.Name);
-        var mapped = Classified.Where(c => c.Value.Role == PropertyRole.Mapped).ToList();
+        var library = Library(model);
+        var columns = Columns(model);
 
-        Assert.NotEmpty(mapped);
-        Assert.All(mapped, pair => Assert.True(
-            names[pair.Key] == pair.Value.Name,
-            $"{pair.Key}: the library maps it to '{names[pair.Key]}', scaffold reads '{pair.Value.Name}'."));
-        Assert.Equal("revenue", Classified[nameof(ParityModel.MappedByBoth)].Name);
-        Assert.Equal("prioritycode", Classified[nameof(ParityModel.MappedByBothColumnFirst)].Name);
-        Assert.Equal("responseby", Classified[nameof(ParityModel.Overridden)].Name);
-    }
-
-    // The validator does not judge the type of a property with its own converter; scaffold has no type for it, so it
-    // keeps the one written (#258).
-    [Fact]
-    public void APropertyWithItsOwnConverter_HasNoTypeToJudge()
-    {
-        Assert.Equal(typeof(string), Classified[nameof(ParityModel.MappedByColumn)].Type);
-        Assert.Equal((PropertyRole.Mapped, "incidentid", null), (Classified[nameof(ParityModel.Converted)].Role, Classified[nameof(ParityModel.Converted)].Name, Classified[nameof(ParityModel.Converted)].Type));
+        Assert.NotEmpty(columns);
+        Assert.All(columns, pair => Assert.True(
+            pair.Value.Role == PropertyRole.Mapped
+                ? library[pair.Key].Name == pair.Value.Name
+                : string.Equals(library[pair.Key].Name, pair.Value.Name, StringComparison.OrdinalIgnoreCase),
+            $"{pair.Key}: the library reads it as '{library[pair.Key].Name}', scaffold as '{pair.Value.Name}'."));
     }
 
     [Fact]
-    public void TheLibrarySeesNoProperty_ThatTheSourceDoesNotDeclare()
-        => Assert.Empty(Kinds.Keys.Except(Roles.Keys));
+    public void AMappedProperty_IsReadByTheColumnOfDataverseColumn_InEitherOrder()
+    {
+        var classified = Classified(typeof(ParityModel));
+
+        Assert.Equal("revenue", classified[nameof(ParityModel.MappedByBoth)].Name);
+        Assert.Equal("prioritycode", classified[nameof(ParityModel.MappedByBothColumnFirst)].Name);
+        Assert.Equal("responseby", classified[nameof(ParityModel.Overridden)].Name);
+    }
+
+    // The type scaffold holds a column to is the type the library reads it into.
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void EveryTypeScaffoldJudges_IsThePropertysType(Type model)
+    {
+        var library = Library(model);
+        var typed = Columns(model).Where(c => c.Value.Type is not null).ToList();
+
+        Assert.NotEmpty(typed);
+        Assert.All(typed, pair => Assert.True(
+            library[pair.Key].Property.PropertyType == pair.Value.Type,
+            $"{pair.Key}: the library reads it as {library[pair.Key].Property.PropertyType}, scaffold as {pair.Value.Type}."));
+    }
+
+    // The validator does not judge the type of a property with a converter, on the property or on its type; scaffold
+    // has no type for it either, so it keeps the one written (#258).
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void APropertyWithAConverter_HasNoTypeToJudge(Type model)
+    {
+        var library = Library(model);
+
+        Assert.All(Columns(model).Where(c => HasConverter(library[c.Key].Property)), pair => Assert.Null(pair.Value.Type));
+    }
+
+    [Fact]
+    public void TheModelsConverters_AreOnThePropertyAndOnItsType()
+    {
+        var library = Library(typeof(ParityModel));
+        var classified = Classified(typeof(ParityModel));
+
+        Assert.Equal(
+            [nameof(ParityModel.Converted), nameof(ParityModel.ConvertedByItsType)],
+            Columns(typeof(ParityModel)).Where(c => HasConverter(library[c.Key].Property)).Select(c => c.Key).Order(StringComparer.Ordinal));
+        Assert.Equal((PropertyRole.Mapped, "incidentid", null), (classified[nameof(ParityModel.Converted)].Role, classified[nameof(ParityModel.Converted)].Name, classified[nameof(ParityModel.Converted)].Type));
+        Assert.Equal(typeof(string), classified[nameof(ParityModel.MappedByColumn)].Type);
+    }
 
     // Which of the three a column is: the library has one kind for them, so the fixture's own are pinned here.
     [Theory]
-    [InlineData(nameof(ParityModel.Unmapped), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.Backed), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.InitOnly), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.Virtual), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.PrivateSetter), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.IgnoredWhenNull), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.NeverIgnored), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.IgnoredWhenNullByConstant), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.MappedByJson), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.MappedByColumn), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.MappedByConstant), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.MappedByBoth), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.MappedByBothColumnFirst), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.Converted), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.InAnotherPart), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.Inherited), nameof(PropertyRole.Unmapped))]
-    [InlineData(nameof(ParityModel.InheritedMapped), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.Overridden), nameof(PropertyRole.Mapped))]
-    [InlineData(nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
-    [InlineData(nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
-    [InlineData(nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]
-    public void AColumn_IsMatched_Checked_OrLeft(string property, string role)
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Unmapped), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Backed), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.InitOnly), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Virtual), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.PrivateSetter), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.IgnoredWhenNull), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.NeverIgnored), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.IgnoredWhenNullByConstant), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedByJson), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedByColumn), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedByConstant), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedByBoth), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedByBothColumnFirst), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Converted), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.ConvertedByItsType), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.InAnotherPart), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Inherited), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.InheritedMapped), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Overridden), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.LookupValue), nameof(PropertyRole.Left))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Annotation), nameof(PropertyRole.Left))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.MappedComputed), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityRecord), nameof(ParityRecord.JobTitle), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityRecord), nameof(ParityRecord.NumberOfChildren), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityGeneric), nameof(ParityGeneric.Key), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityGeneric), nameof(ParityGeneric.Label), nameof(PropertyRole.Mapped))]
+    [InlineData(typeof(ParityGeneric), nameof(ParityGeneric.CreatedOn), nameof(PropertyRole.Unmapped))]
+    [InlineData(typeof(ParityGeneric), nameof(ParityGeneric.Revenue), nameof(PropertyRole.Unmapped))]
+    public void AColumn_IsMatched_Checked_OrLeft(Type model, string property, string role)
     {
-        Assert.Equal(DataverseMemberKind.Column, Kinds[property]);
-        Assert.Equal(role, Roles[property].ToString());
+        Assert.Equal(DataverseMemberKind.Column, Library(model)[property].Kind);
+        Assert.Equal(role, Classified(model)[property].Role.ToString());
     }
 
     // No set or init accessor and no mapping: computed, so neither side treats it as a column.
     [Theory]
-    [InlineData(nameof(ParityModel.GetOnly))]
-    [InlineData(nameof(ParityModel.Computed))]
-    [InlineData(nameof(ParityModel.ComputedWithBody))]
-    public void AComputedProperty_IsIgnored(string property)
+    [InlineData(typeof(ParityModel), nameof(ParityModel.GetOnly))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.Computed))]
+    [InlineData(typeof(ParityModel), nameof(ParityModel.ComputedWithBody))]
+    [InlineData(typeof(ParityRecord), nameof(ParityRecord.FullName))]
+    public void AComputedProperty_IsIgnored(Type model, string property)
     {
-        Assert.Equal(DataverseMemberKind.Ignored, Kinds[property]);
-        Assert.Equal(PropertyRole.Ignored, Roles[property]);
+        Assert.Equal(DataverseMemberKind.Ignored, Library(model)[property].Kind);
+        Assert.Equal(PropertyRole.Ignored, Classified(model)[property].Role);
     }
 }

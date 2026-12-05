@@ -43,6 +43,10 @@ public partial class ParityModel : ParityBase
     [JsonConverter(typeof(ParityTextIdConverter))]
     public string? Converted { get; set; }
 
+    // A converter on the property's type decides as one on the property does.
+    [DataverseColumn("severitycode")]
+    public ParityPriority? ConvertedByItsType { get; set; }
+
     [JsonPropertyName("_subjectid_value")]
     public Guid? LookupValue { get; set; }
 
@@ -174,8 +178,44 @@ public sealed class ParityTextIdConverter : JsonConverter<string>
         => writer.WriteStringValue(value);
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ParityPriority>))]
+public enum ParityPriority
+{
+    High = 1
+}
+
 [EntitySet("contacts")]
 public class ParityRelated
 {
     public string? Name { get; set; }
+}
+
+// A record: the properties of its positional parameters are declared as parameters, not as properties.
+[DataverseEntity("contact", "contacts")]
+public sealed record ParityRecord(string? FirstName, [property: DataverseColumn("lastname")] string? Surname)
+{
+    [DataverseColumn("jobtitle")]
+    public string? JobTitle { get; init; }
+
+    public int? NumberOfChildren { get; init; }
+
+    public string FullName => $"{FirstName} {Surname}";
+}
+
+// A model whose base class is generic: its properties are declared once, in ParityKeyed<TKey>.
+[DataverseEntity("account", "accounts")]
+public class ParityGeneric : ParityKeyed<Guid>
+{
+    public decimal? Revenue { get; set; }
+}
+
+public abstract class ParityKeyed<TKey>
+{
+    [DataverseColumn("accountid")]
+    public TKey? Key { get; set; }
+
+    [JsonPropertyName("name")]
+    public string? Label { get; set; }
+
+    public DateTime? CreatedOn { get; set; }
 }

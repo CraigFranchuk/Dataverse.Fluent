@@ -405,7 +405,12 @@ internal sealed class ModelScaffolder(
             if (state == TypeNameState.Free)
             {
                 _newEnums.Add(fullName);
-                newEnums.Append(ModelText.Enum(name, scaffolded.Options, SourceFixer.Indentation(file, type), SourceFixer.NewLine(file, file.Text.Lines[0]), leadingBlankLine: true));
+                // Indented as the file is: its members by what the property is indented by inside the class. Four
+                // spaces in a file indented with tabs mixed the two (#276).
+                var indentation = SourceFixer.Indentation(file, type);
+                var inner = SourceFixer.Indentation(file, property);
+                var step = inner.Length > indentation.Length && inner.StartsWith(indentation, StringComparison.Ordinal) ? inner[indentation.Length..] : "    ";
+                newEnums.Append(ModelText.Enum(name, scaffolded.Options, indentation, step, SourceFixer.NewLine(file, file.Text.Lines[0]), leadingBlankLine: true));
                 return Declared(name);
             }
 
@@ -508,8 +513,11 @@ internal static class ModelText
         return property.ClrTypeIsValueType || nullableEnabled ? name + "?" : name;
     }
 
-    /// <summary>An enum with a member per option, named from the option's label.</summary>
-    public static string Enum(string name, IReadOnlyList<ScaffoldedOption> options, string indentation, string newline, bool leadingBlankLine)
+    /// <summary>
+    /// An enum with a member per option, named from the option's label, at <paramref name="indentation"/>; its members
+    /// are indented one <paramref name="step"/> further.
+    /// </summary>
+    public static string Enum(string name, IReadOnlyList<ScaffoldedOption> options, string indentation, string step, string newline, bool leadingBlankLine)
     {
         var text = new StringBuilder();
         if (leadingBlankLine)
@@ -527,7 +535,7 @@ internal static class ModelText
             while (!used.Add(member))
                 member += "Value";
 
-            text.Append(indentation).Append("    ").Append(member).Append(" = ").Append(options[i].Value.ToString(CultureInfo.InvariantCulture))
+            text.Append(indentation).Append(step).Append(member).Append(" = ").Append(options[i].Value.ToString(CultureInfo.InvariantCulture))
                 .Append(i < options.Count - 1 ? "," : "").Append(newline);
         }
 
@@ -618,7 +626,7 @@ internal static class ModelText
                 // Named without the class's @: "@class" and "StatusCode" make classStatusCode.
                 var @enum = className.TrimStart('@') + name;
                 type = property.IsMultiSelectChoice ? $"List<{@enum}>?" : @enum + "?";
-                newEnums.Add(Enum(@enum, property.Options, "", "\n", leadingBlankLine: false));
+                newEnums.Add(Enum(@enum, property.Options, "", "    ", "\n", leadingBlankLine: false));
             }
             else
             {
