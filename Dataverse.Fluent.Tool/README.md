@@ -19,7 +19,7 @@ the same major is read, and the run starts by naming both versions.
 dataverse-fluent validate src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.com
 ```
 
-The tool builds the project, loads its models, and compares each one with the environment:
+The tool builds the project (unless `--no-build`), loads its models, and compares each one with the environment:
 
 ```text
 Checking 8 models against https://yourorg.crm.dynamics.com/api/data/v9.2...
@@ -35,20 +35,23 @@ error   Quote.ExpiresOn  DVS011  'expireson' is a date-only column (Edm.Date); D
 ```
 
 The exit code is 0 when there are no errors, 1 when there are (or warnings, with `--warnings-as-errors`), and 2 when the
-tool could not run. That makes `validate` a CI step. The three codes mean the same for every command:
+tool could not run. That makes `validate` a CI step. The three codes mean the same for every command, and each code
+describes the models as the run leaves them:
 
-| Code | `validate` | `fix` | `scaffold` |
-| --- | --- | --- | --- |
-| 0 | No errors | No errors are left after the fixes | Every model and property was matched |
-| 1 | Errors (or warnings, with `--warnings-as-errors`) | Errors are left that need a decision; with `--dry-run`, as `validate` | A model or property matched nothing |
-| 2 | The tool could not run | The tool could not run, or a file was held back | The tool could not run, or a file was held back |
+| Code | `validate` | `fix` | `fix --dry-run` | `scaffold` |
+| --- | --- | --- | --- | --- |
+| 0 | No errors | No errors are left | No errors, fixable or not | Every model and property was matched; with `--table`, every column |
+| 1 | Errors | Errors are left: the project is rebuilt and checked again after the fixes; with `--no-build`, the findings that were not fixed count | Errors, fixable or not | A model or property matched nothing; with `--table`, a column |
+| 2 | The tool could not run | The tool could not run, or a file was held back | The tool could not run, or a file would be held back | The tool could not run, or a file was held back; with `--table`, the file exists or the model would not compile |
 
-"Could not run" covers arguments that do not parse (an unknown option, a missing value), a build that failed, no
-access to the environment, and a run that was cancelled. The reason is written to standard error as `error: ...`; the
-report goes to standard output, so it can be piped or saved on its own. An option the command does not have is an
-error even where a project could stand: for a project whose name starts with `-`, write `./-name`.
+With `--warnings-as-errors`, a warning counts as an error in each column. "Could not run" covers arguments that do not
+parse (an unknown option, a missing value), a project that cannot be read or built, no access to the environment, and a
+run that was cancelled. The reason is written to standard error as `error: ...`; the report goes to standard output,
+so it can be piped or saved on its own. An option the command does not have is an error even where a project could
+stand: for a project whose name starts with `-`, write `./-name`.
 
-The project can also be a directory that holds one `.csproj`, or a built `.dll`.
+The project is a `.csproj`, or a directory that holds one; `validate` also takes a built `.dll`. A solution (`.sln`,
+`.slnx`) is not read: run the tool on each project that has models.
 
 ## Fix
 
@@ -57,7 +60,7 @@ dataverse-fluent fix src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.c
 dataverse-fluent fix src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.com
 ```
 
-`fix` applies the corrections that are mechanical, then rebuilds and checks again:
+`fix` applies the corrections that are mechanical and, when it has written one, rebuilds the project and checks it again:
 
 - the entity set of `[DataverseEntity]` or `[EntitySet]`;
 - the target entity set and `NavigationProperty` of `[DataverseLookup]`;
@@ -69,13 +72,24 @@ dataverse-fluent fix src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.c
   `Guid?`, `DateOnly?` or `DateTime?`. A changed type can break code that uses the property, so without the option
   these fixes are listed as not applied.
 
-It changes only string-literal attribute arguments, and puts each new attribute on its own line with the indentation of
-the code around it (or next to them, when a property's attributes are written on the property's own line). It keeps each file's encoding and line endings. `--dry-run` prints the changes as a diff and writes
-nothing. Since the models are left as they were, it exits as `validate` would on them: with 1 for an error, fixable or
-not, and for a warning with `--warnings-as-errors`. The diff is laid out as `git diff` lays it out, with `\ No newline
-at end of file` where a file has none; like `git diff`, it shows each line with `\n` and does not show the file's
-encoding, both of which a real run keeps as they are. A finding that needs a decision, such as a column that does not exist or a property whose type must change, is
-listed for you to change by hand.
+It edits a model's Dataverse.Fluent attributes and, with `--change-types`, a property's type. In an attribute it
+rewrites an argument that is a string literal, and lists one given as a constant for you to change; it also writes the
+operation of an existing `[DataverseReadOnly]`, whatever its argument was, and replaces a `[JsonPropertyName]` or
+`[DataverseColumn]` that maps a lookup by its `_x_value` name with `[DataverseLookup]`. A changed type takes with it an
+initializer that only stood for "no value" in the old type (see `scaffold`). Each new attribute goes on its own line
+with the indentation of the code around it (or next to the others, when a property's attributes are written on the
+property's own line). It keeps each file's encoding and line endings. A finding that needs a decision, such as a column
+that does not exist, is listed for you to change by hand.
+
+`--dry-run` prints the changes as a diff and writes nothing. Since the models are left as they were, it exits as
+`validate` would on them: with 1 for an error, fixable or not, and for a warning with `--warnings-as-errors`. The diff
+is laid out as `git diff` lays it out, with `\ No newline at end of file` where a file has none; like `git diff`, it
+shows each line with `\n` and does not show the file's encoding, both of which a real run keeps as they are.
+
+`--no-build` reads the models from the build output as it is. `fix` then refuses to run when a source file has changed
+since that build, since the findings would not be those of the source. After writing, it does not rebuild or check
+again: the findings it did not fix are listed, and they decide the exit code. Build and run `validate` to check the
+result.
 
 `fix` and `scaffold` do not edit a generated file, which the next generation would undo: one named as the compiler names
 generated code (`.g.cs`, `.Designer.cs`, `.generated.cs`) or that starts with an `<auto-generated>` comment. Nor do they
@@ -216,6 +230,8 @@ value of `AZURE_CLIENT_SECRET` is never printed.
 
 ## Options
 
+`validate` and `fix` take:
+
 | Option | Meaning |
 |---|---|
 | `--url`, `-u` | The environment URL. Default: the `DATAVERSE_URL` environment variable |
@@ -229,14 +245,15 @@ value of `AZURE_CLIENT_SECRET` is never printed.
 | `--no-select-check` | Skip the live `$select` check |
 | `--configuration`, `-c` | The build configuration. Default: `Debug` |
 | `--framework`, `-f` | The target framework of a multi-targeted project. Default: its first |
-| `--no-build` | Use the existing build output |
-| `--dry-run` | `fix` only: print a diff and write nothing |
-| `--force` | `fix` only: write a file even when the check of its planned edit fails |
-| `--change-types` | `fix` only: also make the fixes that change a property's type (DVS018), such as `string` to `Guid?` |
+| `--no-build` | Use the existing build output. `fix` then does not rebuild or check again after writing |
+| `--dry-run` | With `fix`: print a diff and write nothing |
+| `--force` | With `fix`: write a file even when the check of its planned edit fails |
+| `--change-types` | With `fix`: also make the fixes that change a property's type (DVS018), such as `string` to `Guid?` |
 | `--verbose` | Print the stack trace of an unexpected error, and the whole exception when signing in fails |
 
-`scaffold` takes `--url`, `--interactive`, `--tenant-id`, `--api-version`, `--type`, `--configuration`, `--framework`,
-`--dry-run`, `--force` and `--verbose` as above, and:
+`scaffold` takes `--url`, `--interactive`, `--tenant-id`, `--api-version`, `--type`, `--dry-run`, `--force` and
+`--verbose` as `fix` does (with `--table`, `--dry-run` prints the new model). It does not build the project:
+`--configuration` and `--framework` choose how its source is read. It also takes:
 
 | Option | Meaning |
 |---|---|
