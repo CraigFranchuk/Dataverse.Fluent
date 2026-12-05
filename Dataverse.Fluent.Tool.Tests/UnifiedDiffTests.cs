@@ -47,4 +47,26 @@ public class UnifiedDiffTests
     [Fact]
     public void LineEndings_DoNotCountAsChanges()
         => Assert.Equal("--- a\n+++ a\n", UnifiedDiff.Create("a", "x\r\ny\r\n", "x\ny\n"));
+
+    // The expected texts of the tests below are what git diff --no-index prints for the same files from the first @@
+    // line on (git 2.56, checked 2026-12-04). Without the marker, a file with no final line break looked as if the edit
+    // added one (#268).
+    [Fact]
+    public void AFileWithoutAFinalLineBreak_IsMarked_WhereItsLastLineIsShown()
+    {
+        var diff = UnifiedDiff.Create("a", "x\ny\n}", "x\nnew\ny\n}");
+
+        Assert.Equal("--- a\n+++ a\n@@ -1,3 +1,4 @@\n x\n+new\n y\n }\n\\ No newline at end of file\n", diff);
+    }
+
+    [Fact]
+    public void AFinalLineBreakThatIsAddedOrRemoved_IsAChange()
+    {
+        Assert.Equal("--- a\n+++ a\n@@ -1,2 +1,2 @@\n x\n-y\n\\ No newline at end of file\n+y\n", UnifiedDiff.Create("a", "x\ny", "x\ny\n"));
+        Assert.Equal("--- a\n+++ a\n@@ -1,2 +1,2 @@\n x\n-y\n+y\n\\ No newline at end of file\n", UnifiedDiff.Create("a", "x\ny\n", "x\ny"));
+    }
+
+    [Fact]
+    public void AnEmptyFile_HasNoLines()
+        => Assert.Equal("--- a\n+++ a\n@@ -0,0 +1 @@\n+x\n", UnifiedDiff.Create("a", "", "x\n"));
 }

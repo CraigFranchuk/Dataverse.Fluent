@@ -119,7 +119,12 @@ internal sealed class ToolRunner(
 
             output.WriteLine();
             ReportWriter.WriteSummary(output, models, manual, mentionFix: false);
-            return held.Count > 0 ? ExitCodes.Failure : ExitCode(manual, settings);
+
+            // The exit code describes the models as the run leaves them. A dry run leaves them as they were, so it
+            // exits as validate would on them; read from the findings it could not fix, it passed whenever every
+            // error could be fixed, and a CI step that ran it let broken models through (#268).
+            return held.Count > 0 ? ExitCodes.Failure
+                : ExitCode(settings.DryRun ? report.Findings : manual, settings);
         }, ct);
 
     // The findings are read from the assembly and the fixes are made to the source. When the source has changed since
@@ -222,8 +227,9 @@ internal sealed class ToolRunner(
         if (string.IsNullOrWhiteSpace(settings.Output))
             throw new ToolException("--table needs --output: the file to write.");
 
+        // Refused in a dry run too: it ends as the real run would (#268).
         var path = Path.GetFullPath(settings.Output);
-        if (!settings.DryRun && File.Exists(path))
+        if (File.Exists(path))
             throw new ToolException($"'{settings.Output}' exists. To add to that model, add the properties to its class and run scaffold on the project.");
 
         output.WriteLine($"Scaffolding {settings.Table} from {settings.WebApiUrl}...");

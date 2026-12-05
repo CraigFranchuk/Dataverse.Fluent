@@ -1306,6 +1306,13 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   credentials"), so a CI run with a wrong secret could not be diagnosed from its log. The tool now prints why each
   credential failed (`AADSTS7000215: Invalid client secret provided`), with the trace and correlation IDs, and
   `--verbose` prints the whole exception. The value of `AZURE_CLIENT_SECRET` is never printed. (#267)
+- Fixed: `scaffold --table --dry-run` with an `--output` that exists printed the model and exited with 0; the real
+  run refuses and exits with 2. The dry run now refuses as well. (#268)
+- **Breaking:** `fix --dry-run` writes nothing, so it now exits as `validate` would on the models as they are: 1 for
+  an error, fixable or not, and for a warning with `--warnings-as-errors`. It used to exit from the findings it could
+  not fix, so with every error fixable it exited with 0 although the models were still wrong. (#268)
+- Fixed: the diff `fix --dry-run` and `scaffold --dry-run` print left out git's `\ No newline at end of file`, so a
+  file without a final newline looked as if the tool would add one. (#268)
 
 ### Dataverse.Fluent
 
