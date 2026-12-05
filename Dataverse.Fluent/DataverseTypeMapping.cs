@@ -17,8 +17,11 @@ namespace Dataverse.Fluent;
 /// own attributes — register a resolver that understands the generator's conventions.
 /// </para>
 /// <para>
-/// Registration mutates global state and clears the internal name-resolution caches, so it
-/// should be performed during startup before the client is used concurrently.
+/// Registration is startup-only: register every resolver before the first query, write or
+/// <see cref="DataverseEntityMapping.For(Type)"/>, and do not register while the client is in use.
+/// Resolvers are process-wide, so every client maps a type the same way; a later version moves them
+/// to per-client options, and <see cref="RegisterResolver(IDataverseNameResolver)"/> and
+/// <see cref="ClearResolvers"/> will go.
 /// </para>
 /// </remarks>
 /// <example>
@@ -45,8 +48,15 @@ public static class DataverseTypeMapping
     internal static IReadOnlyList<IDataverseNameResolver> CustomResolvers => _customResolvers;
 
     /// <summary>
-    /// Registers a custom resolver, appending it to the end of the resolver chain.
+    /// Registers a custom resolver, appending it to the end of the resolver chain. Call it at startup, before the
+    /// first query, write or <see cref="DataverseEntityMapping.For(Type)"/>.
     /// </summary>
+    /// <remarks>
+    /// A resolver registered later applies to requests built after it, but a request already built, or a
+    /// <see cref="DataverseEntityMapping"/> already read, keeps the names it was built with, and a request built
+    /// on another thread while the resolver is registered can use either. Resolvers move to per-client options in a
+    /// later version, and this method will go.
+    /// </remarks>
     /// <param name="resolver">The resolver to register.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="resolver"/> is null.</exception>
     public static void RegisterResolver(IDataverseNameResolver resolver)
@@ -62,9 +72,14 @@ public static class DataverseTypeMapping
     }
 
     /// <summary>
-    /// Removes all registered custom resolvers, restoring the default attribute-based behavior.
-    /// Primarily intended for test isolation.
+    /// Removes all registered custom resolvers, restoring the default attribute-based behavior. Meant for test
+    /// isolation, between tests that register their own resolvers; an application does not call it.
     /// </summary>
+    /// <remarks>
+    /// Like <see cref="RegisterResolver(IDataverseNameResolver)"/>, it changes how every client in the process maps
+    /// a type, so call it only while no request is being built. Resolvers move to per-client options in a later
+    /// version, and this method will go.
+    /// </remarks>
     public static void ClearResolvers()
     {
         lock (_sync)

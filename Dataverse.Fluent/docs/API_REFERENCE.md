@@ -231,8 +231,8 @@ values (`List<int>`), and `object`, `JsonElement`, `JsonDocument` or `JsonNode` 
 columns. A property with no `set` or `init` accessor, such as `public string Display => First + "!";`, is computed: it
 is neither selected nor written, unless a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
 `[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or the constructor System.Text.Json creates the type with
-fills it. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules; see
-[Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
+fills it. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules, at startup only,
+before the first query, write or mapping lookup; see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
 
 `DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and
 for each property its kind (column, lookup, polymorphic lookup, navigation, ignored), names, lookup targets, read-only
