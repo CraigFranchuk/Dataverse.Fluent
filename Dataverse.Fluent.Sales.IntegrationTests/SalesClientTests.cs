@@ -698,29 +698,56 @@ public class SalesClientTests : IAsyncDisposable
         // Records created by an action (orders, invoices, and what QualifyLead creates) are not tracked by the
         // fixture, so a delete that fails here leaves them in the environment. Until #187 every failure was ignored;
         // now one fails the test. A record already gone (deleted by a cascade) is not a failure.
+        //
+        // A delete can return an error and still take effect: on 2026-12-05 deleting a qualified lead returned
+        // 0x80040251 ("There is no active transaction") and the lead was gone when read afterwards (#324). So a delete
+        // that fails is followed by a read, and only a record that is still there is reported.
         var failed = new List<string>();
-        async Task DeleteAsync(string table, IEnumerable<Guid> ids, Func<Guid, Task> delete)
+        async Task DeleteAsync(string entitySet, IEnumerable<Guid> ids, Func<Guid, Task> delete)
         {
             foreach (var id in ids)
             {
                 try { await delete(id); }
                 catch (DataverseException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
-                catch (Exception ex) { failed.Add($"{table}({id}): {ex.Message}"); }
+                catch (Exception ex)
+                {
+                    if (await StillThereAsync(entitySet, id))
+                        failed.Add($"{entitySet}({id}): {ex.Message}");
+                }
             }
         }
 
         // Invoices, orders and quotes before the opportunities and accounts they refer to.
-        await DeleteAsync("invoice", _createdInvoiceIds, id => _fixture.Client.Entity<Invoice>(id).DeleteAsync());
-        await DeleteAsync("salesorder", _createdOrderIds, id => _fixture.Client.Entity<SalesOrder>(id).DeleteAsync());
-        await DeleteAsync("quote", _createdQuoteIds, id => _fixture.Client.Entity<Quote>(id).DeleteAsync());
-        await DeleteAsync("opportunity", _createdOpportunityIds, id => _fixture.Client.Entity<Opportunity>(id).DeleteAsync());
-        await DeleteAsync("incident", _createdIncidentIds, id => _fixture.Client.Entity<Incident>(id).DeleteAsync());
-        await DeleteAsync("contact", _createdContactIds, id => _fixture.Client.Entity<Contact>(id).DeleteAsync());
-        await DeleteAsync("lead", _createdLeadIds, id => _fixture.Client.Entity<Lead>(id).DeleteAsync());
-        await DeleteAsync("account", _createdAccountIds, id => _fixture.Client.Entity<Account>(id).DeleteAsync());
+        await DeleteAsync("invoices", _createdInvoiceIds, id => _fixture.Client.Entity<Invoice>(id).DeleteAsync());
+        await DeleteAsync("salesorders", _createdOrderIds, id => _fixture.Client.Entity<SalesOrder>(id).DeleteAsync());
+        await DeleteAsync("quotes", _createdQuoteIds, id => _fixture.Client.Entity<Quote>(id).DeleteAsync());
+        await DeleteAsync("opportunities", _createdOpportunityIds, id => _fixture.Client.Entity<Opportunity>(id).DeleteAsync());
+        await DeleteAsync("incidents", _createdIncidentIds, id => _fixture.Client.Entity<Incident>(id).DeleteAsync());
+        await DeleteAsync("contacts", _createdContactIds, id => _fixture.Client.Entity<Contact>(id).DeleteAsync());
+        await DeleteAsync("leads", _createdLeadIds, id => _fixture.Client.Entity<Lead>(id).DeleteAsync());
+        await DeleteAsync("accounts", _createdAccountIds, id => _fixture.Client.Entity<Account>(id).DeleteAsync());
 
         if (failed.Count > 0)
             throw new InvalidOperationException($"{failed.Count} records were left in the environment:\n" + string.Join("\n", failed));
+    }
+
+    // Whether the record is still in the environment. A read that fails for any other reason counts as still there,
+    // so a record is never left behind without a report.
+    private async Task<bool> StillThereAsync(string entitySet, Guid id)
+    {
+        try
+        {
+            using var response = await _fixture.Client.Transport.SendAsync(new DataverseRequest(HttpMethod.Get, $"{entitySet}({id})?$select=createdon"));
+            return true;
+        }
+        catch (DataverseException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
     }
 
     // ───────────────────────── Test POCOs ─────────────────────────
