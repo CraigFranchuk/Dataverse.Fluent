@@ -21,6 +21,7 @@ namespace Dataverse.Fluent
         public DataverseClient(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public DataverseClient(string baseUrl, Azure.Core.TokenCredential credential, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public DataverseClient(string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
+        public Dataverse.Fluent.DataverseMappings Mappings { get; }
         public Dataverse.Fluent.IDataverseTransport Transport { get; }
         public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
@@ -75,8 +76,6 @@ namespace Dataverse.Fluent
         public string? LogicalName { get; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseMemberMapping> Members { get; }
         public System.Type Type { get; }
-        public static Dataverse.Fluent.DataverseEntityMapping For(System.Type type) { }
-        public static Dataverse.Fluent.DataverseEntityMapping For<T>() { }
     }
     public sealed class DataverseHttpTransport : Dataverse.Fluent.IDataverseTransport, System.IDisposable
     {
@@ -102,6 +101,13 @@ namespace Dataverse.Fluent
         public string EntitySet { get; }
         public string LogicalName { get; }
         public string NavigationProperty { get; }
+    }
+    public sealed class DataverseMappings
+    {
+        public DataverseMappings(params Dataverse.Fluent.IDataverseNameResolver[] resolvers) { }
+        public Dataverse.Fluent.DataverseEntityMapping For(System.Type type) { }
+        public Dataverse.Fluent.DataverseEntityMapping For<T>() { }
+        public bool IsMapped(System.Type type) { }
     }
     public enum DataverseMemberKind
     {
@@ -215,8 +221,8 @@ namespace Dataverse.Fluent
     }
     public static class DataverseTypeMapping
     {
+        public static Dataverse.Fluent.DataverseMappings Mappings { get; }
         public static void ClearResolvers() { }
-        public static bool IsMapped(System.Type type) { }
         public static void RegisterResolver(Dataverse.Fluent.IDataverseNameResolver resolver) { }
     }
     [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
@@ -234,6 +240,7 @@ namespace Dataverse.Fluent
     }
     public interface IDataverseClient
     {
+        Dataverse.Fluent.DataverseMappings Mappings { get; }
         Dataverse.Fluent.IDataverseTransport Transport { get; }
         Dataverse.Fluent.Builders.ActionBuilder Action(string actionName);
         Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)

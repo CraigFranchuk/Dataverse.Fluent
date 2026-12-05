@@ -1,4 +1,5 @@
 using System.Reflection;
+using Dataverse.Fluent.Builders;
 
 namespace Dataverse.Fluent;
 
@@ -18,7 +19,7 @@ namespace Dataverse.Fluent;
 /// </para>
 /// <para>
 /// Registration is startup-only: register every resolver before the first query, write or
-/// <see cref="DataverseEntityMapping.For(Type)"/>, and do not register while the client is in use.
+/// <see cref="DataverseMappings.For(Type)"/>, and do not register while the client is in use.
 /// Resolvers are process-wide, so every client maps a type the same way; a later version moves them
 /// to per-client options, and <see cref="RegisterResolver(IDataverseNameResolver)"/> and
 /// <see cref="ClearResolvers"/> will go.
@@ -49,7 +50,7 @@ public static class DataverseTypeMapping
 
     /// <summary>
     /// Registers a custom resolver, appending it to the end of the resolver chain. Call it at startup, before the
-    /// first query, write or <see cref="DataverseEntityMapping.For(Type)"/>.
+    /// first query, write or <see cref="DataverseMappings.For(Type)"/>.
     /// </summary>
     /// <remarks>
     /// A resolver registered later applies to requests built after it, but a request already built, or a
@@ -96,72 +97,18 @@ public static class DataverseTypeMapping
     }
 
     /// <summary>
-    /// Whether <paramref name="type"/> is mapped to a table: a registered resolver, <see cref="DataverseEntityAttribute"/>
-    /// or <see cref="EntitySetAttribute"/> gives it an entity set. Unlike <see cref="DataverseEntityMapping.For(Type)"/>,
-    /// it reads none of the type's properties, so it does not throw for a type whose property mappings are invalid.
+    /// The mappings every client in the process uses: each type as the registered resolvers and the library's
+    /// attributes map it. The same object as <see cref="IDataverseClient.Mappings"/>, for code that holds no client.
     /// </summary>
-    /// <param name="type">The type to look up.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="type"/> is <see langword="null"/>.</exception>
-    public static bool IsMapped(Type type)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        return ResolveEntitySetName(type) is not null;
-    }
+    /// <remarks>
+    /// Prefer <c>client.Mappings</c> where there is a client: when resolvers move to per-client options, this property
+    /// goes with <see cref="RegisterResolver(IDataverseNameResolver)"/>.
+    /// </remarks>
+    public static DataverseMappings Mappings => DataverseMappings.ProcessWide;
 
-    /// <summary>
-    /// Resolves a property name by consulting custom resolvers in order, then the built-in
-    /// attribute resolver. Returns <see langword="null"/> when none can resolve the member.
-    /// </summary>
-    internal static string? ResolvePropertyName(MemberInfo member)
-    {
-        var resolvers = _customResolvers;
-        for (var i = 0; i < resolvers.Count; i++)
-        {
-            var name = resolvers[i].ResolvePropertyName(member);
-            if (name != null)
-            {
-                return name;
-            }
-        }
+    internal static string? ResolvePropertyName(MemberInfo member) => NameResolverChain.ProcessWide.PropertyName(member);
 
-        return AttributeNameResolver.Instance.ResolvePropertyName(member);
-    }
+    internal static string? ResolveEntitySetName(Type type) => NameResolverChain.ProcessWide.EntitySetName(type);
 
-    /// <summary>
-    /// Resolves an entity set name by consulting custom resolvers in order, then the built-in
-    /// attribute resolver. Returns <see langword="null"/> when none can resolve the type.
-    /// </summary>
-    internal static string? ResolveEntitySetName(Type type)
-    {
-        var resolvers = _customResolvers;
-        for (var i = 0; i < resolvers.Count; i++)
-        {
-            var name = resolvers[i].ResolveEntitySetName(type);
-            if (name != null)
-            {
-                return name;
-            }
-        }
-
-        return AttributeNameResolver.Instance.ResolveEntitySetName(type);
-    }
-
-    /// <summary>
-    /// Resolves a table's logical name by consulting custom resolvers in order, then the built-in
-    /// attribute resolver. Returns <see langword="null"/> when none can resolve the type.
-    /// </summary>
-    internal static string? ResolveEntityLogicalName(Type type)
-    {
-        var resolvers = _customResolvers;
-        for (var i = 0; i < resolvers.Count; i++)
-        {
-            var name = resolvers[i].ResolveEntityLogicalName(type);
-            if (name != null)
-            {
-                return name;
-            }
-        }
-
-        return AttributeNameResolver.Instance.ResolveEntityLogicalName(type);
-    }
+    internal static string? ResolveEntityLogicalName(Type type) => NameResolverChain.ProcessWide.EntityLogicalName(type);
 }

@@ -105,6 +105,15 @@ Models mapped by a resolver instead of attributes are checked when the tool can 
 `--resolver MyApp.Mapping.GeneratedNameResolver` (a public parameterless constructor is needed). The tool fixes only
 attributes it finds in the source.
 
+In a test, the validator reads models by `SchemaValidationOptions.Mappings`. The default is what the clients in the
+process map with: the attributes and the resolvers registered with `DataverseTypeMapping.RegisterResolver`. To check
+models by a resolver without registering it, give the options mappings of their own:
+
+```csharp
+var options = new SchemaValidationOptions { Mappings = new DataverseMappings(new GeneratedNameResolver()) };
+var report = await DataverseSchemaValidator.ValidateAsync(client.Transport, typeof(Account).Assembly, options);
+```
+
 ## Scaffolding a model
 
 `dataverse-fluent scaffold` works the other way round: from the environment to the model. Write a class with

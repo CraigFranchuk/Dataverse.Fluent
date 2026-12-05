@@ -195,6 +195,20 @@ batch.Add(client.Action("new_Recalculate").ToRequest());
 batch.Add(await client.Action("new_Recalculate").ToRequestAsync());
 ```
 
+**`DataverseEntityMapping.For<T>()` is `client.Mappings.For<T>()`**, and `DataverseTypeMapping.IsMapped(type)` is
+`client.Mappings.IsMapped(type)` ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). A mapping is
+read from the client that maps with it, so the call stays the same when resolvers become per-client. Where there is no
+client, `DataverseTypeMapping.Mappings` holds the same mappings.
+
+```csharp
+// 1.x
+var mapping = DataverseEntityMapping.For<Account>();
+bool isModel = DataverseTypeMapping.IsMapped(type);
+// 2.0
+var mapping = client.Mappings.For<Account>();
+bool isModel = client.Mappings.IsMapped(type);
+```
+
 ### Behaviour changes
 
 #### Mapping

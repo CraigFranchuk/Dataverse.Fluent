@@ -60,7 +60,7 @@ public class OverriddenLookupTargetTests
     }
 
     private static IEnumerable<string> Targets<T>()
-        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == nameof(Sale.CustomerId)).Targets.Select(t => t.LogicalName);
+        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == nameof(Sale.CustomerId)).Targets.Select(t => t.LogicalName);
 
     [Fact]
     public void AnOverrideRepeatingTheBasesTargets_HasEachOnce()
@@ -81,7 +81,7 @@ public class OverriddenLookupTargetTests
     [Fact]
     public void AHidingProperty_DoesNotKeepTheHiddenPropertysTargets()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<Hiding>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<Hiding>());
 
         Assert.Contains("needs at least one [DataverseLookupTarget", ex.Message);
     }

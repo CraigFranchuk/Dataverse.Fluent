@@ -242,6 +242,56 @@ public class ValidatorTests
         public string? Title { get; set; }
     }
 
+    // ───────── Mappings ─────────
+
+    // Mapped by no attribute: a model only by ResolverOnlyResolver.
+    public class ResolverOnlyCase
+    {
+        public string? Title { get; set; }
+        public string? Summary { get; set; }
+    }
+
+    private sealed class ResolverOnlyResolver : IDataverseNameResolver
+    {
+        public string? ResolvePropertyName(System.Reflection.MemberInfo member)
+            => member.DeclaringType != typeof(ResolverOnlyCase) ? null : member.Name == nameof(ResolverOnlyCase.Summary) ? "sumary" : "title";
+
+        public string? ResolveEntitySetName(Type type) => type == typeof(ResolverOnlyCase) ? "incidents" : null;
+
+        public string? ResolveEntityLogicalName(Type type) => type == typeof(ResolverOnlyCase) ? "incident" : null;
+    }
+
+    [Fact]
+    public async Task Mappings_OfTheirOwn_ReadTheModelsByTheirResolver_WithoutRegisteringIt()
+    {
+        var options = new SchemaValidationOptions { Mappings = new DataverseMappings(new ResolverOnlyResolver()) };
+
+        var report = await Environment().ValidateAsync(options, typeof(ResolverOnlyCase));
+
+        var finding = Single(report, SchemaCodes.ColumnNotFound);
+        Assert.Equal(nameof(ResolverOnlyCase.Summary), finding.Property?.Name);
+        Assert.Contains("'sumary'", finding.Message);
+        Assert.False(DataverseTypeMapping.Mappings.IsMapped(typeof(ResolverOnlyCase)));
+    }
+
+    [Fact]
+    public void FindModels_WithMappings_FindsTheModelsTheyMap()
+    {
+        var mappings = new DataverseMappings(new ResolverOnlyResolver());
+
+        Assert.Contains(typeof(ResolverOnlyCase), DataverseSchemaValidator.FindModels(typeof(ValidatorTests).Assembly, mappings));
+        Assert.DoesNotContain(typeof(ResolverOnlyCase), DataverseSchemaValidator.FindModels(typeof(ValidatorTests).Assembly));
+    }
+
+    [Fact]
+    public void Options_Mappings_DefaultToTheProcessWideMappings_AndRefuseNull()
+    {
+        var options = new SchemaValidationOptions();
+
+        Assert.Same(DataverseTypeMapping.Mappings, options.Mappings);
+        Assert.Throws<ArgumentNullException>(() => options.Mappings = null!);
+    }
+
     // ───────── Tables ─────────
 
     [DataverseEntity("incidnet", "incidnets")]
@@ -1344,7 +1394,7 @@ public class ValidatorTests
     {
         var environment = Environment();
         var table = environment.Table("new_wide", "new_wides");
-        foreach (var member in DataverseEntityMapping.For<Wide>().Members)
+        foreach (var member in DataverseTypeMapping.Mappings.For<Wide>().Members)
             table.Column(member.Name, "String");
         return environment;
     }
