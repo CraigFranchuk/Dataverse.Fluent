@@ -6,7 +6,7 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // How Dataverse writes, returns and filters a multi-select choice column (issue #33). Needs
 // Dataverse:IncidentMultiSelectColumn, a multi-select column on Incident with at least two options. Each test writes what
 // it sent and what came back to the test output. Records are deleted by the fixture. As established on 2026-12-01
-// (pfml_requestedroles, with options 100000000 to 100000004):
+// (a custom multi-select column on Incident, with options 100000000 to 100000004):
 // - the column is text, "100000000,100000001", returned sorted and without duplicates whatever order or spacing was
 //   written;
 // - "" is rejected, 400 0x80060888 "Edm Object passed should have the options selected."; null clears the column;
