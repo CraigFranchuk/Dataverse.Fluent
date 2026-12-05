@@ -316,6 +316,24 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task APageWithANextLink_HasAContinuationToken_ThatFetchesTheNextPage()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts")
+            .RespondWithEntities([new Account { Name = "One" }], nextLink: $"{fake.BaseUrl}/accounts?$skiptoken=2")
+            .RespondWithEntities([new Account { Name = "Two" }]);
+        var client = fake.CreateClient();
+
+        var first = await client.Query<Account>().PageSize(1).GetPagedAsync(null, Ct);
+        var second = await client.Query<Account>().PageSize(1).GetPagedAsync(first.ContinuationToken, Ct);
+
+        Assert.NotNull(first.ContinuationToken);
+        Assert.Equal("Two", Assert.Single(second.Items).Name);
+        Assert.Null(second.ContinuationToken);
+        Assert.Equal("2", fake.Requests[1].Query["$skiptoken"]);
+    }
+
+    [Fact]
     public async Task TheTotalCount_IsReturned()
     {
         var fake = new FakeDataverseTransport();

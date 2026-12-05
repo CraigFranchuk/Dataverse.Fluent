@@ -100,6 +100,9 @@ fake.OnGet("accounts")
 var all = await client.Query<Account>().GetAllAsync();
 ```
 
+A page's `ContinuationToken` is taken from the `$skiptoken` of its `nextLink`, so code that pages with
+`GetPagedAsync(continuationToken)` is tested the same way: the second request carries `$skiptoken=2`.
+
 Each kind of query learns of its next page in its own way, so `RespondWithEntities` takes the one it reads: `nextLink`
 for a query or a delta query, `moreRecords` for FetchXML, and `deltaLink` on the last page of a delta query.
 

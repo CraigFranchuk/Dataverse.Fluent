@@ -22,6 +22,15 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- Paging across requests: `PagedResult<T>.ContinuationToken` and `GetPagedAsync(continuationToken)`
+  ([#317](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/317)). A web endpoint builds the same query for
+  every page and carries one string between requests: `null` fetches the first page, and a `null` token on a page
+  means it is the last. The token is the position in the query (the `$skiptoken` of the next link, as base64url),
+  not the query, so it is URL-safe and a token that comes back from a browser cannot change the filter or the
+  columns. A token with no `PageSize()` throws `InvalidOperationException`, and a value that is not a token throws
+  `ArgumentException`, before a request is sent. This replaces building a `PagedResult<T>` by hand to continue from a
+  kept next link; `GetNextPageAsync(page)` is unchanged. `GetPagedAsync(default)` is now ambiguous: write
+  `GetPagedAsync()` or `GetPagedAsync(ct)`.
 - Docs: resolver registration is startup-only ([#307](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/307)).
   `DataverseTypeMapping.RegisterResolver` is called before the first query, write or `DataverseEntityMapping.For`, and
   `ClearResolvers` is for tests. A resolver registered later still applies to requests built after it, as before.

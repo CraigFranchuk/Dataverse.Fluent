@@ -16,7 +16,7 @@ namespace Dataverse.Fluent.Builders;
 /// <typeparam name="T">The POCO type to deserialize results into. Use [JsonPropertyName("logicalname")] attributes on properties for mapping.</typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// Terminal methods (e.g., <see cref="GetListAsync"/>, <see cref="GetPagedAsync"/>, <see cref="GetAllAsync"/>,
+/// Terminal methods (e.g., <see cref="GetListAsync"/>, <see cref="GetPagedAsync(CancellationToken)"/>, <see cref="GetAllAsync"/>,
 /// <see cref="StreamAsync"/>) mark the builder as consumed; subsequent calls will throw
 /// <see cref="InvalidOperationException"/>.
 /// </remarks>
@@ -259,7 +259,7 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
-    /// Sets the number of rows per page (<c>Prefer: odata.maxpagesize</c>) for <see cref="GetPagedAsync"/>,
+    /// Sets the number of rows per page (<c>Prefer: odata.maxpagesize</c>) for <see cref="GetPagedAsync(CancellationToken)"/>,
     /// <see cref="GetListAsync"/>, and <see cref="GetNextPageAsync(PagedResult{T}, CancellationToken)"/>.
     /// </summary>
     /// <param name="pageSize">Rows per page, from 1 to 5,000 (the Dataverse maximum).</param>
@@ -292,7 +292,7 @@ public sealed class QueryBuilder<T>
 
     /// <summary>
     /// Requests <c>@odata.count</c>, the number of records that match the query, with
-    /// <see cref="GetPagedAsync"/>: it is returned as <see cref="PagedResult{T}.TotalCount"/>.
+    /// <see cref="GetPagedAsync(CancellationToken)"/>: it is returned as <see cref="PagedResult{T}.TotalCount"/>.
     /// <see cref="GetListWithCountAsync"/> requests the count itself; to count without reading rows, use
     /// <see cref="CountAsync"/>.
     /// </summary>
@@ -367,12 +367,64 @@ public sealed class QueryBuilder<T>
     /// }
     /// </code>
     /// </example>
-    public async Task<PagedResult<T>> GetPagedAsync(CancellationToken ct = default)
+    public Task<PagedResult<T>> GetPagedAsync(CancellationToken ct = default)
+        => GetPagedAsync(null, ct);
+
+    /// <summary>
+    /// Executes the query and returns the page after the one that gave <paramref name="continuationToken"/>, or the
+    /// first page for <see langword="null"/>. For paging across requests, as a web endpoint does: the same query runs
+    /// for every page, and the token is the only value carried from one request to the next.
+    /// </summary>
+    /// <param name="continuationToken">The <see cref="PagedResult{T}.ContinuationToken"/> of the page before, unchanged,
+    /// or <see langword="null"/> for the first page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// <para>
+    /// The token is a position in the query, not the query. Build the query the same way for every page: the request
+    /// is this builder's filter, order, columns, expands, count, page size and formatted values, with the token's
+    /// position added. Dataverse refuses a token whose query has a different order (0x80041129); a different filter
+    /// is not refused, and the page is then the rows of the new filter after that position.
+    /// </para>
+    /// <para>
+    /// To page within one method, <see cref="GetNextPageAsync(PagedResult{T}, CancellationToken)"/> takes the page
+    /// itself.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// app.MapGet("/accounts", async (string? page, IDataverseClient client, CancellationToken ct) =&gt;
+    /// {
+    ///     var result = await client.Query&lt;Account&gt;()
+    ///         .Where(a =&gt; a.StateCode == 0)
+    ///         .OrderBy(a =&gt; a.Name)
+    ///         .PageSize(50)
+    ///         .GetPagedAsync(page, ct);
+    ///
+    ///     return new { result.Items, next = result.ContinuationToken };
+    /// });
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException">A token is given and the query has no <see cref="PageSize"/>: the
+    /// token does not hold the page size, and without one Dataverse returns up to 5,000 rows.</exception>
+    /// <exception cref="ArgumentException"><paramref name="continuationToken"/> is not a continuation token.</exception>
+    public async Task<PagedResult<T>> GetPagedAsync(string? continuationToken, CancellationToken ct = default)
     {
         ThrowIfTopAndPageSizeCombined();
+        string? skipToken = null;
+        if (continuationToken is not null)
+        {
+            if (!_pageSize.HasValue)
+                throw new InvalidOperationException(
+                    "A continuation token needs PageSize(): the token does not hold the page size, and without one Dataverse " +
+                    "returns up to 5,000 rows. Call PageSize() with the size the first page was requested with.");
+            skipToken = ContinuationToken.ToSkipToken(continuationToken, nameof(continuationToken));
+        }
+
         _guard.Use();
         var url = BuildUrl(includeTop: true, includeCount: _includeCount);
-        var page = await ExecuteWithPreferences(url, _pageSize, _includeFormattedValues, nextPage: false, ct).ConfigureAwait(false);
+        if (skipToken is not null)
+            url += (url.Contains('?') ? "&" : "?") + "$skiptoken=" + Uri.EscapeDataString(skipToken);
+        var page = await ExecuteWithPreferences(url, _pageSize, _includeFormattedValues, nextPage: skipToken is not null, ct).ConfigureAwait(false);
 
         return ToPagedResult(page, _pageSize, _includeFormattedValues);
     }
@@ -382,16 +434,17 @@ public sealed class QueryBuilder<T>
     /// page size, which Dataverse requires on every page (a next link alone falls back to 5,000 rows), and formatted
     /// values. A next link carries the query, but not these.
     /// </summary>
-    /// <param name="previousPage">A page returned by <see cref="GetPagedAsync"/> or a previous call to this method.</param>
+    /// <param name="previousPage">A page returned by <see cref="GetPagedAsync(CancellationToken)"/> or a previous call to this method.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// <para>
-    /// The page holds what is needed, so this can be called on a new builder of the same type, as when a web request
-    /// fetches the next page of a query an earlier request started. A preference the builder sets is sent as well: its
-    /// <see cref="PageSize"/> when the page has none, and <see cref="IncludeFormattedValues"/>.
+    /// The page holds what is needed, so this can be called on a new builder of the same type. A preference the builder
+    /// sets is sent as well: its <see cref="PageSize"/> when the page has none, and <see cref="IncludeFormattedValues"/>.
+    /// To fetch the next page in a later request, where the page is gone, pass its
+    /// <see cref="PagedResult{T}.ContinuationToken"/> to <see cref="GetPagedAsync(string?, CancellationToken)"/>.
     /// </para>
     /// <para>
-    /// This does not mark the builder as consumed, so it can be called repeatedly after <see cref="GetPagedAsync"/>.
+    /// This does not mark the builder as consumed, so it can be called repeatedly after <see cref="GetPagedAsync(CancellationToken)"/>.
     /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">Thrown when <paramref name="previousPage"/> is the last page.</exception>

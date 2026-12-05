@@ -129,7 +129,9 @@ public sealed class FakeRoute
     /// </summary>
     /// <param name="entities">The records.</param>
     /// <param name="nextLink">The <c>@odata.nextLink</c> of a page of a query or delta query that is not the last. The
-    /// request that follows it has the same path, so queue the next page on the same route.</param>
+    /// request that follows it has the same path, so queue the next page on the same route. Give the link a
+    /// <c>$skiptoken</c>, as in <c>$"{fake.BaseUrl}/accounts?$skiptoken=2"</c>: the page's
+    /// <c>ContinuationToken</c> is taken from it.</param>
     /// <param name="totalCount">The <c>@odata.count</c>, for a query that asked for it.</param>
     /// <param name="deltaLink">The <c>@odata.deltaLink</c> of the last page of a delta query, read as
     /// <c>DeltaResults.DeltaLink</c>: the whole URL, holding a <c>$deltatoken</c>, such as
