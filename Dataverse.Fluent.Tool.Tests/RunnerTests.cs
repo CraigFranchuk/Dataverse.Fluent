@@ -236,6 +236,34 @@ public class RunnerTests : IDisposable
         Assert.Contains("Still to change by hand:", _output.ToString());
     }
 
+    // Each connection made a credential of its own, so fix --interactive, which validates before and after the
+    // rebuild, opened the browser twice (#271).
+    [Fact]
+    public async Task Fix_WithARebuild_SignsInOnce()
+    {
+        var signIns = 0;
+        var used = new List<Azure.Core.TokenCredential>();
+        var connector = new Connector(
+            _ => { signIns++; return new NoCredential(); },
+            (_, credential) => { used.Add(credential); return _environment.Transport; });
+        var runner = new ToolRunner(_output, _output, new ThisAssembly(_source), connector.Connect);
+
+        await runner.FixAsync(Settings() with { NoBuild = false, Interactive = true }, Ct);
+
+        Assert.Equal(1, signIns);
+        Assert.Equal(2, used.Count);
+        Assert.Same(used[0], used[1]);
+    }
+
+    private sealed class NoCredential : Azure.Core.TokenCredential
+    {
+        public override Azure.Core.AccessToken GetToken(Azure.Core.TokenRequestContext requestContext, CancellationToken cancellationToken)
+            => new("token", DateTimeOffset.MaxValue);
+
+        public override ValueTask<Azure.Core.AccessToken> GetTokenAsync(Azure.Core.TokenRequestContext requestContext, CancellationToken cancellationToken)
+            => ValueTask.FromResult(GetToken(requestContext, cancellationToken));
+    }
+
     [Fact]
     public async Task Fix_NeedsAProject()
     {

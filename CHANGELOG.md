@@ -1322,6 +1322,8 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   and not written, with exit 2. (#270)
 - Fixed: an enum member named from a repeated option label could take a name another label already had
   (`ActiveOption2`, `Active`, `Active`). Each member now gets a name of its own. (#270)
+- Fixed: `fix` connects before and after the rebuild, and made a new credential each time, so `fix --interactive`
+  asked for a browser sign-in twice. A run now signs in once and every connection uses that credential. (#271)
 
 ### Dataverse.Fluent
 
