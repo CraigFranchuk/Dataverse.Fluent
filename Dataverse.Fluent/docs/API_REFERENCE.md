@@ -91,7 +91,8 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | `IncludeFormattedValues()` | Request display values |
 | `GetListAsync()` | One page as a `List<T>`: at most 5,000 rows. A warning is logged when more rows match and no `Top` or `PageSize` was set |
 | `GetListWithCountAsync()` | One page and `@odata.count`, which it always requests: `Count()` is not needed |
-| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
+| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`, `ContinuationToken`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
+| `GetPagedAsync(continuationToken)` | Page by page across requests: the page after the one whose `ContinuationToken` is given, or the first page for `null`. The same query is built for every page; the token holds the position only. Needs `PageSize` with a token |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |
 | `CountAsync()` | `$count` (Dataverse caps it at 5,000) |

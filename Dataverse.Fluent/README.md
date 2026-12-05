@@ -328,6 +328,27 @@ await foreach (var account in client.Query<Account>().StreamAsync(pageSize: 2000
 var all = await client.Query<Account>().GetAllAsync();
 ```
 
+To page across requests, as a web endpoint does, run the same query for every page and carry one value between
+them: the page's `ContinuationToken`.
+
+```csharp
+app.MapGet("/accounts", async (string? page, IDataverseClient client, CancellationToken ct) =>
+{
+    var result = await client.Query<Account>()
+        .Where(a => a.StateCode == 0)
+        .OrderBy(a => a.Name)
+        .PageSize(50)
+        .GetPagedAsync(page, ct);                                   // null: the first page
+
+    return new { result.Items, next = result.ContinuationToken };   // null: no more pages
+});
+```
+
+The token is a position in the query, not the query, and is safe in a URL as it is. The filter, columns and page size
+are the ones in the code for every page, so a token that comes back from a browser cannot change what is read; a
+whole `NextLink` could. It does show the sort values and IDs of the first and last rows of the page it came from.
+`PageSize()` is required with a token, and Dataverse refuses a token used with a different `OrderBy`.
+
 `GetListAsync()` and `GetListWithCountAsync()` do not page: they return the first page only. When they are called
 with neither `Top()` nor `PageSize()` and Dataverse has more rows than the page holds, the client logs a warning,
 because the list is incomplete without the call having asked for a limit. The warning needs a logger: one is supplied

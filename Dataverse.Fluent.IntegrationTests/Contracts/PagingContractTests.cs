@@ -11,6 +11,11 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - FetchXmlExecutor: a FetchXML top above 5,000 is refused, so it is one request (2026-12-02, #110).
 // - FetchBuilder: top with page is refused; an entity with no attribute returns every populated column (2026-12-02, #111).
 // - QueryBuilder.CountAsync: $top=0 is refused, so a filtered count reads one row (2026-12-02, #111).
+// - QueryBuilder.GetPagedAsync(continuationToken): a next link is the query with a $skiptoken, and the query sent
+//   again with that $skiptoken (as written, or unescaped and escaped again) returns the page the link returns, with
+//   $filter, $orderby, $select, $expand and $count. The $skiptoken is a position: another page size or filter is
+//   taken from the request, another order is refused (0x80041129), and text that is not one is refused
+//   ("Malformed XML") (2026-12-05, #317).
 // Needs a table with more than 5,000 rows (Account in the reference environment).
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
@@ -141,5 +146,105 @@ public class PagingContractTests : IClassFixture<DataverseTestFixture>
         var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync("accounts?$select=accountid&$count=true&$top=0"));
 
         Assert.Contains("Invalid value for $top", ex.Message);
+    }
+
+    // ────────── Continuation tokens (#317) ──────────
+
+    private static string Ids(JsonObject page) => string.Join(",", page["value"]!.AsArray().Select(r => (string)r!["accountid"]!));
+
+    // The $skiptoken of a next link, as it is written there (escaped).
+    private static string SkipToken(JsonObject page)
+    {
+        var link = (string)page["@odata.nextLink"]!;
+        var start = link.IndexOf("$skiptoken=", StringComparison.Ordinal) + "$skiptoken=".Length;
+        var end = link.IndexOf('&', start);
+        return end < 0 ? link[start..] : link[start..end];
+    }
+
+    [Theory]
+    [InlineData("accounts?$select=name")]
+    [InlineData("accounts?$select=name&$orderby=name asc")]
+    [InlineData("accounts?$select=name&$filter=statecode eq 0&$orderby=name desc,createdon asc&$count=true")]
+    [InlineData("accounts?$select=name&$filter=contains(name,'a')&$orderby=name asc&$expand=primarycontactid($select=fullname)&$count=true")]
+    public async Task TheQueryWithTheSkipTokenOfANextLink_ReturnsThePageTheLinkReturns(string query)
+    {
+        ContractTest.RequireOptIn();
+        const string prefer = "odata.maxpagesize=3";
+        var first = await GetAsync(query, prefer);
+
+        // Page 2: the link, the query with the $skiptoken as the link writes it, and with it unescaped and escaped again.
+        var linked2 = await GetAsync((string)first["@odata.nextLink"]!, prefer);
+        var rebuilt2 = await GetAsync($"{query}&$skiptoken={SkipToken(first)}", prefer);
+        var escaped2 = await GetAsync($"{query}&$skiptoken={Uri.EscapeDataString(Uri.UnescapeDataString(SkipToken(first)))}", prefer);
+
+        Assert.Equal(3, Rows(linked2));
+        Assert.NotEqual(Ids(first), Ids(linked2));
+        Assert.Equal(Ids(linked2), Ids(rebuilt2));
+        Assert.Equal(Ids(linked2), Ids(escaped2));
+        Assert.Equal(linked2["@odata.count"]?.ToJsonString(), escaped2["@odata.count"]?.ToJsonString());
+        Assert.Equal(SkipToken(linked2), SkipToken(escaped2));
+
+        // Page 3, reached through rebuilt queries alone.
+        var linked3 = await GetAsync((string)linked2["@odata.nextLink"]!, prefer);
+        var rebuilt3 = await GetAsync($"{query}&$skiptoken={Uri.EscapeDataString(Uri.UnescapeDataString(SkipToken(escaped2)))}", prefer);
+
+        Assert.Equal(Ids(linked3), Ids(rebuilt3));
+    }
+
+    [Fact]
+    public async Task ASkipToken_WithAQueryInAnotherOrder_IsRefused()
+    {
+        ContractTest.RequireOptIn();
+        var first = await GetAsync("accounts?$select=name&$orderby=name asc", "odata.maxpagesize=3");
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(
+            () => GetAsync($"accounts?$select=name&$skiptoken={SkipToken(first)}", "odata.maxpagesize=3"));
+
+        Assert.Contains("0x80041129", ex.Message);
+    }
+
+    [Fact]
+    public async Task ASkipTokenThatIsNotOne_IsRefused()
+    {
+        ContractTest.RequireOptIn();
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(
+            () => GetAsync("accounts?$select=name&$skiptoken=abc", "odata.maxpagesize=3"));
+
+        Assert.Contains("Malformed XML", ex.Message);
+    }
+
+    // The position is all a $skiptoken holds: the page size and the filter are the request's.
+    [Fact]
+    public async Task ASkipToken_WithAnotherPageSize_ContinuesFromItsPosition()
+    {
+        ContractTest.RequireOptIn();
+        const string query = "accounts?$select=name&$orderby=name asc";
+        var first = await GetAsync(query, "odata.maxpagesize=3");
+
+        var three = await GetAsync($"{query}&$skiptoken={SkipToken(first)}", "odata.maxpagesize=3");
+        var five = await GetAsync($"{query}&$skiptoken={SkipToken(first)}", "odata.maxpagesize=5");
+
+        Assert.Equal(5, Rows(five));
+        Assert.StartsWith(Ids(three), Ids(five));
+    }
+
+    [Fact]
+    public async Task ASkipToken_WithAnotherFilter_IsNotRefused_AndReturnsRowsOfThatFilterAfterItsPosition()
+    {
+        ContractTest.RequireOptIn();
+        const string filtered = "accounts?$select=name&$filter=contains(name,'e')&$orderby=name asc";
+        var first = await GetAsync("accounts?$select=name&$orderby=name asc", "odata.maxpagesize=3");
+
+        var page = await GetAsync($"{filtered}&$skiptoken={SkipToken(first)}", "odata.maxpagesize=3");
+
+        var matching = Ids(await GetAsync(filtered, "odata.maxpagesize=50")).Split(',');
+        var firstPage = Ids(first).Split(',');
+        Assert.Equal(3, Rows(page));
+        Assert.All(Ids(page).Split(','), id =>
+        {
+            Assert.Contains(id, matching);
+            Assert.DoesNotContain(id, firstPage);
+        });
     }
 }

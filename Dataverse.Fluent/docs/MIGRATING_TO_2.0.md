@@ -68,15 +68,20 @@ var fetch = client.FetchBuilder<Account>().AddFilter(a => a.StateCode == 0 || a.
 
 **`QueryBuilder<T>.GetNextPageAsync(string nextLink)` is removed**
 ([#103](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/103)). On a new builder it sent no page size, so
-Dataverse returned 5,000 rows. Pass the page you have; to continue from a link kept elsewhere, build the page from its
-parts, with the page size and formatted-values choice of the query that returned it.
+Dataverse returned 5,000 rows. In a loop, pass the page you have: `query.GetNextPageAsync(page)`. To continue in a later
+request, keep the page's `ContinuationToken` instead of its `NextLink`, and pass it to `GetPagedAsync` on the same
+query ([#317](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/317)); `null` fetches the first page, so one
+call serves every page. A token is not a next link: one stored by 1.x code cannot be passed.
 
 ```csharp
 // 1.x
-var next = await client.Query<Account>().GetNextPageAsync(nextLink);
+var page = await client.Query<Account>().OrderBy(a => a.Name).PageSize(50).GetPagedAsync();
+string? saved = page.NextLink;
+var next = await client.Query<Account>().GetNextPageAsync(saved);
 // 2.0
-var next = await client.Query<Account>().GetNextPageAsync(
-    new PagedResult<Account>([], nextLink, null, pageSize: 50, includesFormattedValues: false));
+var page = await client.Query<Account>().OrderBy(a => a.Name).PageSize(50).GetPagedAsync();
+string? saved = page.ContinuationToken;
+var next = await client.Query<Account>().OrderBy(a => a.Name).PageSize(50).GetPagedAsync(saved);
 ```
 
 **`GetListWithCountAsync()` returns the count as `long`**, and always requests it
