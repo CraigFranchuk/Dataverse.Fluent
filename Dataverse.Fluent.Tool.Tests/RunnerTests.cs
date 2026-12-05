@@ -562,6 +562,64 @@ public class ModelLoaderTests
         Assert.StartsWith($"Models.dll needs System.Text.Json 99.0.0.0, and the .NET {Environment.Version} this tool runs on has {runtime}.", ex.Message);
     }
 
+    // A model built against 1.x read with 2.0 fails on what 2.0 removed, with an error that says nothing about
+    // versions, or is not seen as a model; only a newer version was refused (#274).
+    [Theory]
+    [InlineData("1.4.0", "2.0.0", "App.dll is built against Dataverse.Fluent 1.4.0, and this tool reads models with 2.0.0. A model is read differently from one major version to the next, so this tool cannot check it. Install the tool that matches the project: dotnet tool update --global Dataverse.Fluent.Tool --version 1.4.0 --allow-downgrade")]
+    [InlineData("3.0.0", "2.1.0", "App.dll is built against Dataverse.Fluent 3.0.0, and this tool reads models with 2.1.0. A model is read differently from one major version to the next, so this tool cannot check it. Install the tool that matches the project: dotnet tool update --global Dataverse.Fluent.Tool --version 3.0.0")]
+    [InlineData("2.1.0", "2.0.0", "App.dll is built against Dataverse.Fluent 2.1.0, which is newer than this tool's 2.0.0. Update the tool: dotnet tool update --global Dataverse.Fluent.Tool --version 2.1.0")]
+    [InlineData("2.0.3", "2.1.0", null)]
+    [InlineData("2.0.0", "2.0.0", null)]
+    public void AnotherMajorVersion_OrANewerOne_IsRefused(string built, string tool, string? problem)
+        => Assert.Equal(problem, ModelLoader.VersionProblem("App.dll", Version.Parse(built), Version.Parse(tool)));
+
+    [Fact]
+    public void AnOlderVersionOfTheSameMajor_IsNamedAtTheStart()
+    {
+        Assert.Equal("App.dll is built against Dataverse.Fluent 2.0.3; this tool reads it with 2.1.0.", ModelLoader.VersionNote("App.dll", new Version(2, 0, 3, 0), new Version(2, 1, 0, 0)));
+        Assert.Null(ModelLoader.VersionNote("App.dll", new Version(2, 1, 0, 0), new Version(2, 1, 0, 0)));
+        Assert.Null(ModelLoader.VersionNote("App.dll", null, new Version(2, 1, 0, 0)));
+    }
+
+    // Against a Dataverse.Fluent of each version compiled here: the check is made before a type of the model is read,
+    // whose attributes would be bound to the tool's copy.
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    public void Load_Stops_WhenTheProjectIsBuiltAgainstAnotherMajorOrANewerDataverseFluent(int major, int minor)
+    {
+        var tool = ModelLoader.ToolVersion!;
+        var built = new Version(Math.Max(0, tool.Major + major), tool.Minor + minor, 0, 0);
+        using var project = new CompiledProject();
+        var stub = project.Compile("Dataverse.Fluent", $$"""
+            [assembly: System.Reflection.AssemblyVersion("{{built}}")]
+
+            namespace Dataverse.Fluent;
+
+            [System.AttributeUsage(System.AttributeTargets.Class)]
+            public sealed class DataverseEntityAttribute(string logicalName, string entitySet) : System.Attribute
+            {
+                public string LogicalName { get; } = logicalName;
+                public string EntitySet { get; } = entitySet;
+            }
+            """, CompiledProject.Framework, "stub");
+        var path = project.Compile("Models", """
+            namespace Models;
+
+            [Dataverse.Fluent.DataverseEntity("contact", "contacts")]
+            public class Contact
+            {
+                public string? Name { get; set; }
+            }
+            """, CompiledProject.Framework.Append(stub));
+
+        var ex = Assert.Throws<ToolException>(() => ModelLoader.Load(path));
+
+        Assert.Equal(ModelLoader.VersionProblem("Models.dll", built, tool), ex.Message);
+        Assert.StartsWith($"Models.dll is built against Dataverse.Fluent {built.ToString(3)}", ex.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFrameworkAssembly_ComesFromTheToolsRuntime_UnlessTheProjectNeedsANewerOne()
     {

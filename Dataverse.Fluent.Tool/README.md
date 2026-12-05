@@ -8,6 +8,11 @@ mapping from the environment.
 dotnet tool install --global Dataverse.Fluent.Tool
 ```
 
+The tool reads a project's models with its own Dataverse.Fluent, so it reads a project built against the same major
+version, up to its own. For another major version, or a newer one, it stops and gives the command that installs the
+tool of the project's version (the tool and the library share one version). A project built against an older version of
+the same major is read, and the run starts by naming both versions.
+
 ## Validate
 
 ```bash

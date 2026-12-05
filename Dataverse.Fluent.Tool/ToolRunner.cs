@@ -22,6 +22,9 @@ internal sealed class ToolRunner(
     Func<ToolSettings, IDataverseTransport> connect,
     Func<SourceFile, string?>? verify = null)
 {
+    // Whether the run has said which Dataverse.Fluent the project is built against, when it is not the tool's.
+    private bool _versionNoted;
+
     public Task<int> ValidateAsync(ToolSettings settings, CancellationToken ct)
         => GuardAsync(settings, async () =>
         {
@@ -374,6 +377,12 @@ internal sealed class ToolRunner(
     private async Task<(SchemaReport Report, int Models)> ValidateProjectAsync(ToolSettings settings, ProjectOutput project, CancellationToken ct)
     {
         var assembly = ModelLoader.Load(project.AssemblyPath, project.PackageFolders);
+
+        // Once a run: fix reads the project again after the rebuild (#274).
+        if (!_versionNoted && ModelLoader.VersionNote(Path.GetFileName(project.AssemblyPath), ModelLoader.BuiltAgainst(assembly), ModelLoader.ToolVersion) is { } note)
+            output.WriteLine(note);
+        _versionNoted = true;
+
         if (settings.Resolver is { } resolver)
             ModelLoader.RegisterResolver(assembly, resolver);
 
