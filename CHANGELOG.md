@@ -1283,6 +1283,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
 - **Breaking:** the tool's `error:` lines are written to standard error, where the command line's own errors already
   went; the report stays on standard output. A script that read the error from standard output must read standard
   error. (#263)
+- Fixed: `fix` and `scaffold` wrote one file after another, in place. A file that could not be written (read-only,
+  say) stopped the run with the earlier files already changed and nothing saying so, and an interrupted write could
+  leave a source file cut short. Now nothing is written unless every file can be: a file that is read-only, in use,
+  gone, or changed on disk since it was read stops the run before the first write, with exit code 2 and the file's
+  name, and `--dry-run` warns of it. Each file is written beside the original and put in its place in one step,
+  keeping its attributes. If that still fails, the error lists the files written and the ones not. (#264)
 
 ### Dataverse.Fluent
 

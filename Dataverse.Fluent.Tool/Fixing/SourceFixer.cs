@@ -37,6 +37,9 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
 
     public SyntaxTree Tree { get; } = tree;
 
+    /// <summary>The bytes the file had when it was read, to tell before writing whether it has changed since; <see langword="null"/> for text that was not read from a file.</summary>
+    public byte[]? Original { get; private init; }
+
     public List<TextChange> Changes { get; } = [];
 
     /// <summary>What the planned edits are meant to leave on a property, for <see cref="Verify"/> to hold them to.</summary>
@@ -54,7 +57,7 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     {
         var bytes = File.ReadAllBytes(path);
         var text = Decode(bytes);
-        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, options, path));
+        return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, options, path)) { Original = bytes };
     }
 
     // Decoders that fail on a byte they cannot read, and encoders that fail on a character they cannot write, in
@@ -115,23 +118,127 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
         return new SourceFile(path, text, CSharpSyntaxTree.ParseText(text, options, path));
     }
 
-    /// <summary>Writes the file with the planned edits, in the encoding it was read in.</summary>
-    /// <exception cref="ToolException">The edited text has a character the file's encoding cannot hold. Nothing is written.</exception>
-    public void Write()
+    /// <summary>Writes the file with the planned edits, in the encoding it was read in; see <see cref="WriteAll"/>.</summary>
+    /// <exception cref="ToolException">The file cannot be written as planned. It is left as it was.</exception>
+    public void Write() => WriteAll([this]);
+
+    /// <summary>
+    /// Writes the files with their planned edits, each in the encoding it was read in, so that a run changes all of
+    /// them or says exactly which (#264):
+    /// <list type="bullet">
+    /// <item>nothing is written unless every file can be: one that is read-only, in use, gone, or changed on disk
+    /// since it was read stops the run before the first write;</item>
+    /// <item>each file is written beside the original and then put in its place, so an interrupted run leaves a
+    /// file as it was or as it should be, never cut short;</item>
+    /// <item>if putting a file in place still fails, the error lists the files that were written and the ones that
+    /// were not.</item>
+    /// </list>
+    /// </summary>
+    /// <exception cref="ToolException">A file cannot be written as planned.</exception>
+    public static void WriteAll(IReadOnlyList<SourceFile> files)
     {
-        var encoding = Text.Encoding ?? StrictUtf8;
-        byte[] bytes;
+        // Encoded before anything is opened: a character the encoding cannot hold leaves every file as it was.
+        var contents = files.Select(f => (File: f, Bytes: f.Encode())).ToList();
+
+        var problems = WriteProblems(files);
+        if (problems.Count > 0)
+            throw new ToolException($"Nothing was written. {string.Join(" ", problems)}");
+
+        // Written in full beside the originals first: a disk that fills up, or a directory that cannot be written
+        // to, stops the run while every original is still untouched.
+        var written = new List<(SourceFile File, string Temporary)>();
         try
         {
-            // Encoded before the file is opened, so a character that cannot be written leaves the file as it was.
-            bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes(Edited().ToString())];
+            foreach (var (file, bytes) in contents)
+            {
+                var temporary = $"{file.Path}.{Guid.NewGuid():N}.tmp";
+                written.Add((file, temporary));
+                File.WriteAllBytes(temporary, bytes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Discard(written.Select(w => w.Temporary));
+            throw new ToolException($"Nothing was written. {written[^1].File.Path} could not be written beside the original: {ex.Message}", ex);
+        }
+
+        for (var i = 0; i < written.Count; i++)
+        {
+            var (file, temporary) = written[i];
+            try
+            {
+                // The new file takes the original's place in one step, and keeps its attributes and permissions.
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(temporary, File.GetUnixFileMode(file.Path));
+                File.Replace(temporary, file.Path, destinationBackupFileName: null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Discard(written.Skip(i).Select(w => w.Temporary));
+                var done = written.Take(i).Select(w => w.File.Path).ToList();
+                var left = written.Skip(i).Select(w => w.File.Path);
+                throw new ToolException(
+                    $"{file.Path} could not be written: {ex.Message} " +
+                    $"{(done.Count == 0 ? "No file was changed." : $"Already written: {string.Join(", ", done)}.")} Not written: {string.Join(", ", left)}.", ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Why each file that cannot be written cannot be, one sentence a file: it is gone, has changed on disk since it
+    /// was read (writing would undo that change), is read-only, or cannot be opened for writing. Empty when all can.
+    /// </summary>
+    public static IReadOnlyList<string> WriteProblems(IEnumerable<SourceFile> files)
+    {
+        var problems = new List<string>();
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!File.Exists(file.Path))
+                    problems.Add($"{file.Path} no longer exists.");
+                else if (file.Original is { } original && !File.ReadAllBytes(file.Path).AsSpan().SequenceEqual(original))
+                    problems.Add($"{file.Path} has changed on disk since it was read: run again to work from the file as it is now.");
+                else if (File.GetAttributes(file.Path).HasFlag(FileAttributes.ReadOnly))
+                    problems.Add($"{file.Path} is read-only.");
+                else
+                    File.Open(file.Path, FileMode.Open, FileAccess.Write, FileShare.None).Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"{file.Path} cannot be written: {ex.Message}");
+            }
+        }
+
+        return problems;
+    }
+
+    private static void Discard(IEnumerable<string> temporaries)
+    {
+        foreach (var temporary in temporaries)
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Left behind beside the original; the error being reported is the one that matters.
+            }
+        }
+    }
+
+    private byte[] Encode()
+    {
+        var encoding = Text.Encoding ?? StrictUtf8;
+        try
+        {
+            return [.. encoding.GetPreamble(), .. encoding.GetBytes(Edited().ToString())];
         }
         catch (EncoderFallbackException)
         {
             throw new ToolException($"{Path} is in {encoding.WebName}, which cannot hold a character the edit adds. Save the file as UTF-8 and run again.");
         }
-
-        File.WriteAllBytes(Path, bytes);
     }
 
     // The planned edits add a character the file's encoding cannot hold (an option's label in a file that is not Unicode).
@@ -311,12 +418,8 @@ internal sealed class SourceFixer
         return new FixPlan(_files, outcomes);
     }
 
-    /// <summary>Writes each edited file in the encoding it was read in.</summary>
-    public static void Write(FixPlan plan)
-    {
-        foreach (var file in plan.Changed)
-            file.Write();
-    }
+    /// <summary>Writes the edited files, all of them or none; see <see cref="SourceFile.WriteAll"/>.</summary>
+    public static void Write(FixPlan plan) => SourceFile.WriteAll([.. plan.Changed]);
 
     // ───────── Locating the model ─────────
 

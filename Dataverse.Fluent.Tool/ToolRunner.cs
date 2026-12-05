@@ -85,6 +85,7 @@ internal sealed class ToolRunner(
                     output.Write(UnifiedDiff.Create(ReportWriter.Relative(file.Path, baseDirectory).Replace('\\', '/'), file.Text.ToString(), file.Edited().ToString()));
                 if (plan.Changed.Any())
                     output.WriteLine();
+                WarnOfFilesThatCannotBeWritten(plan.Changed);
             }
             else
             {
@@ -175,11 +176,11 @@ internal sealed class ToolRunner(
                 output.Write(UnifiedDiff.Create(ReportWriter.Relative(file.Path, baseDirectory).Replace('\\', '/'), file.Text.ToString(), file.Edited().ToString()));
             if (result.Changed.Any())
                 output.WriteLine();
+            WarnOfFilesThatCannotBeWritten(result.Changed);
         }
         else
         {
-            foreach (var file in result.Changed)
-                file.Write();
+            SourceFile.WriteAll([.. result.Changed]);
         }
 
         foreach (var group in changes.GroupBy(c => c.File))
@@ -286,6 +287,16 @@ internal sealed class ToolRunner(
             : $"Wrote {className} to {settings.Output}: {count}.");
 
         return misses.Count > 0 ? ExitCodes.Findings : ExitCodes.Success;
+    }
+
+    // --dry-run writes nothing, but says now what would stop the real run: a file that is read-only or in use.
+    private void WarnOfFilesThatCannotBeWritten(IEnumerable<SourceFile> changed)
+    {
+        var problems = SourceFile.WriteProblems(changed);
+        foreach (var problem in problems)
+            output.WriteLine($"warning: {problem} Without --dry-run, nothing would be written.");
+        if (problems.Count > 0)
+            output.WriteLine();
     }
 
     // Holds every edited file to what its edits were planned to do, before any file is written or shown. An edit that
