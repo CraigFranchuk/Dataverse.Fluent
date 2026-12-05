@@ -1324,6 +1324,10 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   (`ActiveOption2`, `Active`, `Active`). Each member now gets a name of its own. (#270)
 - Fixed: `fix` connects before and after the rebuild, and made a new credential each time, so `fix --interactive`
   asked for a browser sign-in twice. A run now signs in once and every connection uses that credential. (#271)
+- Fixed: the tool ran `dotnet` in its own working directory, so the SDK came from the `global.json` found from there,
+  not from the project's folder, and `validate ../other/App.csproj` could build with another SDK than `dotnet build` in
+  that folder. `dotnet` now runs in the project's folder. A cancelled run also left the build running; it now stops
+  `dotnet` and the processes it started. (#272)
 
 ### Dataverse.Fluent
 

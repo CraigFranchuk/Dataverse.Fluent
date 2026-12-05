@@ -734,6 +734,68 @@ public class ProjectResolverTests : IDisposable
         }
     }
 
+    // dotnet ran in the tool's working directory, so the SDK came from the global.json found from there, not from the
+    // project's folder (#272). An SDK that is not installed shows which global.json was read.
+    [Fact]
+    public async Task TheSdk_IsTheOneTheProjectsGlobalJsonChooses()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "global.json"), """{ "sdk": { "version": "99.0.100", "rollForward": "disable" } }""", TestContext.Current.CancellationToken);
+        var settings = new ToolSettings { Target = Path.Combine(_directory, "Models.csproj"), Url = "https://org.crm.dynamics.com" };
+
+        var read = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ReadSourcesAsync(settings, TestContext.Current.CancellationToken));
+        var built = await Assert.ThrowsAsync<ToolException>(() => new DotnetProjectResolver(TextWriter.Null).ResolveAsync(settings, build: true, TestContext.Current.CancellationToken));
+
+        Assert.Contains("99.0.100", read.Message);
+        Assert.StartsWith("The build failed:", built.Message, StringComparison.Ordinal);
+        Assert.Contains("99.0.100", built.Message);
+    }
+
+    // A cancelled run stopped waiting for dotnet but left the build running (#272).
+    [Fact]
+    public async Task ACancelledRun_StopsTheBuild()
+    {
+        Directory.CreateDirectory(_directory);
+        var started = Path.Combine(_directory, "started.txt");
+        var finished = Path.Combine(_directory, "finished.txt");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Models.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <Target Name="Wait" BeforeTargets="Build">
+                <Touch Files="started.txt" AlwaysCreate="true" />
+                <Exec Command="ping -n 6 127.0.0.1 &gt; NUL" Condition="'$(OS)' == 'Windows_NT'" />
+                <Exec Command="sleep 5" Condition="'$(OS)' != 'Windows_NT'" />
+                <Touch Files="finished.txt" AlwaysCreate="true" />
+              </Target>
+            </Project>
+            """, TestContext.Current.CancellationToken);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var run = new DotnetProjectResolver(TextWriter.Null).ResolveAsync(
+            new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" }, build: true, cancel.Token);
+        for (var waited = 0; !File.Exists(started); waited += 100)
+        {
+            Assert.True(waited < 120_000 && !run.IsCompleted, "The build did not reach the target.");
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        // Left running, the build would write the file after five seconds.
+        await Task.Delay(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        Assert.False(File.Exists(finished));
+    }
+
     [Fact]
     public async Task BuildsTheProject_AndFindsItsAssemblyAndSources()
     {
