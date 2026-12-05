@@ -142,6 +142,37 @@ public class RunnerTests : IDisposable
         Assert.Contains("1 finding can be fixed in 1 file. Nothing was written (--dry-run).", output);
     }
 
+    // A dry run writes nothing, so it exits as validate does on the same models. With DVS010 left out, the one
+    // finding is a fixable warning: with --warnings-as-errors it fails the models, and the dry run exited with 0, from
+    // the findings it could not fix, so a CI step that ran it let them through (#268).
+    [Theory]
+    [InlineData(false, new string[0])]
+    [InlineData(false, new[] { "DVS010" })]
+    [InlineData(true, new[] { "DVS010" })]
+    [InlineData(true, new[] { "DVS010", "DVS040" })]
+    public async Task Fix_DryRun_ExitsAsValidateDoes(bool warningsAsErrors, string[] ignore)
+    {
+        var settings = Settings(true, ignore) with { WarningsAsErrors = warningsAsErrors };
+
+        var validate = await Runner().ValidateAsync(settings, Ct);
+        var dryRun = await Runner().FixAsync(settings, Ct);
+
+        Assert.Equal(validate, dryRun);
+        Assert.Equal(Source.ReplaceLineEndings("\n"), await File.ReadAllTextAsync(_source, Ct));
+    }
+
+    [Fact]
+    public async Task Fix_DryRun_FailsOnAFixableFindingThatFailsTheModels()
+    {
+        var settings = Settings(true, "DVS010") with { WarningsAsErrors = true };
+
+        Assert.Equal(ExitCodes.Findings, await Runner().FixAsync(settings, Ct));
+        Assert.Equal(ExitCodes.Success, await Runner().FixAsync(settings with { WarningsAsErrors = false }, Ct));
+
+        // The real run makes the fix, and what it leaves passes.
+        Assert.Equal(ExitCodes.Success, await Runner().FixAsync(settings with { DryRun = false }, Ct));
+    }
+
     [Fact]
     public async Task Fix_HoldsBackAFileWhoseEditIsWrong_UnlessForced()
     {

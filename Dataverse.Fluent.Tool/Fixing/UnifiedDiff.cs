@@ -33,21 +33,45 @@ internal static class UnifiedDiff
             var end = Math.Min(edits.Count, last + Context + 1);
             var hunk = edits.GetRange(start, end - start);
             var preceding = edits.Take(start).ToList();
-            var oldStart = preceding.Count(e => e.Kind != '+') + 1;
-            var newStart = preceding.Count(e => e.Kind != '-') + 1;
+            var oldCount = hunk.Count(e => e.Kind != '+');
+            var newCount = hunk.Count(e => e.Kind != '-');
 
-            text.Append(CultureInfo.InvariantCulture, $"@@ -{oldStart},{hunk.Count(e => e.Kind != '+')} +{newStart},{hunk.Count(e => e.Kind != '-')} @@\n");
+            // A side with no lines in the hunk is numbered from the line before it, as git does (-0,0 for an empty file).
+            var oldStart = preceding.Count(e => e.Kind != '+') + (oldCount == 0 ? 0 : 1);
+            var newStart = preceding.Count(e => e.Kind != '-') + (newCount == 0 ? 0 : 1);
+
+            text.Append(CultureInfo.InvariantCulture, $"@@ -{Range(oldStart, oldCount)} +{Range(newStart, newCount)} @@\n");
             foreach (var (kind, line) in hunk)
-                text.Append(kind).Append(line).Append('\n');
+            {
+                if (line.EndsWith(NoNewline))
+                    text.Append(kind).Append(line[..^1]).Append("\n\\ No newline at end of file\n");
+                else
+                    text.Append(kind).Append(line).Append('\n');
+            }
         }
 
         return text.ToString();
     }
 
+    // A side of a hunk header, as git writes it: the count is left out when it is 1.
+    private static string Range(int start, int count)
+        => count == 1 ? start.ToString(CultureInfo.InvariantCulture) : string.Create(CultureInfo.InvariantCulture, $"{start},{count}");
+
+    // Marks the last line of a file that does not end with a line break. Part of the line when lines are compared, so
+    // that a last line that gains or loses its line break is a change, as git shows it (#268).
+    private const char NoNewline = '\0';
+
     private static string[] Lines(string text)
     {
+        if (text.Length == 0)
+            return [];
+
         var lines = text.ReplaceLineEndings("\n").Split('\n');
-        return lines.Length > 0 && lines[^1].Length == 0 ? lines[..^1] : lines;
+        if (lines[^1].Length == 0)
+            return lines[..^1];
+
+        lines[^1] += NoNewline;
+        return lines;
     }
 
     // The longest common subsequence of lines, walked into ' ', '-' and '+' edits (removals before additions).

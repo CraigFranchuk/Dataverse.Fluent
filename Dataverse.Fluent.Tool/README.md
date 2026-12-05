@@ -35,7 +35,7 @@ tool could not run. That makes `validate` a CI step. The three codes mean the sa
 | Code | `validate` | `fix` | `scaffold` |
 | --- | --- | --- | --- |
 | 0 | No errors | No errors are left after the fixes | Every model and property was matched |
-| 1 | Errors (or warnings, with `--warnings-as-errors`) | Errors are left that need a decision | A model or property matched nothing |
+| 1 | Errors (or warnings, with `--warnings-as-errors`) | Errors are left that need a decision; with `--dry-run`, as `validate` | A model or property matched nothing |
 | 2 | The tool could not run | The tool could not run, or a file was held back | The tool could not run, or a file was held back |
 
 "Could not run" covers arguments that do not parse (an unknown option, a missing value), a build that failed, no
@@ -66,7 +66,10 @@ dataverse-fluent fix src/MyApp/MyApp.csproj --url https://yourorg.crm.dynamics.c
 
 It changes only string-literal attribute arguments, and puts each new attribute on its own line with the indentation of
 the code around it (or next to them, when a property's attributes are written on the property's own line). It keeps each file's encoding and line endings. `--dry-run` prints the changes as a diff and writes
-nothing. A finding that needs a decision, such as a column that does not exist or a property whose type must change, is
+nothing. Since the models are left as they were, it exits as `validate` would on them: with 1 for an error, fixable or
+not, and for a warning with `--warnings-as-errors`. The diff is laid out as `git diff` lays it out, with `\ No newline
+at end of file` where a file has none; like `git diff`, it shows each line with `\n` and does not show the file's
+encoding, both of which a real run keeps as they are. A finding that needs a decision, such as a column that does not exist or a property whose type must change, is
 listed for you to change by hand.
 
 ## Scaffold

@@ -1189,6 +1189,24 @@ public class ScaffoldTests : IDisposable
         Assert.Contains("public string New_Colours", kept);
     }
 
+    // The dry run printed the model and exited with 0, where the real run refuses and exits with 2 (#268).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScaffoldTable_OntoAFileThatExists_IsRefused_InADryRunToo(bool dryRun)
+    {
+        var settings = TableSettings("Existing.cs", "title") with { DryRun = dryRun };
+        await File.WriteAllTextAsync(settings.Output!, "// mine", Ct);
+        using var errors = new StringWriter();
+
+        var exit = await new ToolRunner(_output, errors, new Sources(), _ => _environment.Transport).ScaffoldAsync(settings, Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.StartsWith($"error: '{settings.Output}' exists.", errors.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("public class", _output.ToString(), StringComparison.Ordinal);
+        Assert.Equal("// mine", await File.ReadAllTextAsync(settings.Output!, Ct));
+    }
+
     [Fact]
     public async Task ScaffoldTable_WritesAMultiSelectChoice_AsAList()
     {
