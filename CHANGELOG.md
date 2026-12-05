@@ -1338,6 +1338,10 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   tool now stops on a project built against another major version, as it did on a newer one, with the command that
   installs the tool of the project's version. A run on a project built against an older version of the same major
   starts by naming both versions. (#274)
+- Docs: the README said `--force` was for `fix` only (`scaffold` takes it too) and that `fix` changes only string-literal
+  arguments (it also rewrites `[DataverseReadOnly]`, replaces a mapping by a lookup's `_x_value` name, and with
+  `--change-types` a type). It now gives the exit codes of `fix`, `fix --dry-run` and `scaffold` as well as
+  `validate`'s, says that `fix --no-build` does not rebuild or check again, and that a solution file is not read. (#275)
 
 ### Dataverse.Fluent
 
