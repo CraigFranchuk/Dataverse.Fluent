@@ -1313,6 +1313,9 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   not fix, so with every error fixable it exited with 0 although the models were still wrong. (#268)
 - Fixed: the diff `fix --dry-run` and `scaffold --dry-run` print left out git's `\ No newline at end of file`, so a
   file without a final newline looked as if the tool would add one. (#268)
+- Fixed: the diff compared the whole of a file before and after its edits, in memory that grew with the square of the
+  distance between the first and the last edit: 138 MB for a 6,000-line file edited near each end. It is now built
+  from the edits, comparing only the lines they touch. (#269)
 
 ### Dataverse.Fluent
 

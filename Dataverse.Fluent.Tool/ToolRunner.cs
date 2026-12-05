@@ -82,7 +82,7 @@ internal sealed class ToolRunner(
             if (settings.DryRun)
             {
                 foreach (var file in plan.Changed)
-                    output.Write(UnifiedDiff.Create(ReportWriter.Relative(file.Path, baseDirectory).Replace('\\', '/'), file.Text.ToString(), file.Edited().ToString()));
+                    output.Write(file.Diff(ReportWriter.Relative(file.Path, baseDirectory)));
                 if (plan.Changed.Any())
                     output.WriteLine();
                 WarnOfFilesThatCannotBeWritten(plan.Changed);
@@ -178,7 +178,7 @@ internal sealed class ToolRunner(
         if (settings.DryRun)
         {
             foreach (var file in result.Changed)
-                output.Write(UnifiedDiff.Create(ReportWriter.Relative(file.Path, baseDirectory).Replace('\\', '/'), file.Text.ToString(), file.Edited().ToString()));
+                output.Write(file.Diff(ReportWriter.Relative(file.Path, baseDirectory)));
             if (result.Changed.Any())
                 output.WriteLine();
             WarnOfFilesThatCannotBeWritten(result.Changed);
@@ -331,7 +331,7 @@ internal sealed class ToolRunner(
             }
 
             output.WriteLine($"error: the edit planned for {name} is wrong: {problem}. The file is left as it is:");
-            output.Write(UnifiedDiff.Create(name.Replace('\\', '/'), file.Text.ToString(), file.Edited().ToString()));
+            output.Write(file.Diff(name));
             output.WriteLine("This is a fault in the tool, not in the model: please report it with the diff above. --force writes the file anyway.");
 
             file.Changes.Clear();
