@@ -42,7 +42,7 @@ internal static class ReportWriter
     {
         foreach (var group in plan.Outcomes.Where(o => o.Applied).GroupBy(o => o.File!))
         {
-            output.WriteLine(Relative(group.Key, baseDirectory));
+            output.WriteLine(Heading(group.Key, baseDirectory));
             foreach (var outcome in group)
                 output.WriteLine($"  {outcome.Finding.Location}  {outcome.Finding.Code}  {outcome.Finding.Fix!.Description}");
         }
@@ -57,8 +57,20 @@ internal static class ReportWriter
         }
     }
 
+    /// <summary>
+    /// A file as the report names it: relative to the project's folder, or by its full path when it is outside it (a
+    /// linked file, which other projects can share).
+    /// </summary>
     public static string Relative(string path, string? baseDirectory)
-        => baseDirectory is null ? path : Path.GetRelativePath(baseDirectory, path);
+    {
+        if (baseDirectory is null)
+            return path;
+        return SourceFile.IsInside(path, baseDirectory) ? Path.GetRelativePath(baseDirectory, path) : Path.GetFullPath(path);
+    }
+
+    /// <summary>The line that heads the changes to a file: its name, and a note when it is outside the project's folder (#273).</summary>
+    public static string Heading(string path, string? baseDirectory)
+        => baseDirectory is null || SourceFile.IsInside(path, baseDirectory) ? Relative(path, baseDirectory) : $"{Path.GetFullPath(path)}  (outside the project's folder)";
 
     private static string Label(SchemaSeverity severity) => severity switch
     {

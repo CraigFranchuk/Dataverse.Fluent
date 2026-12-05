@@ -26,7 +26,9 @@ internal sealed record ProjectOutput(string AssemblyPath, IReadOnlyList<string> 
 /// otherwise <see langword="null"/>.</param>
 /// <param name="ParseOptions">The preprocessor symbols and language version the source is compiled with, for the
 /// framework and configuration that were read: they decide which branch of an <c>#if</c> is the code.</param>
-internal sealed record ProjectSources(IReadOnlyList<string> SourceFiles, NullableContextOptions Nullable, IReadOnlyList<string> GlobalUsings, string? Framework = null, CSharpParseOptions? ParseOptions = null);
+/// <param name="PackageFolders">The folders the project's NuGet packages are restored to: a package's source file in one
+/// is not edited.</param>
+internal sealed record ProjectSources(IReadOnlyList<string> SourceFiles, NullableContextOptions Nullable, IReadOnlyList<string> GlobalUsings, string? Framework = null, CSharpParseOptions? ParseOptions = null, IReadOnlyList<string>? PackageFolders = null);
 
 /// <summary>Builds a project and finds its output, or takes a built assembly as it is.</summary>
 internal interface IProjectResolver
@@ -107,7 +109,7 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
         // A multi-targeted project can set these per framework: they are read for its first, like the assembly.
         var (properties, first) = await EvaluateAsync(project, settings.Configuration, settings.Framework, ct).ConfigureAwait(false);
 
-        return new ProjectSources(Sources(project, properties), Nullable((string?)properties["Properties"]?["Nullable"]), GlobalUsings(properties), first, ParseOptions(properties));
+        return new ProjectSources(Sources(project, properties), Nullable((string?)properties["Properties"]?["Nullable"]), GlobalUsings(properties), first, ParseOptions(properties), PackageFolders(properties));
     }
 
     /// <summary>The <c>Nullable</c> property as the compiler reads it: <c>annotations</c> and <c>warnings</c> are not off (#266).</summary>

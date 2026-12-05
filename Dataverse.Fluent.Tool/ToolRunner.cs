@@ -51,7 +51,7 @@ internal sealed class ToolRunner(
             // An attribute or a type that a fix writes is qualified unless its namespace is imported, perhaps by the
             // project (<Using Include="Dataverse.Fluent" />, implicit usings), which is not in the source.
             var sources = await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false);
-            var fixer = SourceFixer.Load(project.SourceFiles, sources.GlobalUsings, project.ParseOptions);
+            var fixer = SourceFixer.Load(project.SourceFiles, sources.GlobalUsings, project.ParseOptions, project.PackageFolders);
             var plan = fixer.Plan(report.Findings, settings.ChangeTypes);
             var baseDirectory = BaseDirectory(settings);
 
@@ -141,7 +141,7 @@ internal sealed class ToolRunner(
     private async Task<int> ScaffoldProjectAsync(ToolSettings settings, CancellationToken ct)
     {
         var sources = await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false);
-        var files = sources.SourceFiles.Select(f => SourceFile.Read(f, sources.ParseOptions)).ToList();
+        var files = sources.SourceFiles.Select(f => SourceFile.Read(f, sources.ParseOptions, sources.PackageFolders)).ToList();
         if (sources.Framework is { } framework)
             output.WriteLine($"Reading the project for {framework}, its first target framework. Source that only another framework compiles is not read: name it with --framework.");
         output.WriteLine($"Scaffolding from {settings.WebApiUrl}...");
@@ -179,7 +179,7 @@ internal sealed class ToolRunner(
 
         foreach (var group in changes.GroupBy(c => c.File))
         {
-            output.WriteLine(ReportWriter.Relative(group.Key, baseDirectory));
+            output.WriteLine(ReportWriter.Heading(group.Key, baseDirectory));
             foreach (var change in group)
                 output.WriteLine($"  {change.Location}  {change.Description}");
         }

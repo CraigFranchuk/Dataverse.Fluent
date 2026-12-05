@@ -144,6 +144,7 @@ internal sealed class ModelScaffolder(
         var candidates = new List<(ModelProperty Declared, ClassifiedProperty Classified)>();
         var left = new List<ScaffoldSkip>();
         var shared = new List<(INamedTypeSymbol Base, List<string> Properties)>();
+        var notEditable = new List<(TypeDeclarationSyntax Declaring, string Reason, List<string> Properties)>();
         foreach (var declared in ModelSemantics.Properties(symbol))
         {
             var property = declared.Property;
@@ -162,6 +163,13 @@ internal sealed class ModelScaffolder(
                         shared.Add((@base, []));
                     shared[^1].Properties.Add(name);
                 }
+                else if (_files[property.SyntaxTree].NotEditableBecause is { } reason)
+                {
+                    // A generated file, or a package's: listed, not filled in (#273).
+                    if (notEditable.Count == 0 || notEditable[^1].Declaring != declared.Declaring)
+                        notEditable.Add((declared.Declaring, reason, []));
+                    notEditable[^1].Properties.Add(name);
+                }
                 else if (_taken.Add((property.SyntaxTree, property.SpanStart)))
                 {
                     candidates.Add((declared, classified));
@@ -178,6 +186,9 @@ internal sealed class ModelScaffolder(
             left.Add(new ScaffoldSkip(@base.Name,
                 $"{string.Join(", ", properties)}: inherited by models of different tables ({string.Join(", ", _tables[@base])}), which can need different mappings"));
         }
+
+        foreach (var (declaring, reason, properties) in notEditable)
+            left.Add(new ScaffoldSkip(declaring.Identifier.ValueText, $"{string.Join(", ", properties)}: {reason}"));
 
         // The positional parameters of a record are properties to the library. Scaffold edits property declarations,
         // so they are listed, not filled in.
@@ -209,7 +220,12 @@ internal sealed class ModelScaffolder(
         }
 
         if (logicalName is not null && !string.Equals(entitySet, model.EntitySet, StringComparison.Ordinal))
-            SetEntitySet(file, attribute, className, entitySet, model.EntitySet!);
+        {
+            if (file.NotEditableBecause is { } reason)
+                left.Add(new ScaffoldSkip(className, $"its entity set \"{model.EntitySet}\" was not written: {reason}"));
+            else
+                SetEntitySet(file, attribute, className, entitySet, model.EntitySet!);
+        }
 
         // A line about a base class is the same for each model that inherits from it: once is enough.
         _skipped.AddRange(left.Where(l => !_skipped.Contains(l)));
