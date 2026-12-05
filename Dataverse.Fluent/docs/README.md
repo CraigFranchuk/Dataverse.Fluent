@@ -1,6 +1,7 @@
 # Documentation
 
-Start with the [package README](../README.md) for installation and the quick start.
+Start with the [package README](../README.md) for installation and the quick start. Upgrading from 1.x? See
+[Migrating to 2.0](MIGRATING_TO_2.0.md).
 
 ## Fundamentals
 

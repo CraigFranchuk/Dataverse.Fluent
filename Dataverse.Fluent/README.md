@@ -28,6 +28,9 @@ dotnet add package Dataverse.Fluent
 The client authenticates with any Azure `TokenCredential` or with a delegate that returns a bearer token. To use
 `DefaultAzureCredential` or managed identity, also add `Azure.Identity`.
 
+Upgrading from 1.x? [Migrating to 2.0](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/MIGRATING_TO_2.0.md)
+lists every breaking change, with the code before and after.
+
 ## Quick start
 
 ### Create a client
@@ -631,6 +634,7 @@ be sent through `client.Transport`.
 | Guide | Covers |
 |-------|--------|
 | [Getting Started](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/GETTING_STARTED.md) | App registration, authentication, a first program |
+| [Migrating to 2.0](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/MIGRATING_TO_2.0.md) | Every breaking change from 1.x, with the code before and after |
 | [API Reference](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/API_REFERENCE.md) | Entry points and builders |
 | [Best Practices](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/BEST_PRACTICES.md) | Production guidance |
 | [Design Philosophy](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/DESIGN_PHILOSOPHY.md) | Why there is no metadata dependency |

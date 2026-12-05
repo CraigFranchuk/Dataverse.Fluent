@@ -6,6 +6,20 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ## Unreleased
 
+2.0 makes each call do what it says: a request 1.x would have sent wrong, or that Dataverse refuses, fails when it is
+built, with a message saying what to do. Every package has breaking changes; **[Migrating to
+2.0](Dataverse.Fluent/docs/MIGRATING_TO_2.0.md) lists each one with the code before and after.**
+
+- `IDataverseClient` has `Action`, `Bulk` and `WithOptions` as members, and `WithOptions` can turn an option off.
+- Expands nest to any depth, and `ExpandBuilder` and `CollectionExpandBuilder` offer only what Dataverse accepts.
+- The mapping is what the client sends: computed and `[JsonExtensionData]` properties are left out, and a property
+  that holds an unmapped class throws.
+- Deep inserts create the records on navigation properties; each batch result has an `Outcome`.
+- Sales: action parameters are `required`, records are `DataverseReference`s, and state and status are nullable.
+- Testing: routes match paths as Dataverse does, with case, `*` within a segment and `**` across segments.
+- Schema and the tool: new findings (DVS004, DVS017, DVS018, DVS042, DVS043), `fix --change-types`, safer `fix` and
+  `scaffold`, and a tool that refuses a project built against another major version.
+
 ### Dataverse.Fluent
 
 - Docs: resolver registration is startup-only ([#307](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/307)).
@@ -51,15 +65,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   now left out like any other read-only or excluded property, in `SetFrom`, batches, bulk operations and deep inserts.
   A lookup that is written still throws: at `SetFrom` when no operation leaves it out, and otherwise when the operation
   that sends it is built.
-- Changed (**breaking**): a property that holds a class, or a collection of one, must hold a type mapped to a table
+- **Breaking:** a property that holds a class, or a collection of one, must hold a type mapped to a table
   ([#23](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/23)). A related record whose type had no
   `[DataverseEntity]`, `[EntitySet]` or resolver mapping was treated as a column: `SelectAll()` selected it, and
-  `SetFrom`, batches and bulk operations wrote it as a nested object, which on a create is a deep insert of the
-  related record. Such a model, and a property that is a dictionary, now throw `InvalidOperationException` when the
-  type is first used, naming the property and the type: map the related type, or mark the property `[JsonIgnore]`.
-  This also applies to typed `Expand(x => x.Navigation)` and `WithRelated`, which accepted an unmapped related type.
-  `string`, `byte[]`, collections of values such as `List<int>`, and `object`, `JsonElement`, `JsonDocument` and
-  `JsonNode` for a column read as raw JSON are unchanged. The schema validator reports the error as DVS003.
+  `SetFrom`, batches and bulk operations wrote it as a nested object, which on a create is a deep insert of the related
+  record. Such a model, and a property that is a dictionary, now throw `InvalidOperationException` when the type is
+  first used, naming the property and the type: map the related type, or mark the property `[JsonIgnore]`. This also
+  applies to typed `Expand(x => x.Navigation)` and `WithRelated`, which accepted an unmapped related type. `string`,
+  `byte[]`, collections of values such as `List<int>`, and `object`, `JsonElement`, `JsonDocument` and `JsonNode` for a
+  column read as raw JSON are unchanged. The schema validator reports the error as DVS003.
 - Fixed: a `[JsonExtensionData]` property was mapped as a column
   ([#24](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/24)). `SelectAll()` requested it by its property
   name, and a record read and sent back with `SetFrom`, a batch or a bulk operation wrote everything it had captured:
@@ -81,7 +95,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   property". It is now read; the lookup's ID and table fill the property through its `init` accessor. A lookup set
   only by a constructor, with no `set` or `init` accessor, cannot be filled from a response and now throws an
   `InvalidOperationException` that names the property, instead of the same constructor error.
-- Changed (**breaking**): `DataverseEntityMapping` now describes exactly what the client sends
+- **Breaking:** `DataverseEntityMapping` now describes exactly what the client sends
   ([#27](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/27)).
   - A field, or a property that is not public, marked `[JsonInclude]` was read and written by System.Text.Json but
     left out of the mapping, `SelectAll()` and read-only filtering. Such a model now throws
@@ -105,14 +119,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `[JsonRequired]` is still enforced, now also on a polymorphic lookup, whose ID the response must then contain. Types
   that are not mapped to a table, such as action and function responses, keep `required` as System.Text.Json applies
   it.
-- Changed (**breaking**): a property with no `set` or `init` accessor is no longer a column
-  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)). A computed property such as
-  `public string Display => First + "!";` was requested by `SelectAll()` (`$select=...,display`) and written by
-  `SetFrom`, batches and bulk operations, though no response can fill it. It is now ignored, and `Set` on it throws
-  `ArgumentException`. It is still a column when a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
-  `[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or when the constructor System.Text.Json creates the
-  type with takes it, as in an immutable class. The `dataverse-fluent scaffold` command no longer lists such a property
-  as left for `validate`.
+- **Breaking:** a property with no `set` or `init` accessor is no longer a column
+  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)). A computed property such as `public string
+  Display => First + "!";` was requested by `SelectAll()` (`$select=...,display`) and written by `SetFrom`, batches and
+  bulk operations, though no response can fill it. It is now ignored, and `Set` on it throws `ArgumentException`. It is
+  still a column when a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`, `[DataverseLookup]`,
+  `[JsonInclude]`) or a resolver names it, or when the constructor System.Text.Json creates the type with takes it, as
+  in an immutable class. The `dataverse-fluent scaffold` command no longer lists such a property as left for `validate`.
 - Fixed: `SetFrom`, batches, bulk operations and deep inserts wrote the default of an unset `Guid` or date, which
   Dataverse rejects ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). A new record whose
   non-nullable `Guid` key was not set or marked read-only failed to create with 400 "Expected non-empty Guid."
@@ -511,8 +524,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   selected twice was sent twice, so `.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => a.Revenue)` returned
   only the revenue. `ReturnRepresentation()`, `ReturnRepresentation(false)` and `ReturnMinimal()` still clear the
   selection: between them and a selector call, the last call wins.
-- Fixed (**breaking**): an ETag given to `WithETag` could be silently left out, so a write meant to be conditional
-  overwrote a concurrent change ([#135](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/135)).
+- **Breaking:** an ETag given to `WithETag` is no longer silently left out, which let a write meant to be conditional
+  overwrite a concurrent change ([#135](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/135)).
   - `WithETag` throws `ArgumentException` for a null, empty or whitespace ETag. `UpdateAsync` sent `If-Match: *` for
     one, so `WithETag(read.ETag!)` with an ETag that was never read made the update unconditional.
   - `UpsertAsync` and `ToUpsertRequest` throw `InvalidOperationException` when `WithETag` was called. `Upsert` and
@@ -537,7 +550,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     ([#155](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/155)). A bulk call given a null record, a record
     without its key, or two records with the same key can be made again on the same builder with corrected records. A
     function call whose enum parameter has no member to send can be made again once the parameter is corrected.
-- Fixed (**breaking**): a deep insert silently left out related records it was given
+- **Breaking:** a deep insert no longer silently leaves out related records it is given
   ([#138](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/138)). This affects `DeepInsert(...)` and
   `BatchBuilder.AddDeepInsert`.
   - A second `WithRelated` for one collection-valued relationship replaced the first, so its records were never
@@ -554,7 +567,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `ArgumentException`; Dataverse rejected the payload with HTTP 400. A record that holds its own parent, directly or
     further down, throws too.
   - Checked against Dataverse on 2026-12-02: records two levels down are created and linked to their own parents.
-- Fixed (**breaking**): `AssociationBuilder` did not tie the source, the relationship and the target together
+- **Breaking:** `AssociationBuilder` ties the source, the relationship and the target together, which it did not
   ([#139](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/139)).
   - A single-valued disassociate (`ViaSingleValued(...).DisassociateAsync()`) required `To(...)`, although the request,
     `DELETE {source}/{navigation}/$ref`, names no target, and it clears the lookup whichever record it holds. It now
@@ -567,7 +580,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     contact's relationship on an account. Replace `.From<Account>(id).Via<Account>(a => a.Contacts)` with
     `.From<Account>(id).Via(a => a.Contacts)`. A source given by entity set name takes `Via(string)` or
     `ViaSingleValued(string)`, as before.
-- Fixed (**breaking**): smaller defects in the write builders' requests
+- **Breaking:** smaller defects in the write builders' requests are fixed
   ([#144](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/144)). Each was checked on 2026-12-02.
   - **`WithPrefer` throws `ArgumentException` for a `return=` preference**, on `Entity<T>()` and its read and write
     stages and on `DeepInsert()`. `ReturnRepresentation(a => new { a.Name }).WithPrefer("return=minimal")` sent
@@ -582,7 +595,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   - `Annotation().Regarding<T>()` keeps the documented convention for a type without a mapped logical name (the
     lowercased type name, as for FetchXML and bulk operations). Its documentation now says so, and that a wrong name
     fails with HTTP 400 naming the undeclared `objectid_` property.
-- Fixed (**breaking**): a value set explicitly before `SetFrom` could be lost
+- **Breaking:** a value set explicitly before `SetFrom` is no longer lost
   ([#142](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/142)). `SetFrom` copied over it, and for a
   `[DataverseReadOnly]` property then left it out of the request, so `Set("createdon", x).SetFrom(account)` sent no
   `createdon` when `account` held one, and sent `x` when it did not. **`SetFrom` no longer copies over a property set
@@ -595,9 +608,9 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `ToDeleteRequest(etag)` send the ETag as `If-Match`; Dataverse then deletes nothing, with 412, when the record has
   changed since it was read (checked on 2026-12-02, directly and in a batch). A null, empty or whitespace ETag throws
   `ArgumentException`. `DeleteAsync()` and `ToDeleteRequest()` are unchanged.
-- Fixed (**breaking**): `Annotation()` dropped attachments and changes it was given, could not clear a field, and held
-  a streamed file in memory more than once ([#140](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/140)). Each
-  Dataverse behaviour below was checked on 2026-12-02.
+- **Breaking:** `Annotation()` no longer drops attachments and changes it is given, can clear a field, and holds a
+  streamed file in memory once ([#140](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/140)). Each Dataverse
+  behaviour below was checked on 2026-12-02.
   - `WithFile` throws `ArgumentException` for an empty or whitespace file name. Before, it accepted one and the file was
     silently not sent. A directory in the name is dropped, so `C:\docs\report.pdf` is sent as `report.pdf`; Dataverse
     stored it as `Cdocsreport.pdf`. An empty file is sent, and Dataverse keeps it with a size of 0.
@@ -661,8 +674,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   (Dataverse may or may not have applied it), and the rest are `NotSent`. An existing
   `catch (OperationCanceledException)` still catches it.
 
-- Changed (**breaking**): `BatchResult.ThrowIfAnyFailed()` always throws `BatchOperationException`, and each result
-  says what happened to its operation ([#158](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/158)).
+- **Breaking:** `BatchResult.ThrowIfAnyFailed()` always throws `BatchOperationException`, and each result says what
+  happened to its operation ([#158](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/158)).
   - It threw `DataverseException` when exactly one result was not 2xx and `BatchOperationException` otherwise. Rolled
     back and not-executed operations counted, so one rejected operation in a changeset of several, or anywhere but
     last without `ContinueOnError()`, threw the aggregate, and a `catch (DataverseException)` silently missed it.
@@ -692,21 +705,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     changeset. Dataverse does name the operation (checked 2026-12-02), so this affects only a response another
     service or a test double produces.
 
-- Fixed (**breaking**): `BatchBuilder.AddRetrieve<T>(id, "name", "revenue")` read its first column as the entity set
-  ([#160](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/160)). The signature was
-  `AddRetrieve<T>(Guid id, string? entitySet = null, params string[] select)`, so the call compiled, sent
-  `GET name(<id>)?$select=revenue` and failed at the server. It is now `AddRetrieve<T>(Guid id, params string[] select)`,
-  and the entity set, when it is not the type's own, comes first: `AddRetrieve<T>(string entitySet, Guid id, params
-  string[] select)`, as in `AddDelete(entitySet, id)`. A blank entity set or column name throws `ArgumentException`.
-  **A call that passed the entity set second, `AddRetrieve<T>(id, "accounts", "name")`, still compiles and now selects
-  a column named `accounts`: move the entity set in front of the ID.** A call that named the
-  `entitySet:` argument no longer compiles; one that named `select:` is unaffected.
+- **Breaking:** `BatchBuilder.AddRetrieve<T>(id, "name", "revenue")` no longer reads its first column as the entity set
+  ([#160](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/160)). The signature was `AddRetrieve<T>(Guid id,
+  string? entitySet = null, params string[] select)`, so the call compiled, sent `GET name(<id>)?$select=revenue` and
+  failed at the server. It is now `AddRetrieve<T>(Guid id, params string[] select)`, and the entity set, when it is not
+  the type's own, comes first: `AddRetrieve<T>(string entitySet, Guid id, params string[] select)`, as in
+  `AddDelete(entitySet, id)`. A blank entity set or column name throws `ArgumentException`. **A call that passed the
+  entity set second, `AddRetrieve<T>(id, "accounts", "name")`, still compiles and now selects a column named `accounts`:
+  move the entity set in front of the ID.** A call that named the `entitySet:` argument no longer compiles; one that
+  named `select:` is unaffected.
 
-- Fixed (**breaking**): `Bulk<T>()` serialized each chunk's records just before sending it, so a record that could
-  not be serialized (a lookup that cannot be bound, a getter that throws) failed its own chunk after the chunks before
-  it had been written ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). Every record is now
-  serialized before the first request: the call throws `ArgumentException` naming the record's index, with the cause
-  as its inner exception, sends nothing and leaves the builder usable. It was a `Failed` chunk before.
+- **Breaking:** a record `Bulk<T>()` cannot serialize (a lookup that cannot be bound, a getter that throws) no longer
+  fails its own chunk after the chunks before it were written: `Bulk<T>()` serialized each chunk's records just before
+  sending it ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). Every record is now serialized
+  before the first request: the call throws `ArgumentException` naming the record's index, with the cause as its inner
+  exception, sends nothing and leaves the builder usable. It was a `Failed` chunk before.
 - Fixed: a `CreateMultiple` response whose `Ids` did not hold one ID per record was reported as `Succeeded`, with
   `SucceededCount` 3 and `Ids.Count` 1 for three records and one ID, which broke "`Ids[i]` is record `StartIndex + i`"
   ([#162](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/162)). The chunk is now `Failed`, with an
@@ -717,8 +730,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   key twice, in `@odata.id` and as the record's own column, which Dataverse rejects on a create. The key columns are
   now left out of each target: Dataverse creates the record with its key set from `@odata.id`.
 
-- Changed (**breaking**): `object` as the response type of an action or a function now gives the response as raw JSON
-  (a `JsonElement`) through every entry point ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)).
+- **Breaking:** `object` as the response type of an action or a function now gives the response as raw JSON (a
+  `JsonElement`) through every entry point ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)).
   `Function<object>(...)` and `Action<TRequest, object>(...)` returned `null` whatever the response held, while
   `Action(name).ExecuteAsync<object>()` returned the `JsonElement`. For an action without a response, use
   `Action<TRequest>(name)` or `Action(name)`.
@@ -726,7 +739,7 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). `Function<List<Queue>>("RetrieveUserQueues")`
   reads the `value` array of the response, and `Function<int>(...)` its `value`; it threw a bare `JsonException`
   before, and needed a wrapper class with a `value` property.
-- Fixed (**breaking**): a response that could not be read as the response type was not reported
+- **Breaking:** a response that cannot be read as the response type is reported
   ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). A body that was not a JSON object returned
   `null`. It now throws `JsonException` that names the operation and the type, as a body that does not fit the type
   does.
@@ -742,9 +755,9 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `WithRequest` honours ([#164](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/164)). Both now send the
   same value.
 
-- Fixed (**breaking**): `Batch().AddCreate<T>(null)` posted `{}` and created a blank record ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)).
-  `AddCreate`, `AddUpdate` and `AddUpsert` now throw `ArgumentNullException` for a `null` entity, as `AddDeepInsert`
-  does.
+- **Breaking:** `Batch().AddCreate<T>(null)` no longer posts `{}` and creates a blank record
+  ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). `AddCreate`, `AddUpdate` and `AddUpsert` now
+  throw `ArgumentNullException` for a `null` entity, as `AddDeepInsert` does.
 - Fixed: `Batch().AddAssociate` wrote a `null` or blank entity set or navigation property into the URL ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). It throws
   `ArgumentException`.
 - Changed: `Batch().ExecuteAsync()` throws `InvalidOperationException` for a batch of more than 1,000 operations,
@@ -757,8 +770,9 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   batch of that one GET now returns its 304 result where it threw `DataverseException`, and a batch that holds other
   operations too throws `InvalidOperationException` before it is sent, asking for `ContinueOnError()`, because their
   results would be lost.
-- Fixed (**breaking**): an operation added to a `BatchBuilder` after `ExecuteAsync` was accepted and never sent ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)).
-  Every `Add*` method now throws `InvalidOperationException` on a consumed builder.
+- **Breaking:** an operation added to a `BatchBuilder` after `ExecuteAsync` is no longer accepted and never sent
+  ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)). Every `Add*` method now throws
+  `InvalidOperationException` on a consumed builder.
 - Added: `FunctionBuilder<TResponse>.ToRequestAsync()`, so a function can be queued in a batch from its builder, as an
   action can ([#165](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/165)): `batch.Add(await client.Function<T>(name).WithParameter(...).ToRequestAsync())`. It is a GET, so it is
   added at the top level of the batch.
@@ -783,10 +797,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   2026-12-03, `QualifyLead` accepts its `SourceCampaignId` in that form and ignores it, while the key form sets the
   campaign. In the Testing package, `FakeDataverseTransport` answers the metadata read with `<logicalname>id` unless a
   route answers it ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)).
-- Changed (**breaking**): `ToRequest()` on `ActionBuilder<TRequest, TResponse>`, `ActionBuilder<TRequest>`,
-  `ActionBuilder` and `FunctionBuilder<TResponse>` is replaced by `ToRequestAsync(ct)` ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)),
-  because a record parameter may need its table's key read before the request can be built. Queue an operation in a
-  batch with `batch.Add(await builder.ToRequestAsync())`. Without a record parameter it sends nothing.
+- **Breaking:** `ToRequest()` on `ActionBuilder<TRequest, TResponse>`, `ActionBuilder<TRequest>`, `ActionBuilder` and
+  `FunctionBuilder<TResponse>` is replaced by `ToRequestAsync(ct)`
+  ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)), because a record parameter may need its
+  table's key read before the request can be built. Queue an operation in a batch with `batch.Add(await
+  builder.ToRequestAsync())`. Without a record parameter it sends nothing.
 - Changed: a model with two properties under one name is rejected with a message that names both
   ([#224](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/224)): *Incident.Title and Incident.Subject are
   both mapped to 'title'. A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].*
@@ -799,69 +814,66 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Sales
 
-- Fixed (**breaking**): a record read without its name columns and written back with `SetFrom` sent `""` over the
+- **Breaking:** a record read without its name columns and written back with `SetFrom` no longer sends `""` over the
   stored names ([#177](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/177)). `Account.Name`,
-  `Contact.FirstName` and `LastName`, `Lead.Subject` and `LastName`, `Opportunity.Name`, `Incident.Title`,
-  `Quote.Name`, `SalesOrder.Name`, `Invoice.Name`, `Product.Name` and `ProductNumber`, and `PriceLevel.Name` were
-  `string` with a `string.Empty` default, so a `$select` that left one out, or a conversion with a partial `columns`
-  list, wrote it back as an empty string: `{"firstname":"","lastname":"","jobtitle":"CEO"}`. They are now `string?`
-  with no default, so an unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as
-  `null`, which the properties already held at runtime; the type now says so. Code that relied on a non-null default
-  gets nullable warnings.
-- Changed (**breaking**): the parameters an action needs are `required` members of its request class
+  `Contact.FirstName` and `LastName`, `Lead.Subject` and `LastName`, `Opportunity.Name`, `Incident.Title`, `Quote.Name`,
+  `SalesOrder.Name`, `Invoice.Name`, `Product.Name` and `ProductNumber`, and `PriceLevel.Name` were `string` with a
+  `string.Empty` default, so a `$select` that left one out, or a conversion with a partial `columns` list, wrote it back
+  as an empty string: `{"firstname":"","lastname":"","jobtitle":"CEO"}`. They are now `string?` with no default, so an
+  unread name is `null` and `SetFrom` leaves it out. Dataverse returns an empty column as `null`, which the properties
+  already held at runtime; the type now says so. Code that relied on a non-null default gets nullable warnings.
+- **Breaking:** the parameters an action needs are `required` members of its request class
   ([#183](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/183)), so a request that leaves one out does not
-  compile. Before, it sent a zero or omitted the parameter: `new WinQuoteRequest()` posted `{"Status":0}`, and
-  `new ConvertSalesOrderToInvoiceRequest()` posted an empty `SalesOrderId`. The members are `Status` on
-  `QualifyLeadRequest`, `WinOpportunityRequest`, `LoseOpportunityRequest`, `CloseIncidentRequest`, `WinQuoteRequest`,
-  `CloseQuoteRequest`, `FulfillSalesOrderRequest` and `CancelSalesOrderRequest`; `QuoteId` and `SalesOrderId` on the
-  two convert requests; the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`),
-  which is no longer nullable; and the ID of the record it closes (`OpportunityId`, `QuoteId`, `SalesOrderId`,
-  `IncidentId`; see [#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). The short overloads already set all of them.
+  compile. Before, it sent a zero or omitted the parameter: `new WinQuoteRequest()` posted `{"Status":0}`, and `new
+  ConvertSalesOrderToInvoiceRequest()` posted an empty `SalesOrderId`. The members are `Status` on `QualifyLeadRequest`,
+  `WinOpportunityRequest`, `LoseOpportunityRequest`, `CloseIncidentRequest`, `WinQuoteRequest`, `CloseQuoteRequest`,
+  `FulfillSalesOrderRequest` and `CancelSalesOrderRequest`; `QuoteId` and `SalesOrderId` on the two convert requests;
+  the close record (`OpportunityClose`, `QuoteClose`, `OrderClose`, `IncidentResolution`), which is no longer nullable;
+  and the ID of the record it closes (`OpportunityId`, `QuoteId`, `SalesOrderId`, `IncidentId`; see
+  [#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). The short overloads already set all of them.
 - Fixed: `AddDynamicsSalesClient()` and `AddKeyedDynamicsSalesClient(name)` replaced a `SalesClient` registered
   before them, and a second call added a second registration
   ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). A derived client registered with
   `services.AddScoped<SalesClient>(...)` was resolved as the base class when the call came after it. Both now add
   their registration only when there is none, so the order does not matter and a second call changes nothing.
-- Removed (**breaking**): the `AddDynamicsSalesClient` and `AddKeyedDynamicsSalesClient` overloads that also
-  registered the Dataverse client (`(baseUrl, tokenProvider)`, `(baseUrl, sp => tokenProvider)`,
-  `(baseUrl, credential)`, `(configure)` and `(name, configure)`)
-  ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). They lagged the core registration: none
-  took `configureResilience` or an `IConfiguration`. Register the Dataverse client with `AddDataverseClient` or
-  `AddKeyedDataverseClient`, with any of their overloads, then call `AddDynamicsSalesClient()` or
-  `AddKeyedDynamicsSalesClient(name)`:
-  `services.AddDataverseClient(url, credential); services.AddDynamicsSalesClient();`.
-- Fixed (**breaking**): `StateCode` and `StatusCode` on every model are nullable enums, and `SetFrom` writes a status
-  reason that is set ([#182](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/182)). Both were non-nullable and
-  marked `[DataverseReadOnly(DataverseOperation.Create)]`, which leaves a property out of creates and updates alike:
-  `new Lead { StatusCode = LeadStatus.Contacted }` was created as New without an error, a record read with a
-  `$select` that left out `statecode` read as `Open` or `Active`, and a new `Product` read as `Active` with the
-  status reason `Draft`. Now an unread state or status reason is `null`. `StatusCode` has no marker, so `SetFrom`
-  sends it on create and update when it is set. `StateCode` is marked `CreateAndUpdate` and is still never sent: it
-  cannot be set on create, and Dataverse rejects even an unchanged `statecode` on a resolved case ("use the
-  CloseIncidentRequest message instead"). Checked against Dataverse on 2026-12-03: a status reason of the state a
-  new record starts in is accepted on create for every table, one of another state is rejected ("3 is not a valid
-  status code for state code LeadState.Open"), and an unchanged one is accepted on update, a won opportunity and a
-  resolved case included. Code that compares or casts these properties as non-nullable needs `?.Value` or a nullable
-  type, such as `new OpportunityStatus?[] { ... }.Contains(o.StatusCode)` in a filter. `Product.PriceLevelId` keeps
-  its marker, because Dataverse accepts it only once the product exists; its documentation now says to set it with
-  `Set`.
-- Fixed (**breaking**): `ConvertQuoteToSalesOrderAsync` and `ConvertSalesOrderToInvoiceAsync` returned a blank
-  `SalesOrder` or `Invoice` when the response held no record (no body, or `{}`)
+- **Breaking:** the `AddDynamicsSalesClient` and `AddKeyedDynamicsSalesClient` overloads that also registered the
+  Dataverse client (`(baseUrl, tokenProvider)`, `(baseUrl, sp => tokenProvider)`, `(baseUrl, credential)`, `(configure)`
+  and `(name, configure)`) are removed ([#184](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/184)). They
+  lagged the core registration: none took `configureResilience` or an `IConfiguration`. Register the Dataverse client
+  with `AddDataverseClient` or `AddKeyedDataverseClient`, with any of their overloads, then call
+  `AddDynamicsSalesClient()` or `AddKeyedDynamicsSalesClient(name)`: `services.AddDataverseClient(url, credential);
+  services.AddDynamicsSalesClient();`.
+- **Breaking:** `StateCode` and `StatusCode` on every model are nullable enums, and `SetFrom` writes a status reason
+  that is set ([#182](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/182)). Both were non-nullable and marked
+  `[DataverseReadOnly(DataverseOperation.Create)]`, which leaves a property out of creates and updates alike: `new Lead
+  { StatusCode = LeadStatus.Contacted }` was created as New without an error, a record read with a `$select` that left
+  out `statecode` read as `Open` or `Active`, and a new `Product` read as `Active` with the status reason `Draft`. Now
+  an unread state or status reason is `null`. `StatusCode` has no marker, so `SetFrom` sends it on create and update
+  when it is set. `StateCode` is marked `CreateAndUpdate` and is still never sent: it cannot be set on create, and
+  Dataverse rejects even an unchanged `statecode` on a resolved case ("use the CloseIncidentRequest message instead").
+  Checked against Dataverse on 2026-12-03: a status reason of the state a new record starts in is accepted on create for
+  every table, one of another state is rejected ("3 is not a valid status code for state code LeadState.Open"), and an
+  unchanged one is accepted on update, a won opportunity and a resolved case included. Code that compares or casts these
+  properties as non-nullable needs `?.Value` or a nullable type, such as `new OpportunityStatus?[] { ...
+  }.Contains(o.StatusCode)` in a filter. `Product.PriceLevelId` keeps its marker, because Dataverse accepts it only once
+  the product exists; its documentation now says to set it with `Set`.
+- **Breaking:** `ConvertQuoteToSalesOrderAsync` and `ConvertSalesOrderToInvoiceAsync` no longer return a blank
+  `SalesOrder` or `Invoice` when the response holds no record (no body, or `{}`)
   ([#181](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/181)). The call looked successful, and the next step
   sent its empty ID: `ConvertSalesOrderToInvoice {"SalesOrderId":"00000000-0000-0000-0000-000000000000"}`. They now
-  throw `JsonException` naming the action: *The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder:
-  it holds no record.*
-- Changed (**breaking**): `CalculatePriceRequest.Target` is a required `DataverseReference`, and
-  `CalculatePriceTarget` is removed ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The
-  target could name only an opportunity or a quote, and its `@odata.type` defaulted to `""`, which Dataverse rejects
-  ("A type named '' could not be resolved"). `CalculatePriceAsync` now names any record, such as
-  `DataverseReference.To<SalesOrder>(id)` or `DataverseReference.To<Invoice>(id)`. Added
-  `CalculatePriceRequest.ParentId`, the record a product line belongs to, which the action's metadata has. The
-  documentation said the action is bound; it is unbound. Checked against Dataverse on 2026-12-03: the request is
-  accepted for an opportunity, a quote, a sales order, an invoice and a quote line. With the system pricing
-  calculation, Dataverse already totals a record when a line changes; the action runs an organisation's custom
-  pricing. `CalculateOpportunityPriceAsync` and `CalculateQuotePriceAsync` send the same request as before.
-- Changed (**breaking**): a record parameter is a `DataverseReference`, and `ActionRecord` is removed
+  throw `JsonException` naming the action: *The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder: it
+  holds no record.*
+- **Breaking:** `CalculatePriceRequest.Target` is a required `DataverseReference`, and `CalculatePriceTarget` is removed
+  ([#180](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/180)). The target could name only an opportunity or a
+  quote, and its `@odata.type` defaulted to `""`, which Dataverse rejects ("A type named '' could not be resolved").
+  `CalculatePriceAsync` now names any record, such as `DataverseReference.To<SalesOrder>(id)` or
+  `DataverseReference.To<Invoice>(id)`. Added `CalculatePriceRequest.ParentId`, the record a product line belongs to,
+  which the action's metadata has. The documentation said the action is bound; it is unbound. Checked against Dataverse
+  on 2026-12-03: the request is accepted for an opportunity, a quote, a sales order, an invoice and a quote line. With
+  the system pricing calculation, Dataverse already totals a record when a line changes; the action runs an
+  organisation's custom pricing. `CalculateOpportunityPriceAsync` and `CalculateQuotePriceAsync` send the same request
+  as before.
+- **Breaking:** a record parameter is a `DataverseReference`, and `ActionRecord` is removed
   ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). `QualifyLeadRequest.OpportunityCustomerId`,
   `OpportunityCurrencyId` and `SourceCampaignId` were a `JsonObject` built with `ActionRecord.Reference`; write
   `DataverseReference.To<Account>(id)` or `new DataverseReference("campaign", id)`. The close records name the record
@@ -873,11 +885,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Added: `ProcessInstanceId` on `QualifyLeadRequest`, `ConvertQuoteToSalesOrderRequest` and
   `ConvertSalesOrderToInvoiceRequest`, the business process flow to carry over to the new record
   ([#196](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/196)). Without it, `QualifyLead` carries over the lead's own flow (checked 2026-12-03).
-- Changed (**breaking**): `QualifyLeadResponse.CreatedEntities` is an `IReadOnlyList<DataverseReference>` that is never
-  `null`, and `CreatedEntityReference` is removed ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). It duplicated `DataverseReference`, and a created record
-  without `@odata.type` or without its `<logicalname>id` key was returned with an empty ID. `QualifyLeadAsync` now
-  throws `JsonException` for one: *The response of 'QualifyLead' cannot be read: the created account has no
-  'accountid'.* `entity.LogicalName` and `entity.Id` read as before; `entity.ODataType` is gone.
+- **Breaking:** `QualifyLeadResponse.CreatedEntities` is an `IReadOnlyList<DataverseReference>` that is never `null`,
+  and `CreatedEntityReference` is removed ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)). It
+  duplicated `DataverseReference`, and a created record without `@odata.type` or without its `<logicalname>id` key was
+  returned with an empty ID. `QualifyLeadAsync` now throws `JsonException` for one: *The response of 'QualifyLead'
+  cannot be read: the created account has no 'accountid'.* `entity.LogicalName` and `entity.Id` read as before;
+  `entity.ODataType` is gone.
 - Added: a `status` parameter on `WinOpportunityAsync`, defaulting to `OpportunityStatus.Won`, as the other short forms
   have ([#185](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/185)), so a won status reason an organisation added needs no request object.
 - Fixed: the `SalesClient` constructor, `QualifyLeadResponse` and most request properties had no XML documentation,
@@ -926,17 +939,17 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   batch or its changeset before it ran ([#206](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/206)), so a
   test of a failure path passed whatever else the code put in the batch. The fake now finds a route for every
   operation before running any, and throws `InvalidOperationException` naming the first that has none.
-- Changed (**breaking**): a route's path pattern is compared with its case
+- **Breaking:** a route's path pattern is compared with its case
   ([#205](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/205)). Routes ignored case, so code that sent
   `Accounts` or `whoami` passed against the fake. Checked on 2026-12-03, Dataverse answers an entity set, function,
   bound function namespace or name, parameter, navigation property or key name in another case with 404 or 400
   (`0x80060888`). A new contract test pins this.
-- Changed (**breaking**): `*` in a route's path pattern matches within one path segment, and the new `**` matches any
-  text including `/` ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). `OnGet("accounts(*)")`,
+- **Breaking:** `*` in a route's path pattern matches within one path segment, and the new `**` matches any text
+  including `/` ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). `OnGet("accounts(*)")`,
   documented for retrieves, also answered a bound function such as
   `accounts(<id>)/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(...)`, and `OnPatch("accounts(*)")` a nested key path,
   so a test passed on a request it had not set up. Use `accounts(*)/**` for anything under a record.
-- Changed (**breaking**): only a route for `$batch` answers a `$batch` request
+- **Breaking:** only a route for `$batch` answers a `$batch` request
   ([#204](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/204)). A wildcard or predicate route set up for other
   requests, such as `OnPost("*")` or `On(r => r.Method == HttpMethod.Post)`, answered the batch whole, and every
   operation was then reported as not executed. Such a route now answers the operations.
@@ -955,11 +968,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)). That is wrong for some tables (a task's key is
   `activityid`), and a table the environment does not have could not be simulated. A route that matches the read now
   answers it and records it; without one the fake still answers `<logicalname>id`, unrecorded.
-- Changed (**breaking**): a `FakeDataverseTransport` created without a base URL has one of its own,
+- **Breaking:** a `FakeDataverseTransport` created without a base URL has one of its own,
   `https://<guid>.fake.crm.dynamics.com/api/data/v9.2`, and `FakeDataverseTransport.DefaultBaseUrl` is removed
   ([#201](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/201)). The library keeps the key it reads for the
-  base URL, so fakes that shared one could see a key another test had set up. Build expected URLs from
-  `fake.BaseUrl`.
+  base URL, so fakes that shared one could see a key another test had set up. Build expected URLs from `fake.BaseUrl`.
 - Fixed: a route that answered with a status that is not a success returned it to the caller as a successful response
   when the request was sent on its own ([#200](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/200)).
   `RespondWithJson(errorBody, HttpStatusCode.NotFound)` made `RetrieveAsync` return a blank record instead of throwing,
@@ -1059,19 +1071,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Fixed: the scaffolder proposed mappings the validator rejects
   ([#226](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/226)). `ScaffoldedProperty.TypeFits` now judges the
   type as it is declared, the way the validator does:
-  - **Changed (breaking):** a value type that is not nullable (`int`, `bool`, `Guid`) does not fit a column or lookup
+  - **Breaking:** a value type that is not nullable (`int`, `bool`, `Guid`) does not fit a column or lookup
     that can be empty (DVS043). Pass the declared type in `ScaffoldProperty.Type`: `typeof(int?)` for `int?`. The new
     `ScaffoldedProperty.CanBeEmpty` says whether the column can be empty.
-  - **Changed (breaking):** a multi-select choice is recommended as `List<int>`, not `string`; the new
+  - **Breaking:** a multi-select choice is recommended as `List<int>`, not `string`; the new
     `ScaffoldedProperty.IsMultiSelectChoice` marks it, and `IncludeChoiceOptions` reads its options. `string` and a
     list still fit.
   - A type with its own `[JsonConverter]` fits, as the validator does not judge it.
-- Changed (**breaking**): DVS024 is one warning per property, not one per table the polymorphic lookup leaves out
+- **Breaking:** DVS024 is one warning per property, not one per table the polymorphic lookup leaves out
   ([#225](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/225)). A regarding lookup can point at every table
-  enabled for activities, so one mapping decision gave a warning per table, and one more whenever a table was enabled
-  in the environment. The finding names the tables (*'regardingobjectid' can also point at contact, task, lead, queue
-  and 12 more*) and its fix adds them all: `SchemaFixKind.AddLookupTarget` is renamed to `AddLookupTargets`, and the
-  targets are in the new `SchemaFix.Targets` instead of `TargetLogicalName`, `EntitySet` and `NavigationProperty`.
+  enabled for activities, so one mapping decision gave a warning per table, and one more whenever a table was enabled in
+  the environment. The finding names the tables (*'regardingobjectid' can also point at contact, task, lead, queue and
+  12 more*) and its fix adds them all: `SchemaFixKind.AddLookupTarget` is renamed to `AddLookupTargets`, and the targets
+  are in the new `SchemaFix.Targets` instead of `TargetLogicalName`, `EntitySet` and `NavigationProperty`.
   `ScaffoldedLookupTarget`, which a fix and a scaffolded property now share, is renamed to `SchemaLookupTarget`.
   `dataverse-fluent fix` adds a `[DataverseLookupTarget]` for each, as before.
 - Fixed: a model with two properties under one name is reported as DVS003, once, against the model
@@ -1096,13 +1108,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   value name, and leaves out `createdon`, `modifiedon`, `statuscode` and `versionnumber`, which Dataverse always
   fills. The validator now reads each column's requirement level. **A model with such a property now fails
   `ThrowIfAny()`**: declare the property as nullable.
-- Changed (**breaking**): DVS028 is now an info hint, and its constant is renamed from `SchemaCodes.LookupValueWritten`
-  to `SchemaCodes.LookupReadByValueName` ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup
+- **Breaking:** DVS028 is now an info hint, and its constant is renamed from `SchemaCodes.LookupValueWritten` to
+  `SchemaCodes.LookupReadByValueName` ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/25)). A lookup
   mapped by its value name is no longer written, so it is not an error: it is read-only. The hint, and its fix to
   `[DataverseLookup]`, are reported for a lookup the model could write; not for one Dataverse sets itself (`createdby`)
   or one marked `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]`.
-- Removed (**breaking**): DVS042 and `SchemaCodes.AnnotationWritten`. An annotation property is never written, so
-  there is nothing to mark.
+- **Breaking:** DVS042 and `SchemaCodes.AnnotationWritten` are removed: an annotation property is never written, so
+  there is nothing to mark. DVS042 is now the code of the not-set-on-create finding above, so a 1.x `IgnoreCodes` entry
+  or `--ignore DVS042` hides that finding.
 
 ### Dataverse.Fluent.Tool
 
