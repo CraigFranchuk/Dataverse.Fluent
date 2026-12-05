@@ -38,7 +38,7 @@ public class EntityBuilderTests
         );
 
         var entity = client.Entity<TestAccount>().WithId(testData.accountid);
-        var result = await entity.RetrieveAsync();
+        var result = await entity.RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(testData.accountid, result.AccountId);
@@ -66,7 +66,7 @@ public class EntityBuilderTests
         };
         handler.AddResponse(req => req.RequestUri!.ToString().Contains($"testaccounts({accountId})"), response);
 
-        var result = await client.Entity<TestAccount>().WithId(accountId).RetrieveWithMetadataAsync();
+        var result = await client.Entity<TestAccount>().WithId(accountId).RetrieveWithMetadataAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result.Entity);
         Assert.Equal(accountId, result.Entity!.AccountId);
@@ -109,7 +109,7 @@ public class EntityBuilderTests
         var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .IncludeFormattedValues()
-            .RetrieveWithMetadataAsync();
+            .RetrieveWithMetadataAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(sentPrefer);
         Assert.Contains("OData.Community.Display.V1.FormattedValue", sentPrefer);
@@ -141,7 +141,7 @@ public class EntityBuilderTests
         var entityId = Guid.NewGuid();
         var entity = client.Entity<TestAccount>().WithId(entityId);
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.RetrieveAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.RetrieveAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Equal("0x80040217", exception.ErrorCode);
@@ -176,7 +176,7 @@ public class EntityBuilderTests
             .Set("revenue", 500000.00m)
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("New Account", result.Entity!.Name);
@@ -211,7 +211,7 @@ public class EntityBuilderTests
             .Set("revenue", 100000.00m)
             .ReturnRepresentation();
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.CreateAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal("0x80040200", exception.ErrorCode);
@@ -230,7 +230,7 @@ public class EntityBuilderTests
         response.Headers.Add("OData-EntityId", $"https://test.crm.dynamics.com/api/data/v9.2/testaccounts({newId})");
         handler.AddResponse(req => req.Method == HttpMethod.Post && req.RequestUri!.AbsolutePath.EndsWith("/testaccounts"), response);
 
-        var result = await client.Entity<TestAccount>().Set("name", "New Account").CreateAsync();
+        var result = await client.Entity<TestAccount>().Set("name", "New Account").CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(newId, result.Id);
         Assert.Null(result.Entity);
@@ -247,7 +247,7 @@ public class EntityBuilderTests
         var newId = Guid.NewGuid();
         handler.AddJsonResponse(req => req.Method == HttpMethod.Post, new { accountid = newId, name = "New Account" }, HttpStatusCode.Created);
 
-        var result = await client.Entity<TestAccount>().Set("name", "New Account").ReturnRepresentation().CreateAsync();
+        var result = await client.Entity<TestAccount>().Set("name", "New Account").ReturnRepresentation().CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(result.Id);
         Assert.Equal(newId, result.Entity!.AccountId);
@@ -268,7 +268,7 @@ public class EntityBuilderTests
             return true;
         }, new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}") });
 
-        await client.Entity<TestAccount>().Set("name", "Contoso").ReturnRepresentation().CreateAsync();
+        await client.Entity<TestAccount>().Set("name", "Contoso").ReturnRepresentation().CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("{\"name\":\"Contoso\"}", body);
         Assert.Equal("return=representation", prefer);
@@ -285,7 +285,7 @@ public class EntityBuilderTests
             req => req.Method == HttpMethod.Patch && req.Headers.IfMatch.Count == 1 && req.Headers.IfMatch.First().Tag == "*",
             new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.Entity<TestAccount>().WithId(Guid.NewGuid()).Set("name", "x").UpdateAsync();
+        await client.Entity<TestAccount>().WithId(Guid.NewGuid()).Set("name", "x").UpdateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -299,7 +299,7 @@ public class EntityBuilderTests
             req => { ifMatch = string.Join(",", req.Headers.GetValues("If-Match")); return true; },
             new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.Entity<TestAccount>().WithId(Guid.NewGuid()).WithETag("W/\"12345\"").Set("name", "x").UpdateAsync();
+        await client.Entity<TestAccount>().WithId(Guid.NewGuid()).WithETag("W/\"12345\"").Set("name", "x").UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("W/\"12345\"", ifMatch);
     }
@@ -315,7 +315,7 @@ public class EntityBuilderTests
 
         await client.Entity<TestAccount>(Guid.NewGuid())
             .Expand<TestContact>("contact_customer_accounts", e => e.Where("fullname eq 'R&D #1'"))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         // '&' and '#' must be percent-encoded, or the URL would be split or truncated.
         Assert.Contains("%26", query);
@@ -335,7 +335,7 @@ public class EntityBuilderTests
 
         await client.Entity<TestAccount>()
             .UsingAlternateKey(x => x.CreatedOn, new DateTime(2026, 10, 26, 14, 0, 0, DateTimeKind.Utc))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("/testaccounts(createdon=2026-10-26T14:00:00Z)", url);
     }
@@ -368,7 +368,7 @@ public class EntityBuilderTests
             .Set("revenue", 750000.00m)
             .ReturnRepresentation();
 
-        var result = await entity.UpdateAsync();
+        var result = await entity.UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Updated Account", result.Name);
@@ -403,7 +403,7 @@ public class EntityBuilderTests
             .Set("name", "Updated Name")
             .ReturnRepresentation();
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.UpdateAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Equal("0x80060882", exception.ErrorCode);
@@ -425,7 +425,7 @@ public class EntityBuilderTests
 
         var entity = client.Entity<TestAccount>().WithId(accountId);
 
-        await entity.DeleteAsync();
+        await entity.DeleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -450,7 +450,7 @@ public class EntityBuilderTests
 
         var entity = client.Entity<TestAccount>().WithId(Guid.NewGuid());
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.DeleteAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.DeleteAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Equal("0x80040217", exception.ErrorCode);
@@ -486,7 +486,7 @@ public class EntityBuilderTests
             .Set("name", "Test Upsert")
             .ReturnRepresentation();
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.UpsertAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.UpsertAsync(ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Equal("0x80040220", exception.ErrorCode);
@@ -505,7 +505,7 @@ public class EntityBuilderTests
             .WithId(Guid.NewGuid())
             .Set("name", "Test");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => entity.CreateAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => entity.CreateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -541,7 +541,7 @@ public class EntityBuilderTests
             .SetFrom(account)
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Contoso Ltd", result.Entity!.Name);
@@ -583,7 +583,7 @@ public class EntityBuilderTests
             .SetFrom(account)
             .ReturnRepresentation();
 
-        var result = await entity.UpdateAsync();
+        var result = await entity.UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Updated Company", result.Name);
@@ -636,7 +636,7 @@ public class EntityBuilderTests
             .Set("name", "Overridden Name")
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Overridden Name", result.Entity!.Name);
@@ -670,7 +670,7 @@ public class EntityBuilderTests
             .Set(x => x.NumberOfEmployees, 100)
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Typed Account", result.Entity!.Name);
@@ -705,7 +705,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, "Attribute Test")
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Attribute Test", result.Entity!.Name);
@@ -739,7 +739,7 @@ public class EntityBuilderTests
             .Set(x => x.NumberOfEmployees, 200)
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Mixed Account", result.Entity!.Name);
@@ -787,7 +787,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, string.Empty)
             .ReturnRepresentation();
 
-        var result = await entity.UpdateAsync();
+        var result = await entity.UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(string.Empty, result.Name);
@@ -827,7 +827,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, "Type-Safe Override")
             .ReturnRepresentation();
 
-        var result = await entity.CreateAsync();
+        var result = await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Type-Safe Override", result.Entity!.Name);
@@ -858,7 +858,7 @@ public class EntityBuilderTests
         var entity = client.Entity<TestAccount>()
             .UsingAlternateKey(x => x.AccountNumber, "ACC-001");
 
-        var result = await entity.RetrieveAsync();
+        var result = await entity.RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Alternate Key Account", result.Name);
@@ -891,7 +891,7 @@ public class EntityBuilderTests
             .UsingAlternateKey(x => x.AccountNumber, "ACC-002")
             .UsingAlternateKey(x => x.StateCode, 0);
 
-        var result = await entity.RetrieveAsync();
+        var result = await entity.RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Composite Key Account", result.Name);
@@ -927,7 +927,7 @@ public class EntityBuilderTests
             .Set(x => x.Revenue, 3000000.00m)
             .ReturnRepresentation();
 
-        var result = (await entity.UpsertAsync()).Entity;
+        var result = (await entity.UpsertAsync(ct: TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.Equal("Upserted Account", result.Name);
@@ -960,7 +960,7 @@ public class EntityBuilderTests
             .UsingAlternateKey(x => x.AccountNumber, "ACC-004")
             .UsingAlternateKey("customfield", "custom");
 
-        var result = await entity.RetrieveAsync();
+        var result = await entity.RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Mixed Key Account", result.Name);
@@ -1003,7 +1003,7 @@ public class EntityBuilderTests
         var entity = client.Entity<TestAccount>()
             .UsingAlternateKey(x => x.AccountNumber, "ACC-005");
 
-        var result = await entity.RetrieveAsync();
+        var result = await entity.RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("ACC-005", result.AccountNumber);
@@ -1049,7 +1049,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, "Upserted Account")
             .ReturnRepresentation();
 
-        var result = (await entity.UpsertAsync()).Entity;
+        var result = (await entity.UpsertAsync(ct: TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         // Standard upsert sends no If-Match or If-None-Match — server creates or updates as needed
@@ -1095,7 +1095,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, "New Account")
             .ReturnRepresentation();
 
-        var result = (await entity.UpsertAsync(UpsertConflictResolution.PreventUpdate)).Entity;
+        var result = (await entity.UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotNull(ifNoneMatchHeader);
@@ -1128,7 +1128,7 @@ public class EntityBuilderTests
             .ReturnRepresentation();
 
         var exception = await Assert.ThrowsAsync<DataverseException>(
-            () => entity.UpsertAsync(UpsertConflictResolution.PreventUpdate));
+            () => entity.UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Contains("already exists", exception.Message);
@@ -1153,7 +1153,7 @@ public class EntityBuilderTests
         });
 
         var exception = await Assert.ThrowsAsync<DataverseException>(() =>
-            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "Updated Account").UpdateAsync());
+            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "Updated Account").UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Contains("does not exist", exception.Message);
@@ -1180,7 +1180,7 @@ public class EntityBuilderTests
         var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>(Guid.NewGuid())
             .WithETag("W/\"12345678\"")
             .Set(x => x.Name, "Stale Update")
-            .UpdateAsync());
+            .UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Contains("modified by another user", exception.Message);
@@ -1209,7 +1209,7 @@ public class EntityBuilderTests
         var client = CreateTestClient(handler);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            client.Entity<TestAccount>(Guid.NewGuid()).WithETag("W/\"1\"").Set(x => x.Name, "x").UpsertAsync(resolution));
+            client.Entity<TestAccount>(Guid.NewGuid()).WithETag("W/\"1\"").Set(x => x.Name, "x").UpsertAsync(resolution, TestContext.Current.CancellationToken));
 
         Assert.Contains("UpdateAsync", exception.Message);
         Assert.Throws<InvalidOperationException>(() =>
@@ -1224,7 +1224,7 @@ public class EntityBuilderTests
         var client = CreateTestClient(handler);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "x").UpsertAsync((UpsertConflictResolution)2));
+            client.Entity<TestAccount>(Guid.NewGuid()).Set(x => x.Name, "x").UpsertAsync((UpsertConflictResolution)2, TestContext.Current.CancellationToken));
         Assert.Empty(handler.Requests);
     }
 
@@ -1266,7 +1266,7 @@ public class EntityBuilderTests
             .Set(x => x.Name, "New Account via AltKey")
             .ReturnRepresentation();
 
-        var result = (await entity.UpsertAsync(UpsertConflictResolution.PreventUpdate)).Entity;
+        var result = (await entity.UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotNull(ifNoneMatchHeader);

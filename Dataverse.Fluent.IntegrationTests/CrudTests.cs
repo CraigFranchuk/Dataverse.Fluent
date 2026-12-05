@@ -24,7 +24,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set("revenue", 1000000)
             .Set("numberofemployees", 50)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         Assert.NotNull(account);
         Assert.NotEqual(Guid.Empty, account.AccountId);
@@ -42,7 +42,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set(a => a.Revenue, 1000000m)
             .Set(a => a.PhoneNumber, "555-1234")
             .ReturnRepresentation(a => new { a.AccountId, a.Name })
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
         Assert.NotEqual(Guid.Empty, created.AccountId);
         Assert.Equal(accountName, created.Name);
         Assert.Null(created.Revenue);      // Not selected
@@ -51,7 +51,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         var updated = await _fixture.Client.Entity<Account>(created.AccountId)
             .Set(a => a.Revenue, 2000000m)
             .ReturnRepresentation(a => a.Revenue)
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(updated);
         Assert.Equal(2000000m, updated.Revenue);
@@ -73,7 +73,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         var account = (await _fixture.Client.Entity<Account>()
             .SetFrom(accountData)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         Assert.NotNull(account);
         Assert.NotEqual(Guid.Empty, account.AccountId);
@@ -103,7 +103,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
                 a => a.PhoneNumber,
                 a => a.EmailAddress)   
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         Assert.NotNull(account);
         Assert.NotEqual(Guid.Empty, account.AccountId);
@@ -124,7 +124,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set("numberofemployees", 100)
             .Set("telephone1", "555-1234")
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         Assert.NotNull(account);
         Assert.NotEqual(Guid.Empty, account.AccountId);
@@ -141,11 +141,11 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         var created = (await _fixture.Client.Entity<Account>()
             .Set("name", accountName)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
         
         var retrieved = await _fixture.Client.Entity<Account>()
             .WithId(created.AccountId)
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(retrieved);
         Assert.Equal(created.AccountId, retrieved.AccountId);
@@ -161,7 +161,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set("name", accountName)
             .Set("revenue", 1000000)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
         
         var updatedName = $"Updated {accountName}";
         var updatedRevenue = 2500000m;
@@ -171,7 +171,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set("name", updatedName)
             .Set("revenue", updatedRevenue)
             .ReturnRepresentation()
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(updated);
         Assert.Equal(created.AccountId, updated.AccountId);
@@ -186,23 +186,23 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         var created = (await _fixture.Client.Entity<Account>()
             .Set("name", $"Test Account State {Guid.NewGuid()}")
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         await _fixture.Client.Entity<Account>(created.AccountId)
             .Set(x => x.StateCode, 1)  // Inactive
             .Set(x => x.StatusCode, 2) // Inactive
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
-        var deactivated = await _fixture.Client.Entity<Account>(created.AccountId).RetrieveAsync();
+        var deactivated = await _fixture.Client.Entity<Account>(created.AccountId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(1, deactivated!.StateCode);
         Assert.Equal(2, deactivated.StatusCode);
 
         await _fixture.Client.Entity<Account>(created.AccountId)
             .Set(x => x.StateCode, 0)  // Active
             .Set(x => x.StatusCode, 1) // Active
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
-        var reactivated = await _fixture.Client.Entity<Account>(created.AccountId).RetrieveAsync();
+        var reactivated = await _fixture.Client.Entity<Account>(created.AccountId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(0, reactivated!.StateCode);
         Assert.Equal(1, reactivated.StatusCode);
     }
@@ -215,17 +215,17 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         var created = (await _fixture.Client.Entity<Account>()
             .Set("name", accountName)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         await _fixture.Client.Entity<Account>()
             .WithId(created.AccountId)
-            .DeleteAsync();
+            .DeleteAsync(TestContext.Current.CancellationToken);
         
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
             await _fixture.Client.Entity<Account>()
                 .WithId(created.AccountId)
-                .RetrieveAsync();
+                .RetrieveAsync(TestContext.Current.CancellationToken);
         });
         
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);
@@ -239,7 +239,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
             .Set("lastname", $"TestContact-{Guid.NewGuid()}")
             .Set("emailaddress1", $"test.{Guid.NewGuid()}@contoso.com")
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         Assert.NotNull(contact);
         Assert.NotEqual(Guid.Empty, contact.ContactId);
@@ -255,7 +255,7 @@ public class CrudTests : IClassFixture<DataverseTestFixture>
         {
             await _fixture.Client.Entity<Account>()
                 .WithId(nonExistentId)
-                .RetrieveAsync();
+                .RetrieveAsync(TestContext.Current.CancellationToken);
         });
         
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);

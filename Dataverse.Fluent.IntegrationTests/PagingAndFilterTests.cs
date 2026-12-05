@@ -67,7 +67,7 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
                 .Select(a => new { a.AccountId, a.Name })
                 .Where(a => a.Name.StartsWith(prefix))
                 .OrderBy(a => a.AccountId)
-                .StreamAsync(pageSize: PageSize))
+                .StreamAsync(pageSize: PageSize, ct: TestContext.Current.CancellationToken))
             {
                 streamed.Add(account.AccountId);
             }
@@ -91,7 +91,7 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
                 .Select(a => new { a.AccountId })
                 .Where(a => a.Name.StartsWith(prefix))
                 .Top(5)
-                .GetAllAsync(pageSize: 2);
+                .GetAllAsync(pageSize: 2, ct: TestContext.Current.CancellationToken);
 
             Assert.Equal(5, results.Count);
             Assert.Equal(5, results.Select(r => r.AccountId).Distinct().Count());
@@ -167,14 +167,14 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
                 .OrderBy(a => a.AccountId)
                 .PageSize(PageSize);
 
-            var page = await query.GetPagedAsync();
+            var page = await query.GetPagedAsync(TestContext.Current.CancellationToken);
             Assert.Equal(PageSize, page.Items.Count);
 
             var collected = new List<Guid>(page.Items.Select(a => a.AccountId));
             var pages = 1;
             while (page.HasMorePages)
             {
-                page = await query.GetNextPageAsync(page);
+                page = await query.GetNextPageAsync(page, TestContext.Current.CancellationToken);
                 Assert.True(page.Items.Count <= PageSize);
                 collected.AddRange(page.Items.Select(a => a.AccountId));
                 pages++;
@@ -211,7 +211,7 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
 
             var results = await _fixture.Client.Fetch<Account>(fetchXml)
                 .WithOptions(o => o.MaxPageSize = PageSize)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Equal(ids.OrderBy(i => i), results.Select(r => r.AccountId).OrderBy(i => i));
         }
@@ -234,7 +234,7 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
                 .AddAttribute(a => a.AccountId)
                 .AddFilter(a => a.Name.StartsWith(prefix))
                 .AddOrder(a => a.AccountId)
-                .StreamAsync())
+                .StreamAsync(TestContext.Current.CancellationToken))
             {
                 streamed.Add(account.AccountId);
             }
@@ -262,7 +262,7 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
             var results = await _fixture.Client.Query<Account>()
                 .Select(a => new { a.AccountId })
                 .Where(a => a.Name.StartsWith(prefix) && (a.NumberOfEmployees == 1 || a.NumberOfEmployees == 2))
-                .GetAllAsync();
+                .GetAllAsync(ct: TestContext.Current.CancellationToken);
 
             Assert.Equal(inside.Take(2).OrderBy(i => i), results.Select(r => r.AccountId).OrderBy(i => i));
         }
@@ -276,13 +276,13 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
     public async Task CreateAsync_WithoutRepresentation_ReturnsTheNewRecordId()
     {
         var name = NewPrefix();
-        var result = await _fixture.Client.Entity<Account>().Set(a => a.Name, name).CreateAsync();
+        var result = await _fixture.Client.Entity<Account>().Set(a => a.Name, name).CreateAsync(TestContext.Current.CancellationToken);
         try
         {
             Assert.NotNull(result.Id);
             Assert.Null(result.Entity);
 
-            var retrieved = await _fixture.Client.Entity<Account>(result.Id).Select(a => a.Name).RetrieveAsync();
+            var retrieved = await _fixture.Client.Entity<Account>(result.Id).Select(a => a.Name).RetrieveAsync(TestContext.Current.CancellationToken);
             Assert.Equal(name, retrieved!.Name);
         }
         finally
@@ -298,11 +298,11 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
         try
         {
             var ex = await Assert.ThrowsAsync<DataverseException>(() =>
-                _fixture.Client.Entity<Account>(missingId).Set(a => a.Name, NewPrefix()).UpdateAsync());
+                _fixture.Client.Entity<Account>(missingId).Set(a => a.Name, NewPrefix()).UpdateAsync(TestContext.Current.CancellationToken));
             Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
 
             var lookup = await Assert.ThrowsAsync<DataverseException>(() =>
-                _fixture.Client.Entity<Account>(missingId).Select(a => a.Name).RetrieveAsync());
+                _fixture.Client.Entity<Account>(missingId).Select(a => a.Name).RetrieveAsync(TestContext.Current.CancellationToken));
             Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
         }
         finally
@@ -319,12 +319,12 @@ public class PagingAndFilterTests : IClassFixture<DataverseTestFixture>
         {
             var result = await _fixture.Client.Batch()
                 .AddUpdate(missingId, new Account { Name = NewPrefix() })
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.False(result.Results.Single().IsSuccess);
 
             var lookup = await Assert.ThrowsAsync<DataverseException>(() =>
-                _fixture.Client.Entity<Account>(missingId).Select(a => a.Name).RetrieveAsync());
+                _fixture.Client.Entity<Account>(missingId).Select(a => a.Name).RetrieveAsync(TestContext.Current.CancellationToken));
             Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
         }
         finally

@@ -29,7 +29,7 @@ public class DataverseClientTests
         );
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
-        var response = await client.Transport.SendRequestAsync(request);
+        var response = await client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccessStatusCode);
     }
@@ -56,7 +56,7 @@ public class DataverseClientTests
 
         var request = new HttpRequestMessage(HttpMethod.Post, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal("0x80040200", exception.ErrorCode);
@@ -86,7 +86,7 @@ public class DataverseClientTests
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
         Assert.Equal("0x80072560", exception.ErrorCode);
@@ -122,7 +122,7 @@ public class DataverseClientTests
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.Equal("0x80040265", exception.ErrorCode);
@@ -155,7 +155,7 @@ public class DataverseClientTests
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal((HttpStatusCode)429, exception.StatusCode);
         Assert.Equal("0x80072321", exception.ErrorCode);
@@ -177,7 +177,7 @@ public class DataverseClientTests
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
         Assert.Null(exception.ErrorCode);
@@ -241,7 +241,7 @@ public class DataverseClientTests
         client.Dispose();
 
         // The caller retains ownership: the HttpClient still sends after the DataverseClient is disposed.
-        using var response = await httpClient.GetAsync("https://test.com");
+        using var response = await httpClient.GetAsync("https://test.com", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -257,7 +257,7 @@ public class DataverseClientTests
 
         // After disposal, DataverseClient methods should throw ObjectDisposedException
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.SendRequestAsync(request));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public class DataverseClientTests
         client.Dispose();
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.SendRequestAsync(request));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
     }
 
     // ────────── ILogger Tests ──────────
@@ -295,7 +295,7 @@ public class DataverseClientTests
         handler.AddJsonResponse(req => true, new { value = "ok" });
 
         var request = new HttpRequestMessage(HttpMethod.Get, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
-        await client.Transport.SendRequestAsync(request);
+        await client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken);
 
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("Dataverse request:") && e.Message.Contains("GET"));
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("succeeded") && e.Message.Contains("200"));
@@ -315,7 +315,7 @@ public class DataverseClientTests
         handler.AddResponse(req => true, errorResponse);
 
         var request = new HttpRequestMessage(HttpMethod.Post, "https://test.crm.dynamics.com/api/data/v9.2/accounts");
-        await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request));
+        await Assert.ThrowsAsync<DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("failed") && e.Message.Contains("400"));
     }
@@ -329,7 +329,7 @@ public class DataverseClientTests
 
         handler.AddJsonResponse(req => true, new { value = new TestAccount[] { } });
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("Dataverse request:") && e.Message.Contains("GET"));
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("succeeded"));
@@ -348,7 +348,7 @@ public class DataverseClientTests
         };
         handler.AddResponse(req => true, errorResponse);
 
-        await Assert.ThrowsAsync<DataverseException>(() => client.Query<TestAccount>().GetListAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("failed") && e.Message.Contains("404"));
     }
@@ -362,7 +362,7 @@ public class DataverseClientTests
 
         handler.AddJsonResponse(req => true, new { value = new TestAccount[] { } });
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("ms"));
     }
@@ -381,7 +381,7 @@ public class DataverseClientTests
 
         handler.AddJsonResponse(req => true, new { value = new TestAccount[] { } });
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

@@ -77,11 +77,11 @@ public class CancellationTests
 
         var task = Run(CreateClient(handler), operation, cts.Token);
         while (Volatile.Read(ref handler.Calls) == 0 && !task.IsCompleted)
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         cts.Cancel();
 
         // The guard keeps a regression (a request that ignores the token) from hanging the run.
-        var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10)));
+        var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.Same(task, finished);
         var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
         Assert.IsNotType<TimeoutException>(ex.InnerException); // cancelled, not an HttpClient timeout

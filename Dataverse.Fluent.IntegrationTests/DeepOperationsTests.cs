@@ -37,7 +37,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .DeepInsert(account)
             .WithRelated(new List<Contact> { contact }, "contact_customer_accounts")
             .ReturnRepresentation()
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -47,7 +47,7 @@ public class DeepOperationsTests : IAsyncDisposable
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var c in contacts)
         {
@@ -98,7 +98,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .DeepInsert(account)
             .WithRelated(contacts, "contact_customer_accounts")
             .ReturnRepresentation()
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -109,7 +109,7 @@ public class DeepOperationsTests : IAsyncDisposable
         // Clean up any contacts that were created
         var retrievedContacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var contact in retrievedContacts)
         {
@@ -143,7 +143,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .WithRelated(new List<Contact> { contact }, "contact_customer_accounts")
             .ReturnRepresentation()
             .WithPrefer("odata.include-annotations=\"*\"")
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -152,7 +152,7 @@ public class DeepOperationsTests : IAsyncDisposable
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var c in contacts)
         {
@@ -180,20 +180,20 @@ public class DeepOperationsTests : IAsyncDisposable
         var result = (await _fixture.Client
             .DeepInsert(account)
             .WithRelated(new List<Contact> { contact }, "contact_customer_accounts")
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.Null(result);
 
         var accounts = await _fixture.Client.Query<Account>()
             .Where($"name eq '{accountName}'")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotEmpty(accounts);
         _createdAccountIds.Add(accounts[0].AccountId);
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {accounts[0].AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var c in contacts)
         {
@@ -246,7 +246,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .DeepInsert(account)
             .WithRelated(emptyContacts, "contact_customer_accounts")
             .ReturnRepresentation()
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -256,7 +256,7 @@ public class DeepOperationsTests : IAsyncDisposable
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(contacts);
     }
@@ -285,7 +285,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .DeepInsert(account)
             .WithRelated(new List<Contact> { contact }, "contact_customer_accounts")
             .ReturnRepresentation()
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -296,7 +296,7 @@ public class DeepOperationsTests : IAsyncDisposable
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var c in contacts)
         {
@@ -336,7 +336,7 @@ public class DeepOperationsTests : IAsyncDisposable
             .WithRelated(new List<Contact> { contact1 }, "contact_customer_accounts")
             .WithRelated(new List<Contact> { contact2 }, "contact_customer_accounts")
             .ReturnRepresentation()
-            .ExecuteAsync()).Entity;
+            .ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.AccountId);
@@ -345,7 +345,7 @@ public class DeepOperationsTests : IAsyncDisposable
 
         var contacts = await _fixture.Client.Query<Contact>()
             .Where($"_parentcustomerid_value eq {result.AccountId}")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         foreach (var contact in contacts)
         {

@@ -21,7 +21,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>()
             .AddAllAttributes()
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -39,7 +39,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>()
             .AddAttributes(a => new { a.AccountId, a.Name, a.Revenue })
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -58,7 +58,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAttribute(a => a.Name)
             .AddAttribute(a => a.AccountId)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -81,7 +81,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.StateCode == 0)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -98,7 +98,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.StateCode == 0 && a.Revenue > 0)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -119,7 +119,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.StateCode == 0 || a.StateCode == 1)
             .Top(10)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -136,7 +136,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.Name.Contains("a") || a.Name.Contains("A"))
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -154,7 +154,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.Revenue != null)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -171,7 +171,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddFilter(a => a.Revenue > 100000)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -190,7 +190,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddFilter(a => a.Revenue > 0)
             .AddFilter(a => a.Name.Contains("a"))
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -216,7 +216,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddOrder(a => a.Name)
             .Top(10)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -238,7 +238,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddOrder(a => a.CreatedOn, descending: true)
             .Top(10)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -262,7 +262,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddOrder(a => a.StateCode)
             .AddOrder(a => a.Name)
             .Top(10)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 10);
@@ -279,7 +279,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .NoLock()
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -291,7 +291,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>()
             .AddAttribute(a => a.StateCode)
             .Distinct()
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
     }
@@ -302,7 +302,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>()
             .AddAllAttributes()
             .Top(3)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 3);
@@ -315,13 +315,13 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAllAttributes()
             .AddOrder(a => a.Name)
             .Page(1, 5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var page2 = await _fixture.Client.FetchBuilder<Account>()
             .AddAllAttributes()
             .AddOrder(a => a.Name)
             .Page(2, 5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(page1);
         Assert.NotNull(page2);
@@ -348,7 +348,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         await foreach (var account in _fixture.Client.FetchBuilder<Account>()
             .AddAllAttributes()
             .AddFilter(a => a.StateCode == 0)
-            .StreamAsync())
+            .StreamAsync(TestContext.Current.CancellationToken))
         {
             Assert.NotEqual(Guid.Empty, account.AccountId);
             Assert.NotEmpty(account.Name);
@@ -372,7 +372,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAttribute(a => a.AccountId)
             .AddAttribute(a => a.Name)
             .NoLock()
-            .StreamAsync())
+            .StreamAsync(TestContext.Current.CancellationToken))
         {
             Assert.NotEqual(Guid.Empty, account.AccountId);
             accountIds.Add(account.AccountId);
@@ -479,7 +479,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
   </entity>
 </fetch>";
 
-        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync();
+        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -506,7 +506,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
   </entity>
 </fetch>";
 
-        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync();
+        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -529,7 +529,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
   </entity>
 </fetch>";
 
-        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync();
+        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -553,7 +553,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
   </entity>
 </fetch>";
 
-        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync();
+        var accounts = await _fixture.Client.Fetch<Account>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -572,7 +572,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
 </fetch>";
 
         var accounts = new List<Account>();
-        await foreach (var account in _fixture.Client.Fetch<Account>(fetchXml, new FetchXmlOptions { NoLock = true, MaxPageSize = 2 }).StreamAsync())
+        await foreach (var account in _fixture.Client.Fetch<Account>(fetchXml, new FetchXmlOptions { NoLock = true, MaxPageSize = 2 }).StreamAsync(TestContext.Current.CancellationToken))
         {
             accounts.Add(account);
             if (accounts.Count == 5) break;
@@ -599,7 +599,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
                 opts.IncludeFormattedValues = true;
                 opts.MaxPageSize = 5000;
             })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -622,7 +622,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var count = 0;
         var maxToStream = 10;
 
-        await foreach (var account in _fixture.Client.Fetch<Account>(fetchXml).StreamAsync())
+        await foreach (var account in _fixture.Client.Fetch<Account>(fetchXml).StreamAsync(TestContext.Current.CancellationToken))
         {
             Assert.NotEqual(Guid.Empty, account.AccountId);
             
@@ -658,7 +658,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddOrder(a => a.Name)
             .NoLock()
             .Top(25)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 25);
@@ -676,7 +676,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddAttributes(c => new { c.ContactId, c.FirstName, c.LastName })
             .AddFilter(c => c.StateCode == 0)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(contacts);
         Assert.True(contacts.Count <= 5);
@@ -694,7 +694,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>()
             .AddAllAttributes()
             .AddFilter(a => a.Revenue > 999999999999)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.Empty(accounts);
@@ -709,13 +709,13 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
             .AddFilter(a => a.StateCode == 0)
             .AddOrder(a => a.Name)
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var queryAccounts = await _fixture.Client.Query<Account>()
             .Where(a => a.StateCode == 0)
             .OrderBy(a => a.Name)
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(fetchAccounts);
         Assert.NotNull(queryAccounts);
@@ -758,7 +758,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         // Dataverse rejects the query; any other exception would be a client-side failure.
         var exception = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(async () =>
         {
-            await _fixture.Client.Fetch<Account>(invalidFetchXml).ExecuteAsync();
+            await _fixture.Client.Fetch<Account>(invalidFetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
         });
 
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, exception.StatusCode);
@@ -781,7 +781,7 @@ public class FetchXmlTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.FetchBuilder<Account>(options: options)
             .AddAllAttributes()
             .Top(5)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);

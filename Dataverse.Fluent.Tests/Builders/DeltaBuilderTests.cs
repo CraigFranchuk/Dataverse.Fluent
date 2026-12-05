@@ -51,7 +51,7 @@ public class DeltaBuilderTests
 
         // Act
         var results = await client.Delta<TestAccount>()
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(results);
@@ -158,7 +158,7 @@ public class DeltaBuilderTests
             Content = new StringContent(@"{ ""value"": [], ""@odata.deltaLink"": ""https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$deltatoken=abc"" }")
         });
 
-        await foreach (var _ in client.Delta<TestAccount>().StreamAsync(pageSize: 250)) { }
+        await foreach (var _ in client.Delta<TestAccount>().StreamAsync(pageSize: 250, ct: TestContext.Current.CancellationToken)) { }
 
         Assert.Equal(2, prefers.Count);
         Assert.All(prefers, p =>
@@ -205,7 +205,7 @@ public class DeltaBuilderTests
         // Act
         var results = await client.Delta<TestAccount>()
             .Since("https://test.crm.dynamics.com/api/data/v9.2/accounts?$deltatoken=abc123")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(results);
@@ -259,7 +259,7 @@ public class DeltaBuilderTests
             Content = new StringContent(jsonResponse, System.Text.Encoding.UTF8, "application/json")
         });
 
-        var results = await client.Delta<TestAccount>().Since("https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$deltatoken=1").ExecuteAsync();
+        var results = await client.Delta<TestAccount>().Since("https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$deltatoken=1").ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("Changed", Assert.Single(results.Value).Name);
         var deleted = Assert.Single(results.Deleted);
@@ -323,7 +323,7 @@ public class DeltaBuilderTests
 
         // Act
         var pages = new List<DeltaResults<TestAccount>>();
-        await foreach (var page in client.Delta<TestAccount>().StreamAsync(pageSize: 1))
+        await foreach (var page in client.Delta<TestAccount>().StreamAsync(pageSize: 1, ct: TestContext.Current.CancellationToken))
         {
             pages.Add(page);
         }

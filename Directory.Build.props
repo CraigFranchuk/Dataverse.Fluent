@@ -27,6 +27,11 @@
     <PackageIcon>icon.png</PackageIcon>
   </PropertyGroup>
 
+  <!-- The test projects build warning-free too; they keep the default analysis level, not the libraries' stricter one. -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('Tests'))">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
   <!-- assets/icon.png is rendered from assets/icon.svg by assets/render-icon.ps1. -->
   <ItemGroup Condition="'$(IsSourceProject)' == 'true'">
     <None Include="$(MSBuildThisFileDirectory)assets\icon.png" Pack="true" PackagePath="\" Visible="false" />

@@ -100,7 +100,7 @@ public class WriteSafeResilienceTests
         var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var client = CreateDiClient(primary);
 
-        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -120,7 +120,7 @@ public class WriteSafeResilienceTests
         });
         var client = CreateDiClient(primary);
 
-        var result = await client.Entity<TestAccount>().Set("name", "x").CreateAsync();
+        var result = await client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(newId, result.Id);
         Assert.Equal(2, primary.Requests.Count);
@@ -141,7 +141,7 @@ public class WriteSafeResilienceTests
         var client = services.BuildServiceProvider().GetRequiredService<DataverseClient>();
 
         await Assert.ThrowsAsync<TimeoutRejectedException>(() =>
-            client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x").UpdateAsync());
+            client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x").UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(1, attempts);
     }
@@ -161,7 +161,7 @@ public class WriteSafeResilienceTests
             .ConfigurePrimaryHttpMessageHandler(() => new SlowHandler(() => attempts++));
         var client = services.BuildServiceProvider().GetRequiredService<DataverseClient>();
 
-        await Assert.ThrowsAsync<TimeoutRejectedException>(() => client.Query<TestAccount>().GetListAsync());
+        await Assert.ThrowsAsync<TimeoutRejectedException>(() => client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(3, attempts);
     }
@@ -173,7 +173,7 @@ public class WriteSafeResilienceTests
         var client = CreateDiClient(primary);
 
         await Assert.ThrowsAsync<DataverseException>(() =>
-            client.Batch().AddCreate(new TestAccount { Name = "x" }).ExecuteAsync());
+            client.Batch().AddCreate(new TestAccount { Name = "x" }).ExecuteAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -271,7 +271,7 @@ public class WriteSafeResilienceTests
         var primary = new StubHandler((_, n) => n < 3 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : StubHandler.Json());
         var client = CreateDiClient(primary);
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(3, primary.AuthorizationTokens.Count);
         Assert.All(primary.AuthorizationTokens, t => Assert.Equal("t", t));
@@ -286,7 +286,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult("owned"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
         Assert.Equal(2, primary.Requests.Count);
@@ -300,7 +300,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult("owned"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -313,7 +313,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult($"token-{++calls}"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(["token-1", "token-2"], primary.AuthorizationTokens);
     }

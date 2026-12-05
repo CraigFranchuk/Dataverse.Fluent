@@ -127,7 +127,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.True(attempt >= 3, $"Expected at least 3 attempts but got {attempt}");
@@ -166,7 +166,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.True(attempt >= 2, $"Expected at least 2 attempts but got {attempt}");
@@ -212,7 +212,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedAuth);
         Assert.Equal("Bearer", capturedAuth!.Scheme);
@@ -241,8 +241,8 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        await client.Query<TestAccount>().GetListAsync();
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, tokenCallCount);
     }
@@ -274,13 +274,13 @@ public class DataverseResilienceTests
 
         using var invoker = new HttpMessageInvoker(handler);
 
-        await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com"), default);
+        await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com"), TestContext.Current.CancellationToken);
         Assert.Equal("token-1", lastAuth?.Parameter);
 
         // Opaque (non-JWT) tokens are cached for the fallback lifetime; move past it.
         time.Advance(DataverseTokenProvider.FallbackLifetime);
 
-        await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com"), default);
+        await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com"), TestContext.Current.CancellationToken);
         Assert.Equal("token-2", lastAuth?.Parameter);
 
         Assert.Equal(2, tokenCallCount);
@@ -319,7 +319,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.True(attempt >= 2, $"Expected retry on by default but only saw {attempt} attempt(s)");
@@ -344,7 +344,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        await Assert.ThrowsAnyAsync<Exception>(() => client.Query<TestAccount>().GetListAsync());
+        await Assert.ThrowsAnyAsync<Exception>(() => client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(1, attempt);
     }
@@ -379,7 +379,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         // A single successful attempt confirms the pipeline isn't stacked/misconfigured.
@@ -433,7 +433,7 @@ public class DataverseResilienceTests
         var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<DataverseClient>();
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.NotEmpty(delays);

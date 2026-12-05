@@ -38,7 +38,7 @@ public class DataverseColumnAttributeTests
         );
 
         var results = await client.Query<DataverseColumnAccount>()
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(results);
         Assert.Equal("Contoso", results[0].Name);
@@ -61,7 +61,7 @@ public class DataverseColumnAttributeTests
 
         var results = await client.Query<DataverseColumnAccount>()
             .Select(a => new { a.Name, a.Revenue })
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(results);
     }
@@ -76,13 +76,13 @@ public class DataverseColumnAttributeTests
 
         handler.AddJsonResponse(
             req => req.DecodedUrl().Contains("$filter=") &&
-                   req.RequestUri.ToString().Contains("revenue"),
+                   req.DecodedUrl().Contains("revenue"),
             new { value = new object[] { } }
         );
 
         var results = await client.Query<DataverseColumnAccount>()
             .Where(a => a.Revenue > 1000000m)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(results);
     }
@@ -97,13 +97,13 @@ public class DataverseColumnAttributeTests
 
         handler.AddJsonResponse(
             req => req.DecodedUrl().Contains("$orderby=") &&
-                   req.RequestUri.ToString().Contains("name"),
+                   req.DecodedUrl().Contains("name"),
             new { value = new object[] { } }
         );
 
         var results = await client.Query<DataverseColumnAccount>()
             .OrderBy(a => a.Name)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(results);
     }
@@ -133,7 +133,7 @@ public class DataverseColumnAttributeTests
 
         await client.Entity<DataverseColumnAccount>()
             .SetFrom(account)
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains("\"name\"", capturedBody);
@@ -167,7 +167,7 @@ public class DataverseColumnAttributeTests
 
         await client.Entity<DataverseColumnAccount>()
             .SetFrom(account)
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains("\"name\"", capturedBody);
@@ -195,7 +195,7 @@ public class DataverseColumnAttributeTests
         await client.Entity<DataverseColumnAccount>()
             .Set(a => a.Name, "Expression Corp")
             .Set(a => a.Revenue, 3000000m)
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains("\"name\"", capturedBody);
@@ -219,7 +219,7 @@ public class DataverseColumnAttributeTests
             new { value = new[] { new { accountid = Guid.NewGuid(), name = "JsonAttr", revenue = 1000m, numberofemployees = 10, createdon = DateTime.UtcNow, statecode = 0 } } }
         );
 
-        var jsonResults = await client.Query<TestAccount>().GetListAsync();
+        var jsonResults = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
         Assert.Equal("JsonAttr", jsonResults[0].Name);
 
         handler.AddJsonResponse(
@@ -227,7 +227,7 @@ public class DataverseColumnAttributeTests
             new { value = new[] { new { accountid = Guid.NewGuid(), name = "DvColumn", revenue = 2000m, numberofemployees = 20, createdon = DateTime.UtcNow, statecode = 0 } } }
         );
 
-        var dvResults = await client.Query<DataverseColumnAccount>().GetListAsync();
+        var dvResults = await client.Query<DataverseColumnAccount>().GetListAsync(TestContext.Current.CancellationToken);
         Assert.Equal("DvColumn", dvResults[0].Name);
     }
 }

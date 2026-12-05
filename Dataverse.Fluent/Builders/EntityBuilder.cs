@@ -172,7 +172,7 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) => Write.SetFrom(entity, exclude);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, Expression{Func{T, object}}[])"/>
-    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object>>[] exclude)
+    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object?>>[] exclude)
         => Write.SetFromExcept(entity, exclude);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.ReturnRepresentation(bool)"/>

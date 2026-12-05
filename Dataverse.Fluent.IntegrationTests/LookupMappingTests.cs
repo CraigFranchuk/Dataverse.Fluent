@@ -92,12 +92,12 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
         Assert.NotNull(retrieved.PrimaryContact);
         retrieved.Name += " (renamed)";
 
-        await _fixture.Client.Entity<LookupAccount>(accountId).SetFrom(retrieved).UpdateAsync();
+        await _fixture.Client.Entity<LookupAccount>(accountId).SetFrom(retrieved).UpdateAsync(TestContext.Current.CancellationToken);
 
         var updated = (await RetrieveAccountAsync(accountId))!;
         Assert.Equal(retrieved.Name, updated.Name);
         Assert.Equal(contactId, updated.PrimaryContactId);
-        var contacts = await _fixture.Client.Query<LookupContact>().Where(c => c.LastName == lastName).GetListAsync();
+        var contacts = await _fixture.Client.Query<LookupContact>().Where(c => c.LastName == lastName).GetListAsync(TestContext.Current.CancellationToken);
         Assert.Single(contacts); // the expanded contact was not sent back and duplicated
     }
 
@@ -107,7 +107,7 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
         var contactId = await CreateContactAsync($"LookupClear{Guid.NewGuid():N}");
         var accountId = await CreateAccountAsync(new LookupAccount { Name = $"Lookup Clear {Guid.NewGuid()}", PrimaryContactId = contactId });
 
-        await _fixture.Client.Entity<LookupAccount>(accountId).Set(a => a.PrimaryContactId, null).UpdateAsync();
+        await _fixture.Client.Entity<LookupAccount>(accountId).Set(a => a.PrimaryContactId, null).UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.Null((await RetrieveAccountAsync(accountId))!.PrimaryContactId);
     }
@@ -119,7 +119,7 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
         var created = await _fixture.Client.Entity<LookupAccount>()
             .Set(a => a.Name, $"Lookup Null Create {Guid.NewGuid()}")
             .Set(a => a.PrimaryContactId, null)
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
         _accountIds.Add(created.Id!.Value);
 
         Assert.Null((await RetrieveAccountAsync(created.Id.Value))!.PrimaryContactId);
@@ -132,10 +132,10 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
 
         var contactId = (await _fixture.Client.Entity<LookupContact>()
             .SetFrom(new LookupContact { LastName = $"LookupNav{Guid.NewGuid():N}", ParentAccountId = accountId })
-            .CreateAsync()).Id!.Value;
+            .CreateAsync(TestContext.Current.CancellationToken)).Id!.Value;
         _contactIds.Add(contactId);
 
-        var contact = await _fixture.Client.Entity<LookupContact>(contactId).Select(c => c.ParentAccountId).RetrieveAsync();
+        var contact = await _fixture.Client.Entity<LookupContact>(contactId).Select(c => c.ParentAccountId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(accountId, contact!.ParentAccountId);
     }
 
@@ -149,7 +149,7 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
             .Add(_fixture.Client.Entity<LookupAccount>()
                 .SetFrom(new LookupAccount { Name = accountName, PrimaryContactId = contactId })
                 .ToCreateRequest())
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         if (result.Results.ElementAtOrDefault(0)?.EntityId is { } created)
             _accountIds.Add(created);

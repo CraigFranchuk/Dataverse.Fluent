@@ -131,7 +131,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account", Revenue = 100000m };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.True(response.AllSucceeded);
@@ -191,7 +191,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -223,7 +223,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -260,7 +260,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -285,7 +285,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -308,7 +308,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -319,7 +319,7 @@ public class BatchBuilderTests
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
 
-        var response = await client.Batch().ExecuteAsync();
+        var response = await client.Batch().ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(handler.Requests);
         Assert.Empty(response.Results);
@@ -390,7 +390,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        await Assert.ThrowsAsync<DataverseException>(() => batch.ExecuteAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => batch.ExecuteAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -412,7 +412,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Single(result.Results);
@@ -498,7 +498,7 @@ public class BatchBuilderTests
              .NewChangeset()
              .AddCreate(new TestAccount { Name = "Account 2" });
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -532,7 +532,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name");
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -568,7 +568,7 @@ public class BatchBuilderTests
              .AddUpdate(Guid.NewGuid(), new TestAccount { Name = "Account 2" })
              .AddRetrieve<TestAccount>(Guid.NewGuid());
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -595,7 +595,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddGet("accounts?$select=name&$top=2");
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains("GET", capturedBody);
         Assert.Contains("accounts?$select=name&$top=2", capturedBody);
@@ -629,7 +629,7 @@ public class BatchBuilderTests
              .AddCreate(new TestAccount { Name = "Account 1" })
              .NewChangeset(); // trailing empty changeset must be ignored
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -643,7 +643,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.NewChangeset().NewChangeset();
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.True(response.AllSucceeded);
@@ -692,7 +692,7 @@ public class BatchBuilderTests
         batch.AddCreate(new TestAccount { Name = "New" })
              .AddRetrieve<TestAccount>(Guid.NewGuid());
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, result.Results.Count);
         Assert.True(result.AllSucceeded);
@@ -729,7 +729,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "Test Account" });
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedPart);
         // Every line break in the part must be CRLF, never a bare LF.
@@ -769,7 +769,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "New" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Equal(newId, result.Results[0].EntityId);
@@ -808,7 +808,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "New" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Equal(newId, result.Results[0].EntityId);
@@ -842,7 +842,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddGet("accounts?$top=1");
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Null(result.Results[0].EntityId);
@@ -1005,7 +1005,7 @@ public class BatchBuilderTests
              .AddCreate(new TestAccount { Name = "Second" })
              .AddCreate(new TestAccount { Name = "Third" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         // One result per queued operation, in order.
         Assert.Equal(3, result.Results.Count);
@@ -1051,7 +1051,7 @@ public class BatchBuilderTests
         var result = await client.Batch()
             .AddCreate(new TestAccount { Name = "First" })
             .AddCreate(new TestAccount { Name = "Second" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
         // The rolled-back sibling is not an error of its own.
@@ -1095,7 +1095,7 @@ public class BatchBuilderTests
 
         var result = await client.Batch()
             .AddUpdate(Guid.NewGuid(), new TestAccount { Name = "Missing" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(result.Results);
         Assert.False(operation.IsSuccess);
@@ -1149,7 +1149,7 @@ public class BatchBuilderTests
              .NewChangeset()
              .AddCreate(new TestAccount { Name = "B1" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(3, result.Results.Count);
 
@@ -1216,7 +1216,7 @@ public class BatchBuilderTests
                  new TestAccount { Name = "Child" },
                  new Dictionary<string, BatchReference> { ["parentaccountid"] = parentRef });
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(childPart);
         // The child create must bind its lookup to the parent's Content-ID reference.

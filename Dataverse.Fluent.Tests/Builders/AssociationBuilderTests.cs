@@ -35,7 +35,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(accountId)
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(accountId)
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains($"testcontacts({contactId})", capturedBody);
@@ -89,7 +89,7 @@ public class AssociationBuilderTests
             .From("accounts", accountId)
             .Via("contact_customer_accounts")
             .To("contacts", contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     // ───────────────────────── Associate with alternate keys ─────────────────────────
@@ -114,7 +114,7 @@ public class AssociationBuilderTests
             .From<TestAccount>("accountnumber", "ACC-001")
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(accountId)
             .Via("contact_customer_accounts")
             .To<TestContact>("emailaddress1", "alice@example.com")
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains("testcontacts(emailaddress1='alice@example.com')", capturedBody);
@@ -164,7 +164,7 @@ public class AssociationBuilderTests
             .From<TestAccount, string?>(a => a.AccountNumber, "ACC-002")
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class AssociationBuilderTests
             })
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class AssociationBuilderTests
             .From("accounts", "accountnumber", "ACC-004")
             .Via("contact_customer_accounts")
             .To("contacts", contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public class AssociationBuilderTests
             })
             .Via("contact_customer_accounts")
             .To("contacts", contactId)
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public class AssociationBuilderTests
             .From<TestAccount>("accountnumber", "ACC-006")
             .Via("contact_customer_accounts")
             .To<TestContact>("emailaddress1", "bob@example.com")
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedBody);
         Assert.Contains("testcontacts(emailaddress1='bob@example.com')", capturedBody);
@@ -294,7 +294,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(accountId)
             .Via("contact_customer_accounts")
             .To<TestContact>(contactId)
-            .DisassociateAsync();
+            .DisassociateAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -317,7 +317,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(accountId)
             .Via("contact_customer_accounts")
             .To<TestContact>("emailaddress1", "test@example.com")
-            .DisassociateAsync();
+            .DisassociateAsync(TestContext.Current.CancellationToken);
     }
 
     // ───────────────────────── Associate single-valued ─────────────────────────
@@ -422,7 +422,7 @@ public class AssociationBuilderTests
             client.Associate()
                 .Via("contact_customer_accounts")
                 .To<TestContact>(Guid.NewGuid())
-                .AssociateAsync());
+                .AssociateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public class AssociationBuilderTests
             client.Associate()
                 .From<TestAccount>(Guid.NewGuid())
                 .To<TestContact>(Guid.NewGuid())
-                .AssociateAsync());
+                .AssociateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -448,7 +448,7 @@ public class AssociationBuilderTests
             client.Associate()
                 .From<TestAccount>(Guid.NewGuid())
                 .Via("contact_customer_accounts")
-                .AssociateAsync());
+                .AssociateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -531,7 +531,7 @@ public class AssociationBuilderTests
             client.Associate()
                 .Via("contact_customer_accounts")
                 .To<TestContact>(Guid.NewGuid())
-                .DisassociateAsync());
+                .DisassociateAsync(TestContext.Current.CancellationToken));
     }
 
     // ───────────────────────── Fluent chaining ─────────────────────────
@@ -551,7 +551,7 @@ public class AssociationBuilderTests
             .From<TestAccount>(Guid.NewGuid())
             .Via("contact_customer_accounts")
             .To<TestContact>(Guid.NewGuid())
-            .AssociateAsync();
+            .AssociateAsync(TestContext.Current.CancellationToken);
     }
 
     // ───────────────────────── Target addressed by alternate key ─────────────────────────
@@ -578,7 +578,7 @@ public class AssociationBuilderTests
             "entity set composite" => builder.To("contacts", keys),
             _ => throw new ArgumentOutOfRangeException(nameof(overload))
         };
-        await builder.AssociateAsync();
+        await builder.AssociateAsync(TestContext.Current.CancellationToken);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal($"/api/data/v9.2/testaccounts({accountId})/contact_customer_accounts/$ref", request.Uri.AbsolutePath);

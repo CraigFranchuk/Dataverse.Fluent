@@ -245,7 +245,7 @@ namespace Dataverse.Fluent.Tests.Builders
             );
 
             var builder = _client.FetchBuilder<TestAccount>();
-            var results = await builder.AddAllAttributes().ExecuteAsync();
+            var results = await builder.AddAllAttributes().ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Equal(2, results.Count);
             Assert.Equal("Test Account 1", results[0].Name);
@@ -395,7 +395,7 @@ namespace Dataverse.Fluent.Tests.Builders
             var results = await builder
                 .AddAllAttributes()
                 .Top(10)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Single(results);
             Assert.Equal("Test Account 1", results[0].Name);

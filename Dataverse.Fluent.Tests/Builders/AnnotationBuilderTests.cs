@@ -138,7 +138,7 @@ public class AnnotationBuilderTests
         var annotation = client.Annotation()
             .WithSubject("Test Subject");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class AnnotationBuilderTests
             .WithSubject("Test")
             .WithNoteText("Note")
             .ReturnRepresentation()
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("return=representation", Assert.Single(handler.Requests).Header("Prefer"));
         Assert.Equal(annotationId, annotation.AnnotationId);
@@ -207,7 +207,7 @@ public class AnnotationBuilderTests
         var annotation = client.Annotation()
             .WithSubject("Updated Subject");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public class AnnotationBuilderTests
             .WithId(annotationId)
             .WithSubject("Updated Subject")
             .WithNoteText("Updated text")
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Patch, request.Method);
@@ -245,7 +245,7 @@ public class AnnotationBuilderTests
         await client.Annotation()
             .WithId(annotationId)
             .WithFile("updated.pdf", fileContent)
-            .UpdateAsync();
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(Convert.ToBase64String(fileContent), Property(request, "documentbody"));
@@ -262,7 +262,7 @@ public class AnnotationBuilderTests
 
         var annotation = client.Annotation();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.DeleteAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.DeleteAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public class AnnotationBuilderTests
         var annotationId = Guid.NewGuid();
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.Annotation().WithId(annotationId).DeleteAsync();
+        await client.Annotation().WithId(annotationId).DeleteAsync(TestContext.Current.CancellationToken);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
@@ -288,7 +288,7 @@ public class AnnotationBuilderTests
 
         var annotation = client.Annotation();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.RetrieveAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.RetrieveAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public class AnnotationBuilderTests
 
         var annotation = await client.Annotation()
             .WithId(annotationId)
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(annotation);
         Assert.Equal(annotationId, annotation.AnnotationId);
@@ -325,7 +325,7 @@ public class AnnotationBuilderTests
 
         var annotation = client.Annotation();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.DownloadFileAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.DownloadFileAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public class AnnotationBuilderTests
 
         var (fileName, mimeType, content) = Assert.NotNull(await client.Annotation()
             .WithId(annotationId)
-            .DownloadFileAsync());
+            .DownloadFileAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("doc.pdf", fileName);
         Assert.Equal("application/pdf", mimeType);
@@ -410,7 +410,7 @@ public class AnnotationBuilderTests
             () => client.Annotation()
                 .Regarding<TestAccount>(accountId)
                 .WithSubject("Test")
-                .CreateAsync());
+                .CreateAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public class AnnotationBuilderTests
         var annotationId = Guid.NewGuid();
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.Annotation(annotationId).DeleteAsync();
+        await client.Annotation(annotationId).DeleteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal($"/api/data/v9.2/annotations({annotationId})", Assert.Single(handler.Requests).Uri.AbsolutePath);
     }
@@ -493,7 +493,7 @@ public class AnnotationBuilderTests
         var annotation = client.Annotation();
 
         Assert.Throws<InvalidOperationException>(() =>
-            annotation.WithAlternateKey<TestAccount, string>(a => a.AccountNumber, "value"));
+            annotation.WithAlternateKey<TestAccount, string?>(a => a.AccountNumber, "value"));
     }
 
     [Fact]
@@ -513,7 +513,7 @@ public class AnnotationBuilderTests
         var client = CreateTestClient(handler);
 
         var annotation = client.Annotation()
-            .Regarding<TestAccount, string>(a => a.AccountNumber, "ACC-001");
+            .Regarding<TestAccount, string?>(a => a.AccountNumber, "ACC-001");
 
         Assert.Throws<ArgumentNullException>(() =>
             annotation.WithAlternateKey<TestAccount, string>(null!, "value"));
@@ -576,7 +576,7 @@ public class AnnotationBuilderTests
         var annotation = client.Annotation()
             .WithSubject("Test");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync(TestContext.Current.CancellationToken));
     }
 
     #endregion
@@ -698,7 +698,7 @@ public class AnnotationBuilderTests
         response.Headers.Add("OData-EntityId", $"https://test.crm.dynamics.com/api/data/v9.2/annotations({noteId})");
         handler.AddResponse(_ => true, response);
 
-        var note = await client.Annotation().Regarding("account", AccountId).WithSubject("s").CreateAsync();
+        var note = await client.Annotation().Regarding("account", AccountId).WithSubject("s").CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(noteId, note.AnnotationId);
     }
@@ -752,7 +752,7 @@ public class AnnotationBuilderTests
 
         stream.Write("written later"u8);
         stream.Position = 0;
-        await annotation.CreateAsync();
+        await annotation.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(Convert.ToBase64String("written later"u8.ToArray()), Property(Assert.Single(handler.Requests), "documentbody"));
         Assert.True(stream.CanRead); // not disposed: the stream belongs to the caller
@@ -824,7 +824,7 @@ public class AnnotationBuilderTests
         var handler = new TestHttpMessageHandler();
         var annotation = CreateTestClient(handler).Annotation().Regarding<TestAccount>(AccountId).WithoutFile();
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains("WithoutFile", ex.Message);
         Assert.Empty(handler.Requests);
@@ -930,7 +930,7 @@ public class AnnotationBuilderTests
         var handler = new TestHttpMessageHandler();
         var annotation = CreateTestClient(handler).Annotation(Guid.NewGuid());
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains("Nothing to update", ex.Message);
         Assert.Empty(handler.Requests);
@@ -942,7 +942,7 @@ public class AnnotationBuilderTests
         var handler = new TestHttpMessageHandler();
         var annotation = CreateTestClient(handler).Annotation(Guid.NewGuid()).WithSubject("s").ReturnRepresentation();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => annotation.UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Empty(handler.Requests);
     }
@@ -974,9 +974,9 @@ public class AnnotationBuilderTests
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
         var annotation = CreateTestClient(handler).Annotation().Regarding("account", "accountnumber", "A#1").WithSubject("s");
 
-        await Assert.ThrowsAsync<ArgumentException>(() => annotation.CreateAsync());
+        await Assert.ThrowsAsync<ArgumentException>(() => annotation.CreateAsync(TestContext.Current.CancellationToken));
         annotation.Regarding("account", "accountnumber", "A-1");
-        await annotation.CreateAsync();
+        await annotation.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(handler.Requests);
     }

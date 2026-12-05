@@ -29,7 +29,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         // WhoAmI is a standard Dataverse function that returns current user information
         var response = await _fixture.Client
             .Function<WhoAmIResponse>("WhoAmI")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.NotEqual(Guid.Empty, response.UserId);
@@ -43,7 +43,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         // RetrieveVersion returns the Dataverse platform version
         var response = await _fixture.Client
             .Function<RetrieveVersionResponse>("RetrieveVersion")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.NotNull(response.Version);
@@ -60,12 +60,12 @@ public class ActionAndFunctionTests : IAsyncDisposable
     public async Task BoundFunction_RetrieveUserPrivileges_ReturnsCallerPrivileges()
     {
         // A bound function is addressed through its record: systemusers(<id>)/Microsoft.Dynamics.CRM.RetrieveUserPrivileges
-        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync();
+        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync(TestContext.Current.CancellationToken);
 
         var response = await _fixture.Client
             .ForEntity<object>(me!.UserId, "systemusers")
             .Function<RetrieveUserPrivilegesResponse>("RetrieveUserPrivileges")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         // The integration tests read accounts, so the caller holds prvReadAccount.
@@ -83,7 +83,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         var account = (await _fixture.Client.Entity<Account>()
             .Set("name", $"Test Account Rollup {Guid.NewGuid()}")
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(account.AccountId);
 
@@ -93,7 +93,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
             .Function<RollupAccount>("CalculateRollupField")
             .WithParameter("Target", new DataverseReference("account", account.AccountId))
             .WithParameter("FieldName", "opendeals")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.Equal(account.AccountId, response.AccountId);
@@ -149,7 +149,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         {
             await _fixture.Client
                 .Function<WhoAmIResponse>("NonExistentFunction")
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
         });
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);

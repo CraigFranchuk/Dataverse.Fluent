@@ -399,7 +399,7 @@ public class BatchResponseParsingTests
             .AddCreate(new TestContact { FirstName = "Child" },
                 new Dictionary<string, BatchReference> { ["parentcustomerid_account"] = parent },
                 out var child);
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, parent.ContentId);
         Assert.Equal(2, child.ContentId);

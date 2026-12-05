@@ -446,7 +446,8 @@ public class ODataExpressionVisitorTests
     public void Filter_NullableValue_UnwrapsToPropertyName()
     {
         var visitor = new ODataExpressionVisitor();
-        var result = visitor.ToODataFilter((TestEntity x) => x.Revenue.Value > 1000m);
+        // Translated, never run: .Value is what the test is about.
+        var result = visitor.ToODataFilter((TestEntity x) => x.Revenue!.Value > 1000m);
 
         Assert.Equal("revenue gt 1000", result);
     }
@@ -455,7 +456,8 @@ public class ODataExpressionVisitorTests
     public void Filter_NullableIntValue_ComparesCorrectly()
     {
         var visitor = new ODataExpressionVisitor();
-        var result = visitor.ToODataFilter((TestEntity x) => x.NumberOfEmployees.Value >= 50);
+        // Translated, never run: .Value is what the test is about.
+        var result = visitor.ToODataFilter((TestEntity x) => x.NumberOfEmployees!.Value >= 50);
 
         Assert.Equal("numberofemployees ge 50", result);
     }

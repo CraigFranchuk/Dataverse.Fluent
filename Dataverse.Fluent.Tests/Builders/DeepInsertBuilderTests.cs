@@ -94,7 +94,7 @@ public class DeepInsertBuilderTests
         var client = CreateTestClient(handler);
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}") });
 
-        await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ReturnRepresentation().ExecuteAsync();
+        await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ReturnRepresentation().ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("return=representation", Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -109,7 +109,7 @@ public class DeepInsertBuilderTests
         await client.DeepInsert(new TestAccount { Name = "Parent Account" })
             .ReturnRepresentation()
             .ReturnRepresentation(false)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -123,7 +123,7 @@ public class DeepInsertBuilderTests
 
         await client.DeepInsert(new TestAccount { Name = "Parent Account" })
             .WithPrefer("odata.include-annotations=\"*\"")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("odata.include-annotations=\"*\"", Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -141,7 +141,7 @@ public class DeepInsertBuilderTests
                 System.Text.Encoding.UTF8, "application/json")
         });
 
-        var result = (await client.DeepInsert(parent).ReturnRepresentation().ExecuteAsync()).Entity;
+        var result = (await client.DeepInsert(parent).ReturnRepresentation().ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Post, request.Method);
@@ -177,7 +177,7 @@ public class DeepInsertBuilderTests
         var client = CreateTestClient(handler);
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        var result = (await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ExecuteAsync()).Entity;
+        var result = (await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ExecuteAsync(TestContext.Current.CancellationToken)).Entity;
 
         Assert.Null(result);
         Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
@@ -193,7 +193,7 @@ public class DeepInsertBuilderTests
         await client.DeepInsert(new TestAccount { Name = "Parent Account" })
             .ReturnRepresentation()
             .WithPrefer("odata.include-annotations=\"*\"")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("return=representation,odata.include-annotations=\"*\"", Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -223,7 +223,7 @@ public class DeepInsertBuilderTests
 
         // Act & Assert
         await Assert.ThrowsAsync<DataverseException>(() =>
-            client.DeepInsert(parent).ExecuteAsync());
+            client.DeepInsert(parent).ExecuteAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class DeepInsertBuilderTests
         var client = CreateTestClient(handler);
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ExecuteAsync();
+        await client.DeepInsert(new TestAccount { Name = "Parent Account" }).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("/api/data/v9.2/testaccounts", Assert.Single(handler.Requests).Uri.AbsolutePath);
     }
@@ -245,7 +245,7 @@ public class DeepInsertBuilderTests
         var client = CreateTestClient(handler);
         handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        await client.DeepInsert(new TestAccount { Name = "Parent Account" }, "custom_accounts").ExecuteAsync();
+        await client.DeepInsert(new TestAccount { Name = "Parent Account" }, "custom_accounts").ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("/api/data/v9.2/custom_accounts", Assert.Single(handler.Requests).Uri.AbsolutePath);
     }
@@ -439,8 +439,8 @@ public class DeepInsertBuilderTests
         return Assert.Single(transport.Requests).Payload!;
     }
 
-    private static string?[] Names(System.Text.Json.Nodes.JsonNode? array, string property)
-        => array!.AsArray().Select(r => (string?)r![property]).ToArray();
+    private static string[] Names(System.Text.Json.Nodes.JsonNode? array, string property)
+        => array!.AsArray().Select(r => r![property]!.GetValue<string>()).ToArray();
 
     [Fact]
     public async Task WithRelated_CalledAgainForACollection_AddsToIt()

@@ -381,7 +381,7 @@ public sealed class EntityWriteBuilder<T>
     /// <param name="entity">The entity instance to copy properties from</param>
     /// <param name="exclude">Expressions pointing to properties to exclude</param>
     /// <returns>Current EntityWriteBuilder instance for chaining</returns>
-    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object>>[] exclude)
+    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object?>>[] exclude)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
