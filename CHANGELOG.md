@@ -1333,6 +1333,11 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   package's content file in the NuGet package folder, which a restore puts back. Neither is edited now: the fix is
   listed as not applied, and scaffold lists the properties, each with the reason. A linked file outside the project's
   folder is still edited, and the report names it by its full path. (#273)
+- Fixed: a project built against an older major version of Dataverse.Fluent was read with the tool's copy without a
+  word, and a model that used what the new version removed failed with an error that said nothing about versions. The
+  tool now stops on a project built against another major version, as it did on a newer one, with the command that
+  installs the tool of the project's version. A run on a project built against an older version of the same major
+  starts by naming both versions. (#274)
 
 ### Dataverse.Fluent
 

@@ -82,26 +82,61 @@ internal sealed class ModelLoader : AssemblyLoadContext
     /// <param name="assemblyPath">The project's assembly.</param>
     /// <param name="packageFolders">The project's NuGet package folders; none for an assembly given on its own.</param>
     /// <exception cref="ToolException">
-    /// It was built against a newer Dataverse.Fluent than the tool's, or needs a newer version of a runtime assembly
-    /// than the tool's runtime has.
+    /// It was built against a Dataverse.Fluent of another major version than the tool's, or a newer one; or it needs a
+    /// newer version of a runtime assembly than the tool's runtime has.
     /// </exception>
     public static Assembly Load(string assemblyPath, IReadOnlyList<string>? packageFolders = null)
     {
         var context = new ModelLoader(assemblyPath, packageFolders ?? []);
         var assembly = context.LoadFromBytes(assemblyPath);
 
-        var tool = typeof(DataverseClient).Assembly.GetName().Version;
-        var referenced = assembly.GetReferencedAssemblies().FirstOrDefault(a => string.Equals(a.Name, "Dataverse.Fluent", StringComparison.OrdinalIgnoreCase))?.Version;
-        if (referenced is not null && tool is not null && referenced > tool)
-        {
-            throw new ToolException(
-                $"{Path.GetFileName(assemblyPath)} is built against Dataverse.Fluent {referenced.ToString(3)}, which is newer than this tool's " +
-                $"{tool.ToString(3)}. Update the tool: dotnet tool update --global Dataverse.Fluent.Tool");
-        }
+        // Before a type of it is read: its attributes are bound to the tool's Dataverse.Fluent.
+        if (VersionProblem(Path.GetFileName(assemblyPath), BuiltAgainst(assembly), ToolVersion) is { } problem)
+            throw new ToolException(problem);
 
         context.RefuseANewerRuntimeAssembly(assembly, assemblyPath);
         return assembly;
     }
+
+    /// <summary>The Dataverse.Fluent the tool reads models with.</summary>
+    internal static Version? ToolVersion => typeof(DataverseClient).Assembly.GetName().Version;
+
+    /// <summary>The Dataverse.Fluent the assembly is built against; <see langword="null"/> when it references none.</summary>
+    internal static Version? BuiltAgainst(Assembly assembly)
+        => assembly.GetReferencedAssemblies().FirstOrDefault(a => string.Equals(a.Name, "Dataverse.Fluent", StringComparison.OrdinalIgnoreCase))?.Version;
+
+    /// <summary>
+    /// Why an assembly built against Dataverse.Fluent <paramref name="built"/> cannot be read with the tool's
+    /// <paramref name="tool"/>, or <see langword="null"/>. Another major version changes the attributes and how a model
+    /// is read: a model built against 1.x read with 2.0 fails on a constructor or type 2.0 removed, with an error that
+    /// says nothing about versions, or is not seen as a model (#274). A newer version can use what the tool does not
+    /// have. The packages share one version, so the tool of the version the project is built against reads it.
+    /// </summary>
+    internal static string? VersionProblem(string file, Version? built, Version? tool)
+    {
+        if (built is null || tool is null)
+            return null;
+
+        var install = $"dotnet tool update --global Dataverse.Fluent.Tool --version {built.ToString(3)}{(built < tool ? " --allow-downgrade" : "")}";
+        if (built.Major != tool.Major)
+        {
+            return $"{file} is built against Dataverse.Fluent {built.ToString(3)}, and this tool reads models with {tool.ToString(3)}. " +
+                $"A model is read differently from one major version to the next, so this tool cannot check it. Install the tool that matches the project: {install}";
+        }
+
+        return built > tool
+            ? $"{file} is built against Dataverse.Fluent {built.ToString(3)}, which is newer than this tool's {tool.ToString(3)}. Update the tool: {install}"
+            : null;
+    }
+
+    /// <summary>
+    /// A line for the start of a run when the assembly is built against another Dataverse.Fluent than the tool's (an
+    /// older one of the same major version, which it reads), or <see langword="null"/> when they are the same.
+    /// </summary>
+    internal static string? VersionNote(string file, Version? built, Version? tool)
+        => built is null || tool is null || built == tool
+            ? null
+            : $"{file} is built against Dataverse.Fluent {built.ToString(3)}; this tool reads it with {tool.ToString(3)}.";
 
     /// <summary>
     /// Whether the tool's runtime has the assembly at the version asked for, or a later one. Such an assembly is the
