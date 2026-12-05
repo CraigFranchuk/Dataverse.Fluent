@@ -57,11 +57,19 @@ still gets the right FetchXML attribute name (`x`).
 
 ## Registering a resolver
 
-Register once at application startup, before the client is used:
+Registration is startup-only. Register every resolver once, before the first query, write or
+`DataverseEntityMapping.For<T>()`, and do not register while the client is in use:
 
 ```csharp
 DataverseTypeMapping.RegisterResolver(new MyGeneratedTypeResolver());
 ```
+
+A resolver registered later applies to requests built after it, but a request already built, or a
+`DataverseEntityMapping` already read, keeps the names it was built with, and a request built on another thread while
+the resolver is registered can use either.
+
+Resolvers will move to per-client options in a later version, and `RegisterResolver` and `ClearResolvers` will go.
+Registering at startup now means that move only changes where the registration is written.
 
 ## Example: mapping early-bound–style generated types
 
@@ -249,7 +257,28 @@ specify-what-you-set semantics, and `Set(field, null)` for explicit clears.
 
 ## Test isolation
 
-Because resolvers are registered globally, clear them between tests that register their own:
+Resolvers are registered process-wide, and test frameworks run tests in parallel. The simplest isolation is a resolver
+that answers only for the test's own types, registered once and never cleared, so it cannot change how other tests map
+theirs:
+
+```csharp
+private static readonly Lazy<bool> ResolverRegistered = new(() =>
+{
+    DataverseTypeMapping.RegisterResolver(new TestTypesResolver()); // returns null for any other type
+    return true;
+});
+
+[Fact]
+public void MapsTheGeneratedType()
+{
+    Assert.True(ResolverRegistered.Value);
+    // ...
+}
+```
+
+Tests that need different resolvers for the same type can clear them between tests instead, in a test collection that
+does not run in parallel with tests that use the client. `ClearResolvers` is for tests; an application does not call
+it:
 
 ```csharp
 DataverseTypeMapping.ClearResolvers();

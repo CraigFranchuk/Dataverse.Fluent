@@ -8,6 +8,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- Docs: resolver registration is startup-only ([#307](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/307)).
+  `DataverseTypeMapping.RegisterResolver` is called before the first query, write or `DataverseEntityMapping.For`, and
+  `ClearResolvers` is for tests. A resolver registered later still applies to requests built after it, as before.
+  Resolvers will move to per-client options in a later version, and both methods will go. The Custom Type Mapping
+  guide shows how to keep a test's resolver from affecting tests running in parallel.
 - Docs: in a query, an expand that nests a one-to-many relationship limits what Dataverse accepts
   ([#304](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/304)). A collection with a nested expand takes no
   `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
