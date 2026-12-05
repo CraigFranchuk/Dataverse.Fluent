@@ -22,11 +22,13 @@ internal sealed record FixPlan(IReadOnlyDictionary<string, SourceFile> Files, IR
 }
 
 /// <summary>An attribute or a type the planned edits are to leave on a property.</summary>
-/// <param name="Type">The full name of the type that declares the property, as the runtime gives it (<c>App.Base`1</c>).</param>
+/// <param name="Type">The name of the type that declares the property, as its source writes it.</param>
 /// <param name="Property">The property's name.</param>
+/// <param name="Position">Where the property's name is in the file as it was read: what identifies the property,
+/// since another member or another type can share its name.</param>
 /// <param name="Attribute">The attribute's name without its namespace or "Attribute"; or <see langword="null"/>.</param>
 /// <param name="PropertyType">The property's type as written; or <see langword="null"/>.</param>
-internal sealed record ExpectedEdit(string Type, string Property, string? Attribute, string? PropertyType);
+internal sealed record ExpectedEdit(string Type, string Property, int Position, string? Attribute, string? PropertyType);
 
 /// <summary>A source file, as read, and the edits planned for it.</summary>
 internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
@@ -275,20 +277,28 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
     public void Expect(PropertyDeclarationSyntax property, string? attribute = null, string? type = null)
     {
         if (property.Parent is TypeDeclarationSyntax declaring)
-            Expected.Add(new ExpectedEdit(SourceFixer.MetadataName(declaring), property.Identifier.ValueText, attribute, type));
+            Expected.Add(new ExpectedEdit(SourceFixer.SourceName(declaring), property.Identifier.ValueText, property.Identifier.SpanStart, attribute, type));
     }
+
+    /// <summary>Where a position of the file as it was read is in the edited file: moved by every edit that ends at or before it.</summary>
+    public int Mapped(int position)
+        => position + Changes.Where(c => c.Span.End <= position).Sum(c => (c.NewText?.Length ?? 0) - c.Span.Length);
+
+    /// <summary>The file as the planned edits leave it, parsed as it was read.</summary>
+    public SyntaxTree EditedTree() => CSharpSyntaxTree.ParseText(Edited(), (CSharpParseOptions)Tree.Options, Path);
 
     /// <summary>
     /// Checks the file as the planned edits leave it, before it is written: its encoding must hold every character
-    /// of it, it must parse with no more syntax errors than it had, and every attribute and type the edits were to give a property must be on that property. Returns
-    /// what is wrong, or <see langword="null"/>.
+    /// of it, it must parse with no more syntax errors than it had, and every attribute and type the edits were to
+    /// give a property must be on that property, once. Returns what is wrong, or <see langword="null"/>. Whether the
+    /// result compiles is <see cref="ModelSemantics.CompileProblem"/>'s to say: that takes the whole project.
     /// </summary>
     public string? Verify()
     {
         if (EncodingProblem() is { } unwritable)
             return unwritable;
 
-        var edited = CSharpSyntaxTree.ParseText(Edited(), (CSharpParseOptions)Tree.Options, Path);
+        var edited = EditedTree();
         var before = Tree.GetDiagnostics().Count(d => d.Severity == DiagnosticSeverity.Error);
         var errors = edited.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         if (errors.Count > before)
@@ -297,19 +307,29 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
             return $"it would not parse (line {first.Location.GetLineSpan().StartLinePosition.Line + 1}: {first.GetMessage(CultureInfo.InvariantCulture)})";
         }
 
-        // The property the edit was for, not one that shares its name: A<T>.Name is not A.Name, and an explicit
-        // interface implementation (string? INamed.Name) is not the property the library maps (#262).
-        var properties = edited.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>()
-            .Where(p => p.Parent is TypeDeclarationSyntax && p.ExplicitInterfaceSpecifier is null)
-            .ToLookup(p => (SourceFixer.MetadataName((TypeDeclarationSyntax)p.Parent!), p.Identifier.ValueText));
+        // The property the edit was for is the one at its place, moved by the edits before it. Found by name, as
+        // the fixer finds it, the check agreed with the fixer whenever the fixer took the wrong member (#265).
+        var root = edited.GetRoot();
         foreach (var expected in Expected)
         {
-            var found = properties[(expected.Type, expected.Property)].ToList();
-            var simple = found.Count > 0 ? SourceFixer.SourceName((TypeDeclarationSyntax)found[0].Parent!) : expected.Type[(expected.Type.LastIndexOf('.') + 1)..];
-            if (expected.Attribute is { } attribute && !found.Any(p => SourceFixer.FindAttribute(p.AttributeLists, attribute) is not null))
-                return $"[{attribute}] would not be on {simple}.{expected.Property}";
-            if (expected.PropertyType is { } type && !found.Any(p => p.Type.ToString() == type))
-                return $"{simple}.{expected.Property} would not be a {type}";
+            var name = $"{expected.Type}.{expected.Property}";
+            var token = root.FindToken(Math.Min(Mapped(expected.Position), root.FullSpan.End));
+            if (token.Parent is not PropertyDeclarationSyntax property || property.Identifier != token || token.ValueText != expected.Property)
+                return $"{name} would not be where it was";
+
+            if (expected.Attribute is { } attribute)
+            {
+                var count = property.AttributeLists.SelectMany(l => l.Attributes).Count(a => SourceFixer.IsNamed(a, attribute));
+                if (count == 0)
+                    return $"[{attribute}] would not be on {name}";
+
+                // Every attribute the tool adds is allowed once, but for a lookup's targets: a second does not compile.
+                if (count > 1 && attribute != "DataverseLookupTarget")
+                    return $"[{attribute}] would be on {name} {count} times";
+            }
+
+            if (expected.PropertyType is { } type && property.Type.ToString() != type)
+                return $"{name} would not be a {type}";
         }
 
         return null;

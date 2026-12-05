@@ -881,6 +881,116 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.Null(unfinished.Verify());
         }
 
+        // ───────── The check compiles what the tool wrote (#265) ─────────
+
+        private static Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax Property(SourceFile file, string name)
+            => file.Tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax>().First(p => p.Identifier.ValueText == name);
+
+        private static void Plant(SourceFile file, Microsoft.CodeAnalysis.Text.TextSpan span, string text)
+            => file.Changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(span, text));
+
+        private static string? CompileProblem(SourceFile file)
+            => Scaffolding.ModelSemantics.Create([file], [], nullableEnabled: true).CompileProblem(file);
+
+        private const string Compiled = """
+            namespace Contoso.Dataverse.Models;
+
+            public class Tracked
+            {
+                [global::Dataverse.Fluent.DataverseLookup("customerid", "accounts")]
+                public System.Guid? CustomerId { get; set; }
+
+                public string ExternalId { get; set; } = "";
+
+                public int Length => ExternalId.Length;
+            }
+            """;
+
+        // Each of these parses, and has its attribute or type on the property: the check let all three through.
+        [Fact]
+        public void AnEditThatDoesNotCompile_IsCaughtBeforeItIsWritten()
+        {
+            SourceFile File() => SourceFile.Parse("Tracked.cs", N(Compiled));
+
+            // A second [DataverseLookup], from a finding older than the source (#256).
+            var twice = File();
+            Plant(twice, new Microsoft.CodeAnalysis.Text.TextSpan(Property(twice, "CustomerId").SpanStart, 0), "[global::Dataverse.Fluent.DataverseLookup(\"customerid\", \"accounts\")]\n    ");
+            Assert.Null(twice.Verify());
+            Assert.Equal("it would not compile (line 6: CS0579: Duplicate 'global::Dataverse.Fluent.DataverseLookup' attribute)", CompileProblem(twice));
+
+            // A new type over the initializer of the old one (#260).
+            var initialized = File();
+            Plant(initialized, Property(initialized, "ExternalId").Type.Span, "System.Guid?");
+            initialized.Expect(Property(initialized, "ExternalId"), type: "System.Guid?");
+            Assert.Null(initialized.Verify());
+            Assert.Equal("it would not compile (line 8: CS0029: Cannot implicitly convert type 'string' to 'System.Guid?')", CompileProblem(initialized));
+
+            // A qualifier that is looked for in Contoso.Dataverse (#261).
+            var unbound = File();
+            Assert.Null(SourceFixer.InsertLinesBefore(unbound, Property(unbound, "ExternalId"), ["[Dataverse.Fluent.DataverseReadOnly]"]));
+            Assert.Null(unbound.Verify());
+            Assert.Equal("it would not compile (line 8: CS0234: The type or namespace name 'Fluent' does not exist in the namespace 'Contoso.Dataverse' (are you missing an assembly reference?))", CompileProblem(unbound));
+        }
+
+        [Fact]
+        public void AnEditThatCompiles_IsNotHeldBack()
+        {
+            var file = SourceFile.Parse("Tracked.cs", N(Compiled));
+            var external = Property(file, "ExternalId");
+            Assert.Null(SourceFixer.InsertLinesBefore(file, external, ["[global::Dataverse.Fluent.DataverseColumn(\"new_externalid\")]"]));
+            Assert.Null(SourceFixer.ChangeType(file, external, "System.Guid?", out var removed));
+
+            Assert.True(removed);
+            Assert.Null(file.Verify());
+
+            // ExternalId.Length no longer compiles. That is code that uses the property, which the tool does not
+            // rewrite and tells the user to build for: the file is not held back for it.
+            Assert.Null(CompileProblem(file));
+        }
+
+        // The project's packages are not referenced, so a file can have errors as it is.
+        [Fact]
+        public void AFileThatDidNotCompileAlready_IsNotHeldBackForTheErrorsItHad()
+        {
+            var file = SourceFile.Parse("Priced.cs", N("""
+                using MessagePack;
+
+                [MessagePackObject]
+                public class Priced
+                {
+                    [Key(0)]
+                    public Money? Amount { get; set; }
+                }
+                """));
+            Assert.Null(SourceFixer.InsertLinesBefore(file, Property(file, "Amount"), ["[Dataverse.Fluent.DataverseColumn(\"amount\")]"]));
+
+            Assert.Null(file.Verify());
+            Assert.Null(CompileProblem(file));
+
+            // And one more name this compilation does not see, among those the file already has, says nothing new.
+            Assert.Null(SourceFixer.InsertLinesBefore(file, Property(file, "Amount"), ["[DataverseReadOnly]"]));
+            Assert.Null(CompileProblem(file));
+        }
+
+        // The attribute and the property are found where the property was, not by its name.
+        [Fact]
+        public void AnAttributeAddedTwice_OrAPropertyThatIsNoLongerThere_IsCaught()
+        {
+            var twice = SourceFile.Parse("Tracked.cs", N(Compiled));
+            Assert.Null(SourceFixer.InsertLinesBefore(twice, Property(twice, "CustomerId"), ["[global::Dataverse.Fluent.DataverseLookup(\"customerid\", \"accounts\")]"]));
+            Assert.Equal("[DataverseLookup] would be on Tracked.CustomerId 2 times", twice.Verify());
+
+            var targets = SourceFile.Parse("Tracked.cs", N(Compiled));
+            Assert.Null(SourceFixer.InsertLinesBefore(targets, Property(targets, "CustomerId"),
+                ["[global::Dataverse.Fluent.DataverseLookupTarget(\"account\", \"accounts\", \"a\")]", "[global::Dataverse.Fluent.DataverseLookupTarget(\"contact\", \"contacts\", \"c\")]"]));
+            Assert.Null(targets.Verify());
+
+            var gone = SourceFile.Parse("Tracked.cs", N(Compiled));
+            gone.Expect(Property(gone, "ExternalId"), type: "string");
+            Plant(gone, Property(gone, "ExternalId").Identifier.Span, "Renamed");
+            Assert.Equal("Tracked.ExternalId would not be where it was", gone.Verify());
+        }
+
         [Fact]
         public void APartialClass_IsEditedWhereThePropertyIsDeclared()
         {

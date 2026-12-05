@@ -161,8 +161,10 @@ against the framework the tool runs on, without the project's packages; where a 
 from a package or the code does not compile yet, scaffold goes by the name as it is written. For a project with several
 target frameworks it reads the first, and says so.
 
-Before `scaffold` or `fix` writes anything, each edited file is parsed again and held to what the edits were planned
-to do. If an edit would break a file, or leave an attribute on another declaration, that file is held back: its diff is
+Before `scaffold` or `fix` writes anything, each edited file is parsed and compiled again and held to what the edits
+were planned to do. The project's packages are not part of that compilation, so a file is not held to errors it
+already had, nor to errors in code that uses a property whose type changed: only the code the tool wrote must compile.
+If an edit would break a file, or leave an attribute on another declaration, that file is held back: its diff is
 printed so you can report it or make the change by hand, the other files are written as usual, and the exit code is 2.
 This is a fault in the tool, not in your model. `--force` writes such a file anyway, with a warning.
 
