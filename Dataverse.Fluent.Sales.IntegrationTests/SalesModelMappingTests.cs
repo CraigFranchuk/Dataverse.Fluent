@@ -28,8 +28,11 @@ public class SalesModelMappingTests(DataverseTestFixture fixture)
         // of every mapped column (see Dataverse.Fluent.Schema).
         // The enums list the options Dynamics 365 Sales ships. An environment may add its own (DVS015, info), which is
         // not a fault of the model; an enum member that is not an option (DVS014) still fails.
+        // A column that can be updated but not set on create (DVS042, info), such as invoice.totalamount, has no fix: no
+        // marker leaves a property out of creates only, and the model must still write it on update.
         var options = new SchemaValidationOptions();
         options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+        options.IgnoreCodes.Add(SchemaCodes.NotSetOnCreate);
 
         var report = await DataverseSchemaValidator.ValidateAsync(fixture.Client.Transport, [model], options, Ct);
 

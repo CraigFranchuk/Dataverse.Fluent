@@ -238,10 +238,19 @@ public sealed class QueryBuilder<T>
     /// Limits the total number of rows returned (<c>$top</c>).
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <c>$top</c> is a limit, not a page size. Use <see cref="PageSize"/> to page through results. With
     /// <see cref="StreamAsync"/> and <see cref="GetAllAsync"/>, <c>Top</c> caps the total number of rows yielded across
     /// pages. Dataverse returns at most 5,000 rows per response, so with a <c>Top</c> above 5,000,
     /// <see cref="GetListAsync"/> and <see cref="GetListWithCountAsync"/> follow the next links to return up to that many.
+    /// </para>
+    /// <para>
+    /// When an expand nests a one-to-many relationship (a collection with a nested expand, or a collection expanded inside
+    /// another expand), Dataverse takes only <c>$select</c>, <c>$filter</c> and <c>$orderby</c> on the query: it refuses
+    /// <c>$top</c> and <c>$count</c> with "Only $select, $filter and $orderby clauses can be provided at top level while
+    /// doing $expand on nested one-to-many relationship" (0x80060888, checked 2026-12-05). <see cref="PageSize"/> is
+    /// accepted, and <see cref="StreamAsync"/> and <see cref="GetAllAsync"/> apply <c>Top</c> without sending <c>$top</c>.
+    /// </para>
     /// </remarks>
     public QueryBuilder<T> Top(int top)
     {
@@ -287,6 +296,10 @@ public sealed class QueryBuilder<T>
     /// <see cref="GetListWithCountAsync"/> requests the count itself; to count without reading rows, use
     /// <see cref="CountAsync"/>.
     /// </summary>
+    /// <remarks>
+    /// Like <c>$top</c>, Dataverse refuses <c>$count</c> when an expand nests a one-to-many relationship (see
+    /// <see cref="Top"/>); <see cref="CountAsync"/> sends no expand.
+    /// </remarks>
     public QueryBuilder<T> Count(bool include = true)
     {
         _includeCount = include;

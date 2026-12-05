@@ -269,20 +269,32 @@ var accounts = await client.Query<Account>()
 ```
 
 An expand can expand the related record's own navigation properties, to any depth. A collection expanded directly from
-the query takes `Select`, `Where`, `OrderBy` and `Top`; a single related record, and anything expanded inside an expand,
-takes only `Select`, `Where` and `Expand`, which is all Dataverse accepts there. A `Where` on a single related record
-returns it as `null` when it does not match.
+the query or retrieve takes `Select`, `Where`, `OrderBy` and `Top`; a single related record, and anything expanded inside
+an expand, takes only `Select`, `Where` and `Expand`, which is all Dataverse accepts there. A `Where` on a single related
+record returns it as `null` when it does not match.
 
 ```csharp
 var accounts = await client.Query<Account>()
     .SelectAll()
     .Expand(a => a.Contacts, e => e
         .Select(c => c.FullName)
-        .OrderBy(c => c.FullName)
-        .Top(5)
         .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
     .Expand(a => a.PrimaryContact, e => e.Select(c => c.FullName))
     .GetListAsync();
+```
+
+In a query, an expand that nests a one-to-many relationship (a collection with an expand of its own, or a collection
+expanded inside another expand) narrows what Dataverse accepts further: that collection takes no `OrderBy` or `Top`, and
+the query sends no `$top` or `$count`. `PageSize()`, `StreamAsync()` with `Top()`, and a separate `CountAsync()` still
+work. A retrieve of one record has no such limit:
+
+```csharp
+var account = await client.Entity<Account>(accountId)
+    .Expand(a => a.Contacts, e => e
+        .OrderBy(c => c.FullName)
+        .Top(5)
+        .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
+    .RetrieveAsync();
 ```
 
 `DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().From<Account>(id).Via(a => a.Contacts)` take a

@@ -131,9 +131,18 @@ public sealed class ExpandBuilder<TRelated>
 /// </summary>
 /// <typeparam name="TRelated">The related record type.</typeparam>
 /// <remarks>
+/// <para>
 /// Only here does Dataverse accept <c>$orderby</c> and <c>$top</c> in an expand. A navigation property expanded inside
 /// this one is configured with <see cref="ExpandBuilder{TRelated}"/>, which does not offer them (see its remarks). Repeated
 /// calls follow the rule of the read builders: each adds to what earlier calls set.
+/// </para>
+/// <para>
+/// In a query, a collection that has a nested <c>$expand</c> takes neither: Dataverse refuses them with "Only $select and
+/// $filter clause can be provided while doing $expand on many-to-one relationship or nested one-to-many relationship"
+/// (0x80060888, checked 2026-12-05). Such an expand also keeps the query from sending <c>$top</c> and <c>$count</c> (see
+/// <see cref="QueryBuilder{T}.Top"/>). A retrieve of one record accepts every option. The client leaves these rules to
+/// Dataverse, whose error names them.
+/// </para>
 /// </remarks>
 public sealed class CollectionExpandBuilder<TRelated>
 {
