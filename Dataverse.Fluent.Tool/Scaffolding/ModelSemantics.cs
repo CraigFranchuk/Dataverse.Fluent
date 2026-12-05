@@ -270,7 +270,7 @@ internal sealed class ModelSemantics
 
     /// <summary>
     /// Whether a property holds related records: its type, or the element type of its collection, is a class mapped
-    /// with <c>[DataverseEntity]</c> or <c>[EntitySet]</c>. A type mapped by a resolver cannot be told from here.
+    /// with <c>[DataverseEntity]</c> or <c>[EntitySet]</c>.
     /// </summary>
     public bool IsNavigation(TypeSyntax syntax)
     {
@@ -452,7 +452,7 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
             return new ClassifiedProperty(property, PropertyRole.Lookup);
 
         // No set or init accessor: a computed value the library neither selects nor writes, unless it is mapped
-        // explicitly or the constructor fills it. A resolver that maps it cannot be seen from here.
+        // explicitly or the constructor fills it.
         var hasSetter = accessors.Any(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
         var mappedExplicitly = attributes.Any(a => semantics.IsAttribute(a, "JsonPropertyName") || semantics.IsAttribute(a, "DataverseColumn")
             || semantics.IsAttribute(a, "JsonInclude"));

@@ -23,8 +23,8 @@ public async Task Models_MatchTheEnvironment()
 }
 ```
 
-`ValidateAsync` checks every model in the assembly: each class mapped to a table with `[DataverseEntity]`,
-`[EntitySet]` or a registered `IDataverseNameResolver`. Pass a list of types to check only some of them. The test fails
+`ValidateAsync` checks every model in the assembly: each class mapped to a table with `[DataverseEntity]` or
+`[EntitySet]`. Pass a list of types to check only some of them. The test fails
 with every finding in its message:
 
 ```text

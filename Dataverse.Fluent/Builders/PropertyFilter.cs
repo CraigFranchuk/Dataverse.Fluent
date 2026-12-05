@@ -17,11 +17,6 @@ internal static class PropertyFilter
 {
     private static readonly ConcurrentDictionary<(Type, DataverseOperation), HashSet<string>> _cache = new();
 
-    static PropertyFilter()
-    {
-        DataverseTypeMapping.ResolversChanged += _cache.Clear;
-    }
-
     /// <summary>
     /// Returns the set of payload property names that are marked as read-only for the given operation.
     /// </summary>

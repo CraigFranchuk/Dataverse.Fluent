@@ -17,24 +17,6 @@ public class RunnerCase
     public string? Title { get; set; }
 }
 
-// A model in this assembly that no attribute maps: only RunnerCaseResolver makes it one (--resolver).
-public class ResolvedRunnerCase
-{
-    public string? Number { get; set; }
-
-    public string? Titel { get; set; }
-}
-
-public sealed class RunnerCaseResolver : IDataverseNameResolver
-{
-    public string? ResolvePropertyName(System.Reflection.MemberInfo member)
-        => member.DeclaringType != typeof(ResolvedRunnerCase) ? null : member.Name == nameof(ResolvedRunnerCase.Number) ? "ticketnumber" : "titel";
-
-    public string? ResolveEntitySetName(Type type) => type == typeof(ResolvedRunnerCase) ? "incidents" : null;
-
-    public string? ResolveEntityLogicalName(Type type) => type == typeof(ResolvedRunnerCase) ? "incident" : null;
-}
-
 /// <summary>The validate and fix commands, against a fake environment and this assembly as the project.</summary>
 public class RunnerTests : IDisposable
 {
@@ -340,24 +322,6 @@ public class RunnerTests : IDisposable
             _output.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'));
     }
 
-    // --resolver, through a whole run: the model is found and checked by the project's resolver, and the resolver is
-    // not registered for the process.
-    [Fact]
-    public async Task Validate_WithAResolver_ChecksTheModelsItMaps_WithoutRegisteringIt()
-    {
-        var settings = Settings() with { Types = [nameof(ResolvedRunnerCase)], Resolver = typeof(RunnerCaseResolver).FullName };
-
-        var exit = await Runner().ValidateAsync(settings, Ct);
-
-        var output = _output.ToString();
-        Assert.Equal(ExitCodes.Findings, exit);
-        Assert.Contains("error   ResolvedRunnerCase.Titel  DVS010", output);
-        // The same findings as RunnerCase, which maps the same columns with attributes.
-        Assert.Contains("warning ResolvedRunnerCase.Number", output);
-        Assert.Contains("1 model checked: 1 error, 1 warning, 0 info.", output);
-        Assert.False(DataverseTypeMapping.Mappings.IsMapped(typeof(ResolvedRunnerCase)));
-    }
-
     [Fact]
     public async Task AnUnexpectedError_IsReported_WithExitCode2_NotAsFindings()
     {
@@ -554,7 +518,7 @@ public class ModelLoaderTests
         var model = Assert.Single(ModelLoader.FindModels(assembly, [nameof(RunnerCase)]));
         Assert.NotEqual(typeof(RunnerCase), model);
         // The attributes are the tool's own types, so the model's mapping can be read.
-        Assert.Equal("incidents", DataverseTypeMapping.Mappings.For(model).EntitySet);
+        Assert.Equal("incidents", DataverseEntityMapping.For(model).EntitySet);
     }
 
     [Fact]
@@ -563,57 +527,6 @@ public class ModelLoaderTests
         var assembly = ModelLoader.Load(typeof(RunnerCase).Assembly.Location);
 
         Assert.Single(ModelLoader.FindModels(assembly, [typeof(RunnerCase).FullName!]));
-    }
-
-    [Fact]
-    public void CreateMappings_ExplainsWhatIsWrong()
-    {
-        var assembly = ModelLoader.Load(typeof(RunnerCase).Assembly.Location);
-
-        Assert.Contains("No type named", Assert.Throws<ToolException>(() => ModelLoader.CreateMappings(assembly, "Missing.Resolver")).Message);
-        Assert.Contains("does not implement IDataverseNameResolver",
-            Assert.Throws<ToolException>(() => ModelLoader.CreateMappings(assembly, typeof(RunnerCase).FullName!)).Message);
-    }
-
-    // --resolver: a model the project maps with its own IDataverseNameResolver has no attribute to be found by. The
-    // run reads the project by mappings made from the resolver, which is not registered for the process.
-    [Fact]
-    public void CreateMappings_MapsTheModelsTheResolverMaps()
-    {
-        using var project = new CompiledProject();
-        var path = project.Compile("Models", """
-            using System;
-            using System.Reflection;
-            using Dataverse.Fluent;
-
-            namespace Models;
-
-            public class Ticket
-            {
-                public string? Number { get; set; }
-            }
-
-            public sealed class TicketResolver : IDataverseNameResolver
-            {
-                public string? ResolvePropertyName(MemberInfo member)
-                    => member.DeclaringType == typeof(Ticket) && member.Name == nameof(Ticket.Number) ? "ticketnumber" : null;
-
-                public string? ResolveEntitySetName(Type type) => type == typeof(Ticket) ? "incidents" : null;
-
-                public string? ResolveEntityLogicalName(Type type) => type == typeof(Ticket) ? "incident" : null;
-            }
-            """, CompiledProject.Framework.Append(typeof(DataverseClient).Assembly.Location));
-        var assembly = ModelLoader.Load(path);
-        Assert.Empty(ModelLoader.FindModels(assembly, []));
-
-        var mappings = ModelLoader.CreateMappings(assembly, "Models.TicketResolver");
-
-        var ticket = Assert.Single(ModelLoader.FindModels(assembly, ["Ticket"], mappings));
-        var mapping = mappings.For(ticket);
-        Assert.Equal(("incident", "incidents"), (mapping.LogicalName, mapping.EntitySet));
-        Assert.Equal("ticketnumber", Assert.Single(mapping.Members).Name);
-        Assert.False(DataverseTypeMapping.Mappings.IsMapped(ticket));
-        Assert.Empty(ModelLoader.FindModels(assembly, []));
     }
 
     private const string JsonModel = """
@@ -641,7 +554,7 @@ public class ModelLoaderTests
 
         var assembly = ModelLoader.Load(path);
 
-        var mapping = DataverseTypeMapping.Mappings.For(Assert.Single(ModelLoader.FindModels(assembly, [])));
+        var mapping = DataverseEntityMapping.For(Assert.Single(ModelLoader.FindModels(assembly, [])));
         Assert.Equal("ticketnumber", mapping.Members.Single(m => m.Property.Name == "Number").Name);
         Assert.Equal(DataverseMemberKind.Ignored, mapping.Members.Single(m => m.Property.Name == "Scratch").Kind);
         // The folder's copy is never loaded: the model's attributes are the tool's types.
@@ -813,7 +726,7 @@ public class ModelLoaderTests
         var assembly = ModelLoader.Load(path, [Path.Combine(project.Directory, "empty"), Path.Combine(project.Directory, "packages")]);
 
         var model = Assert.Single(ModelLoader.FindModels(assembly, []));
-        Assert.Equal("contacts", DataverseTypeMapping.Mappings.For(model).EntitySet);
+        Assert.Equal("contacts", DataverseEntityMapping.For(model).EntitySet);
         var attributes = model.GetCustomAttributes(inherit: false).Concat(model.GetProperty("Name")!.GetCustomAttributes(inherit: false));
         Assert.Contains(attributes, a => a.GetType().FullName == "Labels.LabelAttribute");
     }
@@ -1064,7 +977,7 @@ public class ProjectResolverTests : IDisposable
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "MessagePack.Annotations");
 
         var model = Assert.Single(ModelLoader.FindModels(ModelLoader.Load(output.AssemblyPath, output.PackageFolders), []));
-        Assert.Single(DataverseTypeMapping.Mappings.For(model).Members);
+        Assert.Single(DataverseEntityMapping.For(model).Members);
         Assert.Contains(model.GetCustomAttributes(inherit: false), a => a.GetType().FullName == "MessagePack.MessagePackObjectAttribute");
         Assert.Contains(model.GetProperty("FullName")!.GetCustomAttributes(inherit: false), a => a.GetType().FullName == "MessagePack.KeyAttribute");
     }

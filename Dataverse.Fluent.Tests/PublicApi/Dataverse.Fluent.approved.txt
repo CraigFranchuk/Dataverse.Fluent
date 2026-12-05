@@ -1,302 +1,3 @@
-namespace Dataverse.Fluent
-{
-    public sealed class AttributeNameResolver : Dataverse.Fluent.IDataverseNameResolver
-    {
-        public static readonly Dataverse.Fluent.AttributeNameResolver Instance;
-        public AttributeNameResolver() { }
-        public string? ResolveEntityLogicalName(System.Type type) { }
-        public string? ResolveEntitySetName(System.Type type) { }
-        public string? ResolvePropertyName(System.Reflection.MemberInfo member) { }
-    }
-    [System.Flags]
-    public enum BusinessLogicBypass
-    {
-        None = 0,
-        CustomSync = 1,
-        CustomAsync = 2,
-    }
-    public class DataverseClient : Dataverse.Fluent.IDataverseClient, System.IDisposable
-    {
-        public DataverseClient(Dataverse.Fluent.IDataverseTransport transport) { }
-        public DataverseClient(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
-        public DataverseClient(string baseUrl, Azure.Core.TokenCredential credential, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
-        public DataverseClient(string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
-        public Dataverse.Fluent.DataverseMappings Mappings { get; }
-        public Dataverse.Fluent.IDataverseTransport Transport { get; }
-        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
-            where TRequest :  class { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
-            where TRequest :  class { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder Associate() { }
-        public Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default) { }
-        public Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null) { }
-        public void Dispose() { }
-        public Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null) { }
-        public Dataverse.Fluent.FetchQueryExecutor<T> Fetch<T>(string fetchXml, Dataverse.Fluent.Builders.FetchXmlOptions? options = null) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> FetchBuilder<T>(string? entityLogicalName = null, Dataverse.Fluent.Builders.FetchXmlOptions? options = null) { }
-        public Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null) { }
-        public Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options) { }
-        public Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
-    }
-    public sealed class DataverseClientOptions
-    {
-        public DataverseClientOptions() { }
-        public string BaseUrl { get; set; }
-        public Azure.Core.TokenCredential? Credential { get; set; }
-        public bool IncludeQueryInTelemetry { get; set; }
-        public Dataverse.Fluent.DataverseResilienceOptions Resilience { get; set; }
-        public string? Scope { get; set; }
-        public System.Func<System.Threading.Tasks.Task<string>>? TokenProvider { get; set; }
-    }
-    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
-    public sealed class DataverseColumnAttribute : System.Attribute
-    {
-        public DataverseColumnAttribute(string logicalName) { }
-        public string LogicalName { get; }
-    }
-    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
-    public sealed class DataverseEntityAttribute : System.Attribute
-    {
-        public DataverseEntityAttribute(string logicalName, string entitySet) { }
-        public string EntitySet { get; }
-        public string LogicalName { get; }
-    }
-    public sealed class DataverseEntityMapping
-    {
-        public string? EntitySet { get; }
-        public bool IsMapped { get; }
-        public string? LogicalName { get; }
-        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseMemberMapping> Members { get; }
-        public System.Type Type { get; }
-    }
-    public sealed class DataverseHttpTransport : Dataverse.Fluent.IDataverseTransport, System.IDisposable
-    {
-        public DataverseHttpTransport(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseHttpTransport>? logger = null) { }
-        public string BaseUrl { get; }
-        public Microsoft.Extensions.Logging.ILogger Logger { get; }
-        public void Dispose() { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default) { }
-    }
-    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
-    public sealed class DataverseLookupAttribute : System.Attribute
-    {
-        public DataverseLookupAttribute(string logicalName) { }
-        public DataverseLookupAttribute(string logicalName, string targetEntitySet) { }
-        public string LogicalName { get; }
-        public string NavigationProperty { get; set; }
-        public string? TargetEntitySet { get; }
-    }
-    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=true, Inherited=true)]
-    public sealed class DataverseLookupTargetAttribute : System.Attribute
-    {
-        public DataverseLookupTargetAttribute(string logicalName, string entitySet, string navigationProperty) { }
-        public string EntitySet { get; }
-        public string LogicalName { get; }
-        public string NavigationProperty { get; }
-    }
-    public sealed class DataverseMappings
-    {
-        public DataverseMappings(params Dataverse.Fluent.IDataverseNameResolver[] resolvers) { }
-        public Dataverse.Fluent.DataverseEntityMapping For(System.Type type) { }
-        public Dataverse.Fluent.DataverseEntityMapping For<T>() { }
-        public bool IsMapped(System.Type type) { }
-    }
-    public enum DataverseMemberKind
-    {
-        Column = 0,
-        Lookup = 1,
-        PolymorphicLookup = 2,
-        Navigation = 3,
-        Ignored = 4,
-    }
-    public sealed class DataverseMemberMapping
-    {
-        public bool IsCollection { get; }
-        public bool IsWrittenOnCreate { get; }
-        public bool IsWrittenOnUpdate { get; }
-        public Dataverse.Fluent.DataverseMemberKind Kind { get; }
-        public string LogicalName { get; }
-        public Dataverse.Fluent.DataverseLookupAttribute? Lookup { get; }
-        public string Name { get; }
-        public System.Reflection.PropertyInfo Property { get; }
-        public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
-        public System.Type? RelatedType { get; }
-        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseLookupTargetAttribute> Targets { get; }
-    }
-    [System.Flags]
-    public enum DataverseOperation
-    {
-        None = 0,
-        Create = 1,
-        Update = 2,
-        CreateAndUpdate = 3,
-        All = 3,
-    }
-    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
-    public class DataverseReadOnlyAttribute : System.Attribute
-    {
-        public DataverseReadOnlyAttribute() { }
-        public DataverseReadOnlyAttribute(Dataverse.Fluent.DataverseOperation excludeFrom) { }
-        public Dataverse.Fluent.DataverseOperation ExcludeFrom { get; set; }
-    }
-    public sealed class DataverseReference : System.IEquatable<Dataverse.Fluent.DataverseReference>
-    {
-        public DataverseReference(string logicalName, System.Guid id) { }
-        public System.Guid Id { get; }
-        public string? LogicalName { get; }
-        public override string ToString() { }
-        public static Dataverse.Fluent.DataverseReference To<T>(System.Guid id) { }
-    }
-    public sealed class DataverseRequest
-    {
-        public DataverseRequest(System.Net.Http.HttpMethod method, string url) { }
-        public System.Net.Http.HttpContent? Content { get; set; }
-        public System.Collections.Generic.IDictionary<string, string> Headers { get; }
-        public System.Net.Http.HttpMethod Method { get; }
-        public System.Text.Json.Nodes.JsonObject? Payload { get; set; }
-        public string Url { get; }
-        public override string ToString() { }
-    }
-    public sealed class DataverseRequestOptions
-    {
-        public DataverseRequestOptions() { }
-        public Dataverse.Fluent.BusinessLogicBypass BypassBusinessLogic { get; set; }
-        public System.Collections.Generic.IList<System.Guid> BypassPluginStepIds { get; }
-        public bool BypassPowerAutomateFlows { get; set; }
-        public System.Guid? CallerObjectId { get; set; }
-        public System.Guid? CallerSystemUserId { get; set; }
-        public bool DetectDuplicates { get; set; }
-        public System.Collections.Generic.IDictionary<string, string> Headers { get; }
-        public string? SolutionUniqueName { get; set; }
-    }
-    public static class DataverseResilienceExtensions
-    {
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseResilienceHandler(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configure = null) { }
-    }
-    public class DataverseResilienceOptions
-    {
-        public DataverseResilienceOptions() { }
-        public System.TimeSpan AttemptTimeout { get; set; }
-        public bool Enabled { get; set; }
-        public int MaxRetryAttempts { get; set; }
-        public System.TimeSpan MedianFirstRetryDelay { get; set; }
-        public System.TimeSpan TotalRequestTimeout { get; set; }
-    }
-    public sealed class DataverseResponse : System.IDisposable
-    {
-        public DataverseResponse(System.Net.Http.HttpResponseMessage message) { }
-        public System.Guid? EntityId { get; }
-        public string? EntityUrl { get; }
-        public bool HasBody { get; }
-        public System.Net.Http.HttpResponseMessage Message { get; }
-        public System.Net.HttpStatusCode StatusCode { get; }
-        public void Dispose() { }
-        public string? GetHeader(string name) { }
-        public System.Threading.Tasks.Task<TResult?> ReadAsync<TResult>(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> ReadJsonObjectAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<string> ReadStringAsync(System.Threading.CancellationToken ct = default) { }
-        public static Dataverse.Fluent.DataverseResponse Empty(System.Net.HttpStatusCode statusCode = 204, string? entityUrl = null) { }
-        public static Dataverse.Fluent.DataverseResponse FromEntities<T>(System.Collections.Generic.IEnumerable<T> entities, string? nextLink = null, long? totalCount = default) { }
-        public static Dataverse.Fluent.DataverseResponse FromEntity<T>(T entity, System.Net.HttpStatusCode statusCode = 200) { }
-        public static Dataverse.Fluent.DataverseResponse FromJson(System.Text.Json.Nodes.JsonNode? body, System.Net.HttpStatusCode statusCode = 200) { }
-    }
-    public static class DataverseTelemetry
-    {
-        public const string ActivitySourceName = "Dataverse.Fluent";
-        public const string MeterName = "Dataverse.Fluent";
-    }
-    public static class DataverseTransportExtensions
-    {
-        public static System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> ExecuteRequestAsync(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpMethod method, string requestUrl, System.Text.Json.Nodes.JsonObject? payload = null, System.Collections.Generic.IDictionary<string, string>? headers = null, System.Threading.CancellationToken ct = default) { }
-        public static System.Threading.Tasks.Task<TResult?> ExecuteRequestAsync<TResult>(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpMethod method, string requestUrl, System.Text.Json.Nodes.JsonObject? payload = null, System.Collections.Generic.IDictionary<string, string>? headers = null, System.Threading.CancellationToken ct = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendRequestAsync(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct = default) { }
-    }
-    public static class DataverseTypeMapping
-    {
-        public static Dataverse.Fluent.DataverseMappings Mappings { get; }
-        public static void ClearResolvers() { }
-        public static void RegisterResolver(Dataverse.Fluent.IDataverseNameResolver resolver) { }
-    }
-    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
-    public sealed class EntitySetAttribute : System.Attribute
-    {
-        public EntitySetAttribute(string name) { }
-        public string Name { get; }
-    }
-    public sealed class FetchQueryExecutor<T>
-    {
-        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.FetchQueryExecutor<T> WithOptions(Dataverse.Fluent.Builders.FetchXmlOptions options) { }
-        public Dataverse.Fluent.FetchQueryExecutor<T> WithOptions(System.Action<Dataverse.Fluent.Builders.FetchXmlOptions> configure) { }
-    }
-    public interface IDataverseClient
-    {
-        Dataverse.Fluent.DataverseMappings Mappings { get; }
-        Dataverse.Fluent.IDataverseTransport Transport { get; }
-        Dataverse.Fluent.Builders.ActionBuilder Action(string actionName);
-        Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
-            where TRequest :  class;
-        Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
-            where TRequest :  class;
-        Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null);
-        Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default);
-        Dataverse.Fluent.Builders.AssociationBuilder Associate();
-        Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default);
-        Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
-            where T :  class;
-        Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null);
-        Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null);
-        Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null);
-        Dataverse.Fluent.FetchQueryExecutor<T> Fetch<T>(string fetchXml, Dataverse.Fluent.Builders.FetchXmlOptions? options = null);
-        Dataverse.Fluent.Builders.FetchBuilder<T> FetchBuilder<T>(string? entityLogicalName = null, Dataverse.Fluent.Builders.FetchXmlOptions? options = null);
-        Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null);
-        Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName);
-        Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null);
-        Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options);
-        Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure);
-    }
-    public interface IDataverseClientFactory
-    {
-        Dataverse.Fluent.IDataverseClient CreateClient();
-        Dataverse.Fluent.IDataverseClient CreateClient(string name);
-    }
-    public interface IDataverseNameResolver
-    {
-        string? ResolveEntityLogicalName(System.Type type);
-        string? ResolveEntitySetName(System.Type type);
-        string? ResolvePropertyName(System.Reflection.MemberInfo member);
-    }
-    public interface IDataverseTransport
-    {
-        string BaseUrl { get; }
-        Microsoft.Extensions.Logging.ILogger Logger { get; }
-        System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default);
-    }
-    public static class ServiceCollectionExtensions
-    {
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration, System.Action<Dataverse.Fluent.DataverseClientOptions>? configure = null, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, Azure.Core.TokenCredential credential, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.IServiceProvider, System.Func<System.Threading.Tasks.Task<string>>> tokenProviderFactory, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, Microsoft.Extensions.Configuration.IConfiguration configuration, System.Action<Dataverse.Fluent.DataverseClientOptions>? configure = null, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-    }
-    public enum UpsertConflictResolution
-    {
-        Upsert = 0,
-        PreventUpdate = 1,
-    }
-}
 namespace Dataverse.Fluent.Builders
 {
     public sealed class ActionBuilder
@@ -669,6 +370,279 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Where(string filter) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
+    }
+}
+namespace Dataverse.Fluent
+{
+    [System.Flags]
+    public enum BusinessLogicBypass
+    {
+        None = 0,
+        CustomSync = 1,
+        CustomAsync = 2,
+    }
+    public class DataverseClient : Dataverse.Fluent.IDataverseClient, System.IDisposable
+    {
+        public DataverseClient(Dataverse.Fluent.IDataverseTransport transport) { }
+        public DataverseClient(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
+        public DataverseClient(string baseUrl, Azure.Core.TokenCredential credential, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
+        public DataverseClient(string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
+        public Dataverse.Fluent.IDataverseTransport Transport { get; }
+        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
+            where TRequest :  class { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder Associate() { }
+        public Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default) { }
+        public Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null) { }
+        public void Dispose() { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null) { }
+        public Dataverse.Fluent.FetchQueryExecutor<T> Fetch<T>(string fetchXml, Dataverse.Fluent.Builders.FetchXmlOptions? options = null) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> FetchBuilder<T>(string? entityLogicalName = null, Dataverse.Fluent.Builders.FetchXmlOptions? options = null) { }
+        public Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
+    }
+    public sealed class DataverseClientOptions
+    {
+        public DataverseClientOptions() { }
+        public string BaseUrl { get; set; }
+        public Azure.Core.TokenCredential? Credential { get; set; }
+        public bool IncludeQueryInTelemetry { get; set; }
+        public Dataverse.Fluent.DataverseResilienceOptions Resilience { get; set; }
+        public string? Scope { get; set; }
+        public System.Func<System.Threading.Tasks.Task<string>>? TokenProvider { get; set; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
+    public sealed class DataverseColumnAttribute : System.Attribute
+    {
+        public DataverseColumnAttribute(string logicalName) { }
+        public string LogicalName { get; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
+    public sealed class DataverseEntityAttribute : System.Attribute
+    {
+        public DataverseEntityAttribute(string logicalName, string entitySet) { }
+        public string EntitySet { get; }
+        public string LogicalName { get; }
+    }
+    public sealed class DataverseEntityMapping
+    {
+        public string? EntitySet { get; }
+        public bool IsMapped { get; }
+        public string? LogicalName { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseMemberMapping> Members { get; }
+        public System.Type Type { get; }
+        public static Dataverse.Fluent.DataverseEntityMapping For(System.Type type) { }
+        public static Dataverse.Fluent.DataverseEntityMapping For<T>() { }
+        public static bool IsMappedToTable(System.Type type) { }
+    }
+    public sealed class DataverseHttpTransport : Dataverse.Fluent.IDataverseTransport, System.IDisposable
+    {
+        public DataverseHttpTransport(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseHttpTransport>? logger = null) { }
+        public string BaseUrl { get; }
+        public Microsoft.Extensions.Logging.ILogger Logger { get; }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
+    public sealed class DataverseLookupAttribute : System.Attribute
+    {
+        public DataverseLookupAttribute(string logicalName) { }
+        public DataverseLookupAttribute(string logicalName, string targetEntitySet) { }
+        public string LogicalName { get; }
+        public string NavigationProperty { get; set; }
+        public string? TargetEntitySet { get; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=true, Inherited=true)]
+    public sealed class DataverseLookupTargetAttribute : System.Attribute
+    {
+        public DataverseLookupTargetAttribute(string logicalName, string entitySet, string navigationProperty) { }
+        public string EntitySet { get; }
+        public string LogicalName { get; }
+        public string NavigationProperty { get; }
+    }
+    public enum DataverseMemberKind
+    {
+        Column = 0,
+        Lookup = 1,
+        PolymorphicLookup = 2,
+        Navigation = 3,
+        Ignored = 4,
+    }
+    public sealed class DataverseMemberMapping
+    {
+        public bool IsCollection { get; }
+        public bool IsWrittenOnCreate { get; }
+        public bool IsWrittenOnUpdate { get; }
+        public Dataverse.Fluent.DataverseMemberKind Kind { get; }
+        public string LogicalName { get; }
+        public Dataverse.Fluent.DataverseLookupAttribute? Lookup { get; }
+        public string Name { get; }
+        public System.Reflection.PropertyInfo Property { get; }
+        public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
+        public System.Type? RelatedType { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseLookupTargetAttribute> Targets { get; }
+    }
+    [System.Flags]
+    public enum DataverseOperation
+    {
+        None = 0,
+        Create = 1,
+        Update = 2,
+        CreateAndUpdate = 3,
+        All = 3,
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple=false, Inherited=true)]
+    public class DataverseReadOnlyAttribute : System.Attribute
+    {
+        public DataverseReadOnlyAttribute() { }
+        public DataverseReadOnlyAttribute(Dataverse.Fluent.DataverseOperation excludeFrom) { }
+        public Dataverse.Fluent.DataverseOperation ExcludeFrom { get; set; }
+    }
+    public sealed class DataverseReference : System.IEquatable<Dataverse.Fluent.DataverseReference>
+    {
+        public DataverseReference(string logicalName, System.Guid id) { }
+        public System.Guid Id { get; }
+        public string? LogicalName { get; }
+        public override string ToString() { }
+        public static Dataverse.Fluent.DataverseReference To<T>(System.Guid id) { }
+    }
+    public sealed class DataverseRequest
+    {
+        public DataverseRequest(System.Net.Http.HttpMethod method, string url) { }
+        public System.Net.Http.HttpContent? Content { get; set; }
+        public System.Collections.Generic.IDictionary<string, string> Headers { get; }
+        public System.Net.Http.HttpMethod Method { get; }
+        public System.Text.Json.Nodes.JsonObject? Payload { get; set; }
+        public string Url { get; }
+        public override string ToString() { }
+    }
+    public sealed class DataverseRequestOptions
+    {
+        public DataverseRequestOptions() { }
+        public Dataverse.Fluent.BusinessLogicBypass BypassBusinessLogic { get; set; }
+        public System.Collections.Generic.IList<System.Guid> BypassPluginStepIds { get; }
+        public bool BypassPowerAutomateFlows { get; set; }
+        public System.Guid? CallerObjectId { get; set; }
+        public System.Guid? CallerSystemUserId { get; set; }
+        public bool DetectDuplicates { get; set; }
+        public System.Collections.Generic.IDictionary<string, string> Headers { get; }
+        public string? SolutionUniqueName { get; set; }
+    }
+    public static class DataverseResilienceExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseResilienceHandler(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configure = null) { }
+    }
+    public class DataverseResilienceOptions
+    {
+        public DataverseResilienceOptions() { }
+        public System.TimeSpan AttemptTimeout { get; set; }
+        public bool Enabled { get; set; }
+        public int MaxRetryAttempts { get; set; }
+        public System.TimeSpan MedianFirstRetryDelay { get; set; }
+        public System.TimeSpan TotalRequestTimeout { get; set; }
+    }
+    public sealed class DataverseResponse : System.IDisposable
+    {
+        public DataverseResponse(System.Net.Http.HttpResponseMessage message) { }
+        public System.Guid? EntityId { get; }
+        public string? EntityUrl { get; }
+        public bool HasBody { get; }
+        public System.Net.Http.HttpResponseMessage Message { get; }
+        public System.Net.HttpStatusCode StatusCode { get; }
+        public void Dispose() { }
+        public string? GetHeader(string name) { }
+        public System.Threading.Tasks.Task<TResult?> ReadAsync<TResult>(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> ReadJsonObjectAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<string> ReadStringAsync(System.Threading.CancellationToken ct = default) { }
+        public static Dataverse.Fluent.DataverseResponse Empty(System.Net.HttpStatusCode statusCode = 204, string? entityUrl = null) { }
+        public static Dataverse.Fluent.DataverseResponse FromEntities<T>(System.Collections.Generic.IEnumerable<T> entities, string? nextLink = null, long? totalCount = default) { }
+        public static Dataverse.Fluent.DataverseResponse FromEntity<T>(T entity, System.Net.HttpStatusCode statusCode = 200) { }
+        public static Dataverse.Fluent.DataverseResponse FromJson(System.Text.Json.Nodes.JsonNode? body, System.Net.HttpStatusCode statusCode = 200) { }
+    }
+    public static class DataverseTelemetry
+    {
+        public const string ActivitySourceName = "Dataverse.Fluent";
+        public const string MeterName = "Dataverse.Fluent";
+    }
+    public static class DataverseTransportExtensions
+    {
+        public static System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> ExecuteRequestAsync(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpMethod method, string requestUrl, System.Text.Json.Nodes.JsonObject? payload = null, System.Collections.Generic.IDictionary<string, string>? headers = null, System.Threading.CancellationToken ct = default) { }
+        public static System.Threading.Tasks.Task<TResult?> ExecuteRequestAsync<TResult>(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpMethod method, string requestUrl, System.Text.Json.Nodes.JsonObject? payload = null, System.Collections.Generic.IDictionary<string, string>? headers = null, System.Threading.CancellationToken ct = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendRequestAsync(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct = default) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
+    public sealed class EntitySetAttribute : System.Attribute
+    {
+        public EntitySetAttribute(string name) { }
+        public string Name { get; }
+    }
+    public sealed class FetchQueryExecutor<T>
+    {
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.FetchQueryExecutor<T> WithOptions(Dataverse.Fluent.Builders.FetchXmlOptions options) { }
+        public Dataverse.Fluent.FetchQueryExecutor<T> WithOptions(System.Action<Dataverse.Fluent.Builders.FetchXmlOptions> configure) { }
+    }
+    public interface IDataverseClient
+    {
+        Dataverse.Fluent.IDataverseTransport Transport { get; }
+        Dataverse.Fluent.Builders.ActionBuilder Action(string actionName);
+        Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class;
+        Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
+            where TRequest :  class;
+        Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null);
+        Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default);
+        Dataverse.Fluent.Builders.AssociationBuilder Associate();
+        Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default);
+        Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class;
+        Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null);
+        Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null);
+        Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null);
+        Dataverse.Fluent.FetchQueryExecutor<T> Fetch<T>(string fetchXml, Dataverse.Fluent.Builders.FetchXmlOptions? options = null);
+        Dataverse.Fluent.Builders.FetchBuilder<T> FetchBuilder<T>(string? entityLogicalName = null, Dataverse.Fluent.Builders.FetchXmlOptions? options = null);
+        Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null);
+        Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName);
+        Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null);
+        Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options);
+        Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure);
+    }
+    public interface IDataverseClientFactory
+    {
+        Dataverse.Fluent.IDataverseClient CreateClient();
+        Dataverse.Fluent.IDataverseClient CreateClient(string name);
+    }
+    public interface IDataverseTransport
+    {
+        string BaseUrl { get; }
+        Microsoft.Extensions.Logging.ILogger Logger { get; }
+        System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default);
+    }
+    public static class ServiceCollectionExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration, System.Action<Dataverse.Fluent.DataverseClientOptions>? configure = null, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, Azure.Core.TokenCredential credential, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.IServiceProvider, System.Func<System.Threading.Tasks.Task<string>>> tokenProviderFactory, System.Action<System.Net.Http.HttpClient>? configureClient = null, System.Action<Dataverse.Fluent.DataverseResilienceOptions>? configureResilience = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDataverseClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, Microsoft.Extensions.Configuration.IConfiguration configuration, System.Action<Dataverse.Fluent.DataverseClientOptions>? configure = null, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
+    }
+    public enum UpsertConflictResolution
+    {
+        Upsert = 0,
+        PreventUpdate = 1,
     }
 }
 namespace Dataverse.Fluent.Models

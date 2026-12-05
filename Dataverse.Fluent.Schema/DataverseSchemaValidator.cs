@@ -46,13 +46,13 @@ public static class DataverseSchemaValidator
     {
         ArgumentNullException.ThrowIfNull(assembly);
 
-        // Models that moved to another assembly, or a resolver that was not registered, would otherwise leave a run
+        // Models that moved to another assembly would otherwise leave a run
         // that checks nothing and passes.
-        var models = FindModels(assembly, options?.Mappings);
+        var models = FindModels(assembly);
         if (models.Count == 0)
         {
             throw new ArgumentException(
-                $"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet], or by a registered IDataverseNameResolver.",
+                $"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet].",
                 nameof(assembly));
         }
 
@@ -100,12 +100,9 @@ public static class DataverseSchemaValidator
     /// whose mapping attributes are invalid (so they are reported rather than skipped).
     /// </summary>
     /// <param name="assembly">The assembly to search.</param>
-    /// <param name="mappings">The mappings that say which classes are mapped to a table. The default is
-    /// <see cref="DataverseTypeMapping.Mappings"/>: the library's attributes and the registered resolvers.</param>
-    public static IReadOnlyList<Type> FindModels(Assembly assembly, DataverseMappings? mappings = null)
+    public static IReadOnlyList<Type> FindModels(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
-        mappings ??= DataverseTypeMapping.Mappings;
 
         Type[] types;
         try
@@ -120,22 +117,22 @@ public static class DataverseSchemaValidator
         return types
             .Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }
                 && !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), inherit: false)
-                && IsModel(t, mappings))
+                && IsModel(t))
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToList();
     }
 
-    private static bool IsModel(Type type, DataverseMappings mappings)
+    private static bool IsModel(Type type)
     {
         try
         {
-            // Mapped to a table, by an attribute or a resolver: a model, even when its properties are mapped wrongly.
-            if (mappings.IsMapped(type))
+            // Mapped to a table: a model, even when its properties are mapped wrongly.
+            if (DataverseEntityMapping.IsMappedToTable(type))
                 return true;
 
             try
             {
-                mappings.For(type);
+                DataverseEntityMapping.For(type);
                 return false;
             }
             catch (InvalidOperationException)

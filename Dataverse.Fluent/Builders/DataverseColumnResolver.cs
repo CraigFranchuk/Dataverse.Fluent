@@ -10,7 +10,7 @@ namespace Dataverse.Fluent.Builders;
 /// (<see cref="ODataPropertyNameCache"/>) to JSON serialization and deserialization, so that
 /// <c>$select</c>/<c>$filter</c> and request payloads always agree on property names.
 /// <para>
-/// Resolution order: registered <see cref="IDataverseNameResolver"/> strategies →
+/// Resolution order:
 /// <see cref="DataverseLookupAttribute"/> → <see cref="DataverseColumnAttribute"/> →
 /// <see cref="JsonPropertyNameAttribute"/> → lowercase member name.
 /// </para>
@@ -29,9 +29,8 @@ namespace Dataverse.Fluent.Builders;
 /// </para>
 /// <para>
 /// A resolver is created for each set of options, never shared. System.Text.Json shares the type metadata of options
-/// that are equivalent, and options with the same settings and the same resolver instance are equivalent. With a
-/// shared resolver, the options <see cref="JsonDefaults"/> rebuilds when an <see cref="IDataverseNameResolver"/> is
-/// registered would reuse the metadata built before, with the old names.
+/// that are equivalent, and options with the same settings and the same resolver instance are equivalent, so two
+/// sets of options that must name properties differently never share one.
 /// </para>
 /// </remarks>
 internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
@@ -74,7 +73,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
 
     private static void ConfigureForRead(JsonTypeInfo typeInfo, Type type, JsonSerializerOptions options, bool writeReferences)
     {
-        var isEntityType = DataverseTypeMapping.ResolveEntitySetName(type) != null;
+        var isEntityType = AttributeNameResolver.ResolveEntitySetName(type) != null;
 
         // A snapshot: a polymorphic lookup replaces its property.
         foreach (var property in typeInfo.Properties.ToList())
@@ -101,7 +100,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
                 continue;
             }
 
-            var resolved = DataverseTypeMapping.ResolvePropertyName(member);
+            var resolved = AttributeNameResolver.ResolvePropertyName(member);
             if (resolved != null)
                 property.Name = resolved;
             else if (isEntityType)
@@ -272,7 +271,7 @@ internal sealed class DataverseColumnResolver : DefaultJsonTypeInfoResolver
 
                 default:
                     property.Name = mapped?.Name
-                        ?? DataverseTypeMapping.ResolvePropertyName(member)
+                        ?? AttributeNameResolver.ResolvePropertyName(member)
                         ?? member.Name.ToLowerInvariant();
 
                     // A column read by a name a write cannot set (an annotation, a lookup's _x_value) is read, never written.

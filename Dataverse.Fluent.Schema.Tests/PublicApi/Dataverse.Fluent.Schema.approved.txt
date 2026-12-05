@@ -6,7 +6,7 @@ namespace Dataverse.Fluent.Schema
     }
     public static class DataverseSchemaValidator
     {
-        public static System.Collections.Generic.IReadOnlyList<System.Type> FindModels(System.Reflection.Assembly assembly, Dataverse.Fluent.DataverseMappings? mappings = null) { }
+        public static System.Collections.Generic.IReadOnlyList<System.Type> FindModels(System.Reflection.Assembly assembly) { }
         public static System.Threading.Tasks.Task<Dataverse.Fluent.Schema.SchemaReport> ValidateAsync(Dataverse.Fluent.IDataverseTransport transport, System.Collections.Generic.IEnumerable<System.Type> models, Dataverse.Fluent.Schema.SchemaValidationOptions? options = null, System.Threading.CancellationToken ct = default) { }
         public static System.Threading.Tasks.Task<Dataverse.Fluent.Schema.SchemaReport> ValidateAsync(Dataverse.Fluent.IDataverseTransport transport, System.Reflection.Assembly assembly, Dataverse.Fluent.Schema.SchemaValidationOptions? options = null, System.Threading.CancellationToken ct = default) { }
     }
@@ -173,7 +173,6 @@ namespace Dataverse.Fluent.Schema
         public bool CheckChoiceEnums { get; set; }
         public bool CheckSelect { get; set; }
         public System.Collections.Generic.ISet<string> IgnoreCodes { get; }
-        public Dataverse.Fluent.DataverseMappings Mappings { get; set; }
         public int MaxDegreeOfParallelism { get; set; }
         public Dataverse.Fluent.Schema.SchemaValidationOptions Ignore(string code, System.Type model, string? property = null) { }
     }

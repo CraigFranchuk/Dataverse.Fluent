@@ -78,9 +78,9 @@ English plural of the logical name (`account` → `accounts`, `opportunity` → 
 ```
 
 #### `Regarding<T>(Guid entityId)`
-Type-safe version. The table's logical name and entity set come from `[DataverseEntity]` (or `[EntitySet]` and a
-registered `IDataverseNameResolver`), as for `Entity<T>()`; without a mapped logical name, the lowercased type name is
-used, as for FetchXML (see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md)). The logical name names the
+Type-safe version. The table's logical name and entity set come from `[DataverseEntity]` (or the entity set
+from `[EntitySet]`), as for `Entity<T>()`; without a mapped logical name, the lowercased type name is used, as for
+FetchXML (see [Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md)). The logical name names the
 `objectid_{logicalname}` navigation property, so a model whose class name is not the table's, such as `AccountDto`,
 needs `[DataverseEntity]`: otherwise Dataverse answers 400 for the undeclared property `objectid_accountdto`. An
 `InvalidOperationException` is thrown when no entity set resolves.

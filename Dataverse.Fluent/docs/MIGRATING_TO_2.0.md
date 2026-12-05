@@ -195,19 +195,34 @@ batch.Add(client.Action("new_Recalculate").ToRequest());
 batch.Add(await client.Action("new_Recalculate").ToRequestAsync());
 ```
 
-**`DataverseEntityMapping.For<T>()` is `client.Mappings.For<T>()`**, and `DataverseTypeMapping.IsMapped(type)` is
-`client.Mappings.IsMapped(type)` ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). A mapping is
-read from the client that maps with it, so the call stays the same when resolvers become per-client. Where there is no
-client, `DataverseTypeMapping.Mappings` holds the same mappings.
+**`IDataverseNameResolver` and `DataverseTypeMapping` are removed**
+([#321](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/321)). Attributes are the one way to map a model, so a
+type maps the same way for every client and nothing is registered at startup.
+
+| 1.x | 2.0 |
+|-----|-----|
+| A resolver that names a type's table | `[DataverseEntity("account", "accounts")]` or `[EntitySet("accounts")]` on the class |
+| A resolver that names a property's column | `[DataverseColumn("new_name")]` or `[JsonPropertyName("new_name")]` on the property; none is needed when the column is the property name in lowercase |
+| `DataverseTypeMapping.RegisterResolver(...)`, `ClearResolvers()` | Removed: there is nothing to register |
+| `DataverseTypeMapping.IsMapped(type)` | `DataverseEntityMapping.IsMappedToTable(type)` |
+| `AttributeNameResolver` | Removed from the public API |
 
 ```csharp
-// 1.x
-var mapping = DataverseEntityMapping.For<Account>();
-bool isModel = DataverseTypeMapping.IsMapped(type);
-// 2.0
-var mapping = client.Mappings.For<Account>();
-bool isModel = client.Mappings.IsMapped(type);
+// 1.x: a class with no attribute, mapped by a registered resolver
+DataverseTypeMapping.RegisterResolver(new GeneratedNameResolver());
+var accounts = await client.Query<Generated.Account>().GetListAsync();
+
+// 2.0, when the class can be edited: map it
+[DataverseEntity("account", "accounts")]
+public class Account { public string? Name { get; set; } }
+
+// 2.0, when it cannot: name the table in the call; columns are read by [JsonPropertyName] or the lowercase name
+var accounts = await client.Query<Generated.Account>("accounts").GetListAsync();
 ```
+
+A class that cannot be edited and needs a lookup written, a polymorphic lookup, a read-only column or a related record
+needs a class of your own with the library's attributes; `dataverse-fluent scaffold` writes one. See
+[Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md).
 
 ### Behaviour changes
 
@@ -231,7 +246,7 @@ bool isModel = client.Mappings.IsMapped(type);
   ([#27](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/27)); 1.x read and wrote it but left it out of
   `SelectAll()` and read-only filtering. Map the column with a public property.
 - **A property with no `set` or `init` accessor is not a column**
-  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)), unless a mapping attribute or a resolver names
+  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)), unless a mapping attribute names
   it, or the constructor System.Text.Json uses takes it. 1.x selected and wrote `public string Display => ...`.
 - **`Set(x => x.Property, value)` throws `ArgumentException` for a property `SetFrom` never writes**
   ([#27](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/27),
@@ -551,6 +566,8 @@ value name is read-only ([#25](https://github.com/CraigFranchuk/Dataverse.Fluent
 
 ## The dataverse-fluent tool
 
+- **`--resolver` is removed** ([#321](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/321)), with
+  `IDataverseNameResolver`. The tool checks models mapped with attributes.
 - **The tool stops on a project built against another major version** of Dataverse.Fluent, with exit code 2 and the
   command that installs the matching tool ([#274](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/274)). Update
   the tool and the project's packages together.

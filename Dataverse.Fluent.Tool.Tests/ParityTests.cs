@@ -42,7 +42,7 @@ public class ParityTests
     }
 
     private static Dictionary<string, DataverseMemberMapping> Library(Type model)
-        => DataverseTypeMapping.Mappings.For(model).Members.ToDictionary(m => m.Property.Name);
+        => DataverseEntityMapping.For(model).Members.ToDictionary(m => m.Property.Name);
 
     // The columns scaffold matches or checks.
     private static List<KeyValuePair<string, ClassifiedProperty>> Columns(Type model)

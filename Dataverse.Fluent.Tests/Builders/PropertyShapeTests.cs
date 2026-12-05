@@ -23,19 +23,6 @@ public class PropertyShapeTests
         public string? LastName { get; set; }
     }
 
-    // Mapped by the resolver registered below, not by an attribute.
-    public class ResolvedContact
-    {
-        public string? LastName { get; set; }
-    }
-
-    private sealed class ResolvedContactResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member) => null;
-
-        public string? ResolveEntitySetName(Type type) => type == typeof(ResolvedContact) ? "contacts" : null;
-    }
-
     [DataverseEntity("account", "accounts")]
     public class AccountWithUnmappedRecord
     {
@@ -103,20 +90,13 @@ public class PropertyShapeTests
         public List<Contact>? Contacts { get; set; }
     }
 
-    [DataverseEntity("account", "accounts")]
-    public class AccountWithResolvedRecord
-    {
-        [JsonPropertyName("primarycontactid")]
-        public ResolvedContact? PrimaryContact { get; set; }
-    }
-
     private static DataverseMemberKind Kind<T>(string property)
-        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == property).Kind;
+        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == property).Kind;
 
     [Fact]
     public void ARecordOfAnUnmappedType_IsRejected_NamingThePropertyAndTheType()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<AccountWithUnmappedRecord>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<AccountWithUnmappedRecord>());
 
         Assert.StartsWith("AccountWithUnmappedRecord.PrimaryContact holds Address, which is not mapped to a table.", ex.Message);
         Assert.Contains("Map Address, or mark the property [JsonIgnore].", ex.Message);
@@ -125,7 +105,7 @@ public class PropertyShapeTests
     [Fact]
     public void ACollectionOfAnUnmappedType_IsRejected()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<AccountWithUnmappedRecords>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<AccountWithUnmappedRecords>());
 
         Assert.StartsWith("AccountWithUnmappedRecords.Contacts holds Address, which is not mapped to a table.", ex.Message);
     }
@@ -135,7 +115,7 @@ public class PropertyShapeTests
     [InlineData(typeof(AccountWithReadOnlyDictionary), "AccountWithReadOnlyDictionary.Values is IReadOnlyDictionary<string, int>")]
     public void ADictionary_IsRejected(Type model, string start)
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For(model));
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For(model));
 
         Assert.StartsWith(start + ", which no Dataverse column maps to.", ex.Message);
     }
@@ -175,15 +155,6 @@ public class PropertyShapeTests
     [Fact]
     public void ExtensionData_IsNotRejected_ButIgnored()
         => Assert.Equal(DataverseMemberKind.Ignored, Kind<AccountWithAcceptedShapes>(nameof(AccountWithAcceptedShapes.Extra)));
-
-    [Fact]
-    public void ARecordTypeMappedByAResolver_IsANavigationProperty()
-    {
-        // The resolver answers for ResolvedContact alone, so registering it cannot affect other tests.
-        DataverseTypeMapping.RegisterResolver(new ResolvedContactResolver());
-
-        Assert.Equal(DataverseMemberKind.Navigation, Kind<AccountWithResolvedRecord>(nameof(AccountWithResolvedRecord.PrimaryContact)));
-    }
 
     [Fact]
     public void ARawJsonColumn_IsWrittenAsItWasRead()

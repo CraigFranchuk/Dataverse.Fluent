@@ -70,12 +70,12 @@ public class DataverseEntityMappingTests
     }
 
     private static DataverseMemberMapping Member<T>(string property)
-        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == property);
+        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == property);
 
     [Fact]
     public void Table_IsTheLogicalNameAndEntitySet()
     {
-        var mapping = DataverseTypeMapping.Mappings.For<Case>();
+        var mapping = DataverseEntityMapping.For<Case>();
 
         Assert.Equal(typeof(Case), mapping.Type);
         Assert.Equal("incident", mapping.LogicalName);
@@ -86,7 +86,7 @@ public class DataverseEntityMappingTests
     [Fact]
     public void Table_WithEntitySetOnly_HasNoLogicalName()
     {
-        var mapping = DataverseTypeMapping.Mappings.For<Person>();
+        var mapping = DataverseEntityMapping.For<Person>();
 
         Assert.Equal("contacts", mapping.EntitySet);
         Assert.Null(mapping.LogicalName);
@@ -95,7 +95,7 @@ public class DataverseEntityMappingTests
     [Fact]
     public void UnmappedType_IsNotMapped()
     {
-        var mapping = DataverseTypeMapping.Mappings.For<NotMapped>();
+        var mapping = DataverseEntityMapping.For<NotMapped>();
 
         Assert.False(mapping.IsMapped);
         Assert.Null(mapping.EntitySet);
@@ -105,7 +105,7 @@ public class DataverseEntityMappingTests
     [Fact]
     public void Members_AreInDeclarationOrder()
     {
-        var names = DataverseTypeMapping.Mappings.For<Case>().Members.Select(m => m.Property.Name);
+        var names = DataverseEntityMapping.For<Case>().Members.Select(m => m.Property.Name);
 
         Assert.Equal(typeof(Case).GetProperties().Select(p => p.Name), names);
     }
@@ -185,7 +185,7 @@ public class DataverseEntityMappingTests
         var create = client.Entity<Case>().SetFrom(record).ToCreateRequest().Payload!;
         var update = client.Entity<Case>(Guid.NewGuid()).SetFrom(record).ToUpdateRequest().Payload!;
 
-        foreach (var member in DataverseTypeMapping.Mappings.For<Case>().Members)
+        foreach (var member in DataverseEntityMapping.For<Case>().Members)
         {
             Assert.True(member.IsWrittenOnCreate == Sends(create, member), $"{member.Property.Name} on create");
             Assert.True(member.IsWrittenOnUpdate == Sends(update, member), $"{member.Property.Name} on update");
@@ -202,41 +202,24 @@ public class DataverseEntityMappingTests
 
     [Fact]
     public void InvalidMapping_Throws()
-        => Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<BadLookup>());
+        => Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<BadLookup>());
 
-    private class ResolvedByConvention
+    [EntitySet("accounts")]
+    private class MappedBadLookup
     {
-        public string? Name { get; set; }
+        [DataverseLookup("primarycontactid", "contacts")]
+        public string? PrimaryContactId { get; set; }
     }
-
-    // The registry is process-wide; the resolver only answers for ResolvedByConvention, so registering it once (and
-    // never clearing it) cannot affect other tests running in parallel.
-    private static readonly Lazy<bool> ResolverRegistered = new(() =>
-    {
-        DataverseTypeMapping.RegisterResolver(new PrefixResolver());
-        return true;
-    });
 
     [Fact]
-    public void CustomResolver_IsHonoured()
+    public void IsMappedToTable_ReadsTheTableAttributes_WithoutReadingTheProperties()
     {
-        Assert.True(ResolverRegistered.Value);
-
-        var mapping = DataverseTypeMapping.Mappings.For<ResolvedByConvention>();
-
-        Assert.Equal("things", mapping.EntitySet);
-        Assert.Equal("thing", mapping.LogicalName);
-        Assert.Equal("new_name", Assert.Single(mapping.Members).Name);
-    }
-
-    private sealed class PrefixResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(ResolvedByConvention) ? "new_" + member.Name.ToLowerInvariant() : null;
-
-        public string? ResolveEntitySetName(Type type) => type == typeof(ResolvedByConvention) ? "things" : null;
-
-        public string? ResolveEntityLogicalName(Type type) => type == typeof(ResolvedByConvention) ? "thing" : null;
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(Case)));
+        Assert.False(DataverseEntityMapping.IsMappedToTable(typeof(NotMapped)));
+        // MappedBadLookup's property is mapped wrongly, so For throws; this still answers.
+        Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<MappedBadLookup>());
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(MappedBadLookup)));
+        Assert.Throws<ArgumentNullException>(() => DataverseEntityMapping.IsMappedToTable(null!));
     }
 
     private sealed class NullTransport : IDataverseTransport

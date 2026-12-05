@@ -155,14 +155,6 @@ public class ClientInterfaceTests
         IDataverseClient IDataverseClient.WithOptions(DataverseRequestOptions options) => new WrappingClient(_inner.WithOptions(options));
     }
 
-    [Fact]
-    public void Mappings_ByDefault_AreTheProcessWideMappings()
-    {
-        IDataverseClient wrapper = new RecordingClient(new DataverseClient(new FakeTransport()));
-
-        Assert.Same(DataverseTypeMapping.Mappings, wrapper.Mappings);
-    }
-
     // What a mocking library generates: every member returns its default, Transport included.
     private sealed class NoTransportClient : IDataverseClient
     {

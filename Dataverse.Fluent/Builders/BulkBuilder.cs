@@ -55,7 +55,7 @@ public sealed class BulkBuilder<T> where T : class
 
         _entitySet = entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>();
         var logicalName = entityLogicalName
-            ?? DataverseTypeMapping.ResolveEntityLogicalName(typeof(T))
+            ?? AttributeNameResolver.ResolveEntityLogicalName(typeof(T))
             ?? typeof(T).Name.ToLowerInvariant();
         _odataType = $"Microsoft.Dynamics.CRM.{logicalName}";
     }

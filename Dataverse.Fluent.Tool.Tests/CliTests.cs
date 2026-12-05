@@ -72,7 +72,7 @@ public class CliTests
     {
         var (exit, settings, fix, _) = await RunAsync(
             "validate", "src/App/App.csproj", "--url", "https://org.crm.dynamics.com/", "--interactive", "--tenant-id", "t",
-            "--type", "Account", "--type", "Contact", "--resolver", "My.Resolver", "--ignore", "DVS015", "--warnings-as-errors",
+            "--type", "Account", "--type", "Contact", "--ignore", "DVS015", "--warnings-as-errors",
             "--no-select-check", "-c", "Release", "-f", "net10.0", "--no-build", "--api-version", "v9.1", "--verbose");
 
         Assert.Equal(7, exit);
@@ -83,7 +83,6 @@ public class CliTests
         Assert.True(settings.Interactive);
         Assert.Equal("t", settings.TenantId);
         Assert.Equal(["Account", "Contact"], settings.Types);
-        Assert.Equal("My.Resolver", settings.Resolver);
         Assert.Equal(["DVS015"], settings.Ignore);
         Assert.True(settings.WarningsAsErrors);
         Assert.True(settings.NoSelectCheck);

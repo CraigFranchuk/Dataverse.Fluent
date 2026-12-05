@@ -71,22 +71,8 @@ public class ComputedPropertyTests
         public string? Name { get; }
     }
 
-    // A resolver can map a computed property, as an attribute can.
-    [DataverseEntity("account", "accounts")]
-    public class Resolved
-    {
-        public string Code => "A";
-    }
-
-    private sealed class CodeResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member) => member.DeclaringType == typeof(Resolved) ? "new_code" : null;
-
-        public string? ResolveEntitySetName(Type type) => null;
-    }
-
     private static DataverseMemberKind Kind<T>(string property)
-        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == property).Kind;
+        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == property).Kind;
 
     [Theory]
     [InlineData(nameof(Contact.Display), DataverseMemberKind.Ignored)]
@@ -139,15 +125,6 @@ public class ComputedPropertyTests
     [Fact]
     public void AGetOnlyPropertyTheJsonConstructorFills_IsAColumn()
         => Assert.Equal(DataverseMemberKind.Column, Kind<MarkedConstructor>(nameof(MarkedConstructor.Name)));
-
-    [Fact]
-    public void AComputedPropertyAResolverNames_IsAColumn()
-    {
-        // The resolver answers for Resolved alone, so registering it cannot affect other tests.
-        DataverseTypeMapping.RegisterResolver(new CodeResolver());
-
-        Assert.Equal(DataverseMemberKind.Column, Kind<Resolved>(nameof(Resolved.Code)));
-    }
 
     private sealed class RecordingTransport(string response = "{}") : IDataverseTransport
     {

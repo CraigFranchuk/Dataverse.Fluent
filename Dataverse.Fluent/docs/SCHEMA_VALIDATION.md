@@ -33,8 +33,8 @@ public async Task Models_MatchTheEnvironment()
 ```
 
 - `ValidateAsync(transport, assembly)` checks every model in the assembly (see `DataverseSchemaValidator.FindModels`):
-  each non-abstract class mapped to a table with `[DataverseEntity]`, `[EntitySet]` or a registered
-  `IDataverseNameResolver`, and each class whose mapping attributes are invalid.
+  each non-abstract class mapped to a table with `[DataverseEntity]` or `[EntitySet]`, and each class whose mapping
+  attributes are invalid.
 - `ValidateAsync(transport, types)` checks the given types.
 - `SchemaReport.Findings` lists what was found. `ThrowIfAny(minimum)` throws `SchemaValidationException` with every
   finding in its message, and `ToString()` prints them.
@@ -63,7 +63,7 @@ is paged (it carries `@odata.nextLink`) is thrown as `NotSupportedException`: th
 rest would otherwise be missing without a sign.
 
 `ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models: a run that checks
-nothing (the models moved, or the name resolver was not registered) would otherwise keep passing.
+nothing (the models moved) would otherwise keep passing.
 
 A property that several models inherit from a base class is reported for each of them, since each can be mapped to a
 different table. `SchemaFinding.Model` is the model that was validated, and `SchemaFinding.DeclaringModel` is the class
@@ -99,19 +99,6 @@ In CI:
     AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
     AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
     AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-```
-
-Models mapped by a resolver instead of attributes are checked when the tool can create the resolver:
-`--resolver MyApp.Mapping.GeneratedNameResolver` (a public parameterless constructor is needed). The tool fixes only
-attributes it finds in the source.
-
-In a test, the validator reads models by `SchemaValidationOptions.Mappings`. The default is what the clients in the
-process map with: the attributes and the resolvers registered with `DataverseTypeMapping.RegisterResolver`. To check
-models by a resolver without registering it, give the options mappings of their own:
-
-```csharp
-var options = new SchemaValidationOptions { Mappings = new DataverseMappings(new GeneratedNameResolver()) };
-var report = await DataverseSchemaValidator.ValidateAsync(client.Transport, typeof(Account).Assembly, options);
 ```
 
 ## Scaffolding a model

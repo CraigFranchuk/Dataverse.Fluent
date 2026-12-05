@@ -29,7 +29,7 @@ internal sealed class ModelChecker
         DataverseEntityMapping mapping;
         try
         {
-            mapping = _options.Mappings.For(_model);
+            mapping = DataverseEntityMapping.For(_model);
         }
         catch (InvalidOperationException ex)
         {
@@ -47,7 +47,7 @@ internal sealed class ModelChecker
         if (!mapping.IsMapped)
         {
             Add(SchemaCodes.InvalidMapping, SchemaSeverity.Error, null,
-                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute, and no registered resolver maps it.");
+                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute.");
             return _findings;
         }
 
@@ -650,7 +650,7 @@ internal sealed class ModelChecker
         DataverseEntityMapping mapping;
         try
         {
-            mapping = _options.Mappings.For(relatedType);
+            mapping = DataverseEntityMapping.For(relatedType);
         }
         catch (Exception ex) when (ex is InvalidOperationException or TypeLoadException or IOException or BadImageFormatException or ArgumentException or NotSupportedException)
         {

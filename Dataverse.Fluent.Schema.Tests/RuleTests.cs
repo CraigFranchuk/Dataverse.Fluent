@@ -273,8 +273,8 @@ public class RuleTests
     [Fact]
     public void FindModels_ReturnsAMappedClass_WhoseMappingIsInvalid()
     {
-        Assert.True(DataverseTypeMapping.Mappings.IsMapped(typeof(MappedWithBareReference)));
-        Assert.False(DataverseTypeMapping.Mappings.IsMapped(typeof(AssignRequest)));
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(MappedWithBareReference)));
+        Assert.False(DataverseEntityMapping.IsMappedToTable(typeof(AssignRequest)));
         Assert.Contains(typeof(MappedWithBareReference), DataverseSchemaValidator.FindModels(typeof(RuleTests).Assembly));
         Assert.Contains(typeof(ValidatorTests.RejectedAttributeArgument), DataverseSchemaValidator.FindModels(typeof(RuleTests).Assembly));
     }
@@ -284,7 +284,7 @@ public class RuleTests
     {
         Assert.Contains(typeof(TypedAccount), DataverseSchemaValidator.FindModels(typeof(RuleTests).Assembly));
 
-        var member = Assert.Single(DataverseTypeMapping.Mappings.For<TypedAccount>().Members);
+        var member = Assert.Single(DataverseEntityMapping.For<TypedAccount>().Members);
         Assert.Equal((typeof(TypedAccount), typeof(int?)), (member.Property.DeclaringType, member.Property.PropertyType));
     }
 
