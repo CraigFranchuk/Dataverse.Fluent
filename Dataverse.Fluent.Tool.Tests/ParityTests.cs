@@ -26,7 +26,7 @@ public class ParityTests
         using var reader = new StreamReader(stream);
         var file = SourceFile.Parse("ParityModel.cs", reader.ReadToEnd());
 
-        var semantics = ModelSemantics.Create([file], ModelSemantics.ImplicitUsings, nullableEnabled: true);
+        var semantics = ModelSemantics.Create([file], ModelSemantics.ImplicitUsings, Microsoft.CodeAnalysis.NullableContextOptions.Enable);
         var classifier = new PropertyClassifier(semantics);
 
         // Every part of the model and its base class, as scaffold collects them (#259).

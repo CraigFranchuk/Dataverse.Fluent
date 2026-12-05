@@ -52,7 +52,7 @@ internal sealed class ModelSemantics
     private ModelSemantics(CSharpCompilation compilation) => _compilation = compilation;
 
     /// <summary>Compiles the files, with the project's global usings (<c>System</c>, <c>static System.Math</c>, <c>Json = System.Text.Json</c>).</summary>
-    public static ModelSemantics Create(IReadOnlyList<SourceFile> files, IReadOnlyList<string> globalUsings, bool nullableEnabled)
+    public static ModelSemantics Create(IReadOnlyList<SourceFile> files, IReadOnlyList<string> globalUsings, NullableContextOptions nullable)
     {
         var trees = files.Select(f => f.Tree).Distinct().ToList();
         // Parsed as the files are: a compilation takes one language version.
@@ -60,7 +60,7 @@ internal sealed class ModelSemantics
             trees.Add(CSharpSyntaxTree.ParseText(string.Concat(globalUsings.Select(u => $"global using {u};\n")), (CSharpParseOptions?)trees.FirstOrDefault()?.Options));
 
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-            nullableContextOptions: nullableEnabled ? NullableContextOptions.Enable : NullableContextOptions.Disable);
+            nullableContextOptions: nullable);
         return new ModelSemantics(CSharpCompilation.Create("scaffold", trees, References.Value, options));
     }
 
@@ -319,6 +319,13 @@ internal sealed class ModelSemantics
     }
 
     // ───────── Names where a model is declared ─────────
+
+    /// <summary>
+    /// Whether a reference type written at <paramref name="at"/> takes <c>?</c>: nullable annotations are on there, by
+    /// the project's setting or by a <c>#nullable</c> directive before it. Where they are off, <c>string?</c> is
+    /// warning CS8632; where they are on, <c>string</c> on a column that can be empty is a promise the data breaks (#266).
+    /// </summary>
+    public bool AnnotationsEnabled(SyntaxNode at) => Model(at).GetNullableContext(at.SpanStart).AnnotationsEnabled();
 
     /// <summary>What to write in front of a Dataverse.Fluent type at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
     public string DataverseQualifier(SyntaxNode at) => Qualifier(at, DataverseNamespace, "DataverseColumnAttribute", arity: 0);

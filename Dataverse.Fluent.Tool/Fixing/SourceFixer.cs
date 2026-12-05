@@ -368,7 +368,7 @@ internal sealed class SourceFixer
     }
 
     // The source as the compiler reads it, with the project's global usings: what a name binds to where a fix writes it.
-    private ModelSemantics Semantics => _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, nullableEnabled: false);
+    private ModelSemantics Semantics => _semantics ??= ModelSemantics.Create([.. _files.Values], _globalUsings, NullableContextOptions.Disable);
 
     /// <summary>
     /// Reads the files. <paramref name="globalUsings"/> are the project's, which decide whether an attribute or a type

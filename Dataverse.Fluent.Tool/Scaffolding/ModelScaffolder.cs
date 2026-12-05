@@ -38,13 +38,13 @@ internal sealed record ScaffoldResult(
 /// the column, the type that can. A property that is already mapped only has its type and read-only marker checked.
 /// </summary>
 /// <param name="transport">The environment to read metadata from.</param>
-/// <param name="nullableEnabled">Whether the project has nullable reference types on.</param>
+/// <param name="nullable">The project's nullable context; a file can change it with <c>#nullable</c>, which is read at each property.</param>
 /// <param name="enums">Whether to write an enum for each choice column.</param>
 /// <param name="globalUsings">The project's global usings that are not in its source, such as its implicit usings.</param>
 /// <param name="skip">Properties to leave alone, as <c>Model.Property</c> (the model's simple or full name).</param>
 internal sealed class ModelScaffolder(
     IDataverseTransport transport,
-    bool nullableEnabled,
+    NullableContextOptions nullable,
     bool enums,
     IReadOnlyList<string>? globalUsings = null,
     IReadOnlyCollection<string>? skip = null)
@@ -72,7 +72,7 @@ internal sealed class ModelScaffolder(
 
     public async Task<ScaffoldResult> ScaffoldAsync(IReadOnlyList<SourceFile> files, IReadOnlyList<string> typeNames, CancellationToken ct)
     {
-        _semantics = ModelSemantics.Create(files, globalUsings ?? [], nullableEnabled);
+        _semantics = ModelSemantics.Create(files, globalUsings ?? [], nullable);
         _classifier = new PropertyClassifier(_semantics);
 
         foreach (var file in files)
@@ -375,7 +375,8 @@ internal sealed class ModelScaffolder(
             return scaffolded.TypeFits == false ? property.Type + "?" : null;
         // A multi-select choice is a list, of the enum or of int.
         var list = scaffolded.IsMultiSelectChoice ? _semantics.ListQualifier(property.Type) + "List" : null;
-        string Declared(string enumName) => list is null ? enumName + "?" : $"{list}<{enumName}>{(nullableEnabled ? "?" : "")}";
+        var annotated = _semantics.AnnotationsEnabled(property);
+        string Declared(string enumName) => list is null ? enumName + "?" : $"{list}<{enumName}>{(annotated ? "?" : "")}";
 
         if (enums && (scaffolded.IsChoice || scaffolded.IsMultiSelectChoice) && scaffolded.Options.Count > 0)
         {
@@ -405,7 +406,7 @@ internal sealed class ModelScaffolder(
             return Declared("int");
 
         var system = scaffolded.ClrType is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, scaffolded.ClrType) : "";
-        return ModelText.TypeName(scaffolded, qualifier, nullableEnabled, system);
+        return ModelText.TypeName(scaffolded, qualifier, annotated, system);
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace Dataverse.Fluent.Tool.Projects;
@@ -17,14 +18,15 @@ internal sealed record ProjectOutput(string AssemblyPath, IReadOnlyList<string> 
 
 /// <summary>A project's own source, read without building it.</summary>
 /// <param name="SourceFiles">The project's source files.</param>
-/// <param name="NullableEnabled">Whether nullable reference types are on.</param>
+/// <param name="Nullable">The project's nullable context (its <c>Nullable</c> property), which a file can change with
+/// <c>#nullable</c>.</param>
 /// <param name="GlobalUsings">The global usings the build adds (the project's <c>Using</c> items, which hold its implicit
 /// usings), each as it follows <c>global using</c>: <c>System</c>, <c>static System.Math</c>, <c>Json = System.Text.Json</c>.</param>
 /// <param name="Framework">The target framework the project was read for when it has several and none was asked for;
 /// otherwise <see langword="null"/>.</param>
 /// <param name="ParseOptions">The preprocessor symbols and language version the source is compiled with, for the
 /// framework and configuration that were read: they decide which branch of an <c>#if</c> is the code.</param>
-internal sealed record ProjectSources(IReadOnlyList<string> SourceFiles, bool NullableEnabled, IReadOnlyList<string> GlobalUsings, string? Framework = null, CSharpParseOptions? ParseOptions = null);
+internal sealed record ProjectSources(IReadOnlyList<string> SourceFiles, NullableContextOptions Nullable, IReadOnlyList<string> GlobalUsings, string? Framework = null, CSharpParseOptions? ParseOptions = null);
 
 /// <summary>Builds a project and finds its output, or takes a built assembly as it is.</summary>
 internal interface IProjectResolver
@@ -105,9 +107,17 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
         // A multi-targeted project can set these per framework: they are read for its first, like the assembly.
         var (properties, first) = await EvaluateAsync(project, settings.Configuration, settings.Framework, ct).ConfigureAwait(false);
 
-        var nullable = (string?)properties["Properties"]?["Nullable"];
-        return new ProjectSources(Sources(project, properties), string.Equals(nullable, "enable", StringComparison.OrdinalIgnoreCase), GlobalUsings(properties), first, ParseOptions(properties));
+        return new ProjectSources(Sources(project, properties), Nullable((string?)properties["Properties"]?["Nullable"]), GlobalUsings(properties), first, ParseOptions(properties));
     }
+
+    /// <summary>The <c>Nullable</c> property as the compiler reads it: <c>annotations</c> and <c>warnings</c> are not off (#266).</summary>
+    internal static NullableContextOptions Nullable(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "enable" => NullableContextOptions.Enable,
+        "annotations" => NullableContextOptions.Annotations,
+        "warnings" => NullableContextOptions.Warnings,
+        _ => NullableContextOptions.Disable
+    };
 
     // The project's properties and items for one framework: the one asked for, or else its only one, or else the first
     // of several (which is then returned as well).

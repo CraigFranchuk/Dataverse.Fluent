@@ -147,7 +147,7 @@ public class ScaffoldTests : IDisposable
     private async Task<(string Text, ScaffoldResult Result)> ScaffoldAsync(string source, bool nullable, bool enums, bool implicitUsings, params string[] types)
     {
         var file = SourceFile.Parse("Incident.cs", N(source));
-        var result = await new ModelScaffolder(_environment.Transport, nullable, enums, implicitUsings ? ModelSemantics.ImplicitUsings : [], Skip).ScaffoldAsync([file], types, Ct);
+        var result = await new ModelScaffolder(_environment.Transport, nullable ? Microsoft.CodeAnalysis.NullableContextOptions.Enable : Microsoft.CodeAnalysis.NullableContextOptions.Disable, enums, implicitUsings ? ModelSemantics.ImplicitUsings : [], Skip).ScaffoldAsync([file], types, Ct);
         Assert.Null(file.Verify());
         return (file.Edited().ToString(), result);
     }
@@ -156,7 +156,7 @@ public class ScaffoldTests : IDisposable
     private async Task<(Dictionary<string, string> Text, ScaffoldResult Result)> ScaffoldFilesAsync(bool enums, string[] types, params (string Path, string Source)[] sources)
     {
         var files = sources.Select(s => SourceFile.Parse(s.Path, N(s.Source))).ToList();
-        var result = await new ModelScaffolder(_environment.Transport, true, enums, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync(files, types, Ct);
+        var result = await new ModelScaffolder(_environment.Transport, Microsoft.CodeAnalysis.NullableContextOptions.Enable, enums, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync(files, types, Ct);
         Assert.All(files, f => Assert.Null(f.Verify()));
         return (files.ToDictionary(f => f.Path, f => f.Edited().ToString()), result);
     }
@@ -208,7 +208,7 @@ public class ScaffoldTests : IDisposable
         var options = Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithPreprocessorSymbols("NET8_0_OR_GREATER");
         var file = SourceFile.Parse("Incident.cs", source, options);
 
-        var result = await new ModelScaffolder(_environment.Transport, true, false, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync([file], [], Ct);
+        var result = await new ModelScaffolder(_environment.Transport, Microsoft.CodeAnalysis.NullableContextOptions.Enable, false, ModelSemantics.ImplicitUsings, Skip).ScaffoldAsync([file], [], Ct);
 
         Assert.Null(file.Verify());
         var text = file.Edited().ToString();
@@ -282,6 +282,77 @@ public class ScaffoldTests : IDisposable
         Assert.Equal(layout == "mapped" ? "read-only on update" : "mapped to 'incidentid'; read-only on update", change.Description);
         Assert.Empty(result.Misses);
     }
+
+    // ───────── Nullable annotations, where the property is (#266) ─────────
+
+    // Decided by the project's Nullable property alone: string? under #nullable disable is warning CS8632 (an error
+    // with warnings as errors), and a plain reference type under #nullable enable promises a value the column may
+    // not have. <Nullable>annotations</Nullable> was read as off.
+    [Theory]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Enable, "", "DataverseReference?", "List<int>?")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Enable, "#nullable disable", "DataverseReference", "List<int>")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Disable, "", "DataverseReference", "List<int>")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Disable, "#nullable enable", "DataverseReference?", "List<int>?")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Disable, "#nullable enable annotations", "DataverseReference?", "List<int>?")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Enable, "#nullable disable annotations", "DataverseReference", "List<int>")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Annotations, "", "DataverseReference?", "List<int>?")]
+    [InlineData(Microsoft.CodeAnalysis.NullableContextOptions.Warnings, "", "DataverseReference", "List<int>")]
+    public async Task AReferenceType_IsAnnotated_AsTheNullableContextWhereItIsWritten(Microsoft.CodeAnalysis.NullableContextOptions project, string directive, string lookup, string list)
+    {
+        var file = SourceFile.Parse("Incident.cs", N($$"""
+            {{directive}}
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public Guid CustomerId { get; set; }
+
+                public int New_Colours { get; set; }
+            }
+            """));
+
+        await new ModelScaffolder(_environment.Transport, project, enums: false, ModelSemantics.ImplicitUsings).ScaffoldAsync([file], [], Ct);
+
+        var text = file.Edited().ToString();
+        Assert.Contains($"    public {lookup} CustomerId {{ get; set; }}", text);
+        Assert.Contains($"    public {list} New_Colours {{ get; set; }}", text);
+    }
+
+    // A directive between two properties: each is written as the context at its own place.
+    [Fact]
+    public async Task ADirectiveBetweenProperties_DecidesForTheOnesAfterIt()
+    {
+        var file = SourceFile.Parse("Incident.cs", N("""
+            using Dataverse.Fluent;
+
+            [DataverseEntity("incident", "incidents")]
+            public class Incident
+            {
+                public Guid CustomerId { get; set; }
+
+            #nullable disable
+                public int New_Colours { get; set; }
+            #nullable restore
+            }
+            """));
+
+        await new ModelScaffolder(_environment.Transport, Microsoft.CodeAnalysis.NullableContextOptions.Enable, enums: true, ModelSemantics.ImplicitUsings).ScaffoldAsync([file], [], Ct);
+
+        var text = file.Edited().ToString();
+        Assert.Contains("    public DataverseReference? CustomerId { get; set; }", text);
+        Assert.Contains("    public List<IncidentNew_Colours> New_Colours { get; set; }", text);
+    }
+
+    [Theory]
+    [InlineData("enable", Microsoft.CodeAnalysis.NullableContextOptions.Enable)]
+    [InlineData("Enable", Microsoft.CodeAnalysis.NullableContextOptions.Enable)]
+    [InlineData("annotations", Microsoft.CodeAnalysis.NullableContextOptions.Annotations)]
+    [InlineData("warnings", Microsoft.CodeAnalysis.NullableContextOptions.Warnings)]
+    [InlineData("disable", Microsoft.CodeAnalysis.NullableContextOptions.Disable)]
+    [InlineData(null, Microsoft.CodeAnalysis.NullableContextOptions.Disable)]
+    public void TheProjectsNullableProperty_IsReadAsTheCompilerReadsIt(string? value, Microsoft.CodeAnalysis.NullableContextOptions expected)
+        => Assert.Equal(expected, DotnetProjectResolver.Nullable(value));
 
     // ───────── A type change and the property's initializer (#260) ─────────
 
@@ -1171,7 +1242,7 @@ public class ScaffoldTests : IDisposable
             => throw new InvalidOperationException("scaffold does not build the project.");
 
         public Task<ProjectSources> ReadSourcesAsync(ToolSettings settings, CancellationToken ct)
-            => Task.FromResult(new ProjectSources(files, NullableEnabled: true, ModelSemantics.ImplicitUsings, Framework));
+            => Task.FromResult(new ProjectSources(files, Nullable: Microsoft.CodeAnalysis.NullableContextOptions.Enable, ModelSemantics.ImplicitUsings, Framework));
     }
 
     private ToolSettings Settings() => new() { Target = Path.Combine(_directory, "App.csproj"), Url = "https://org.crm.dynamics.com" };
