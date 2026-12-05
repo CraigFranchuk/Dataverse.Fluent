@@ -59,7 +59,7 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
             if (settings.Framework is { } tfm)
                 args.AddRange(["-f", tfm]);
 
-            var (exit, stdout, stderr) = await RunDotnetAsync(args, ct).ConfigureAwait(false);
+            var (exit, stdout, stderr) = await RunDotnetAsync(project, args, ct).ConfigureAwait(false);
             if (exit != 0)
                 throw new ToolException($"The build failed:{Environment.NewLine}{Tail(stdout + stderr, 40)}");
         }
@@ -214,7 +214,7 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
             args.Add("-t:AddImplicitDefineConstants");
 
         // The answer is on standard output; warnings and notices on standard error are not part of it.
-        var (exit, stdout, stderr) = await RunDotnetAsync(args, ct).ConfigureAwait(false);
+        var (exit, stdout, stderr) = await RunDotnetAsync(project, args, ct).ConfigureAwait(false);
         return (exit == 0 ? FirstJsonObject(stdout) : null) is { } properties
             ? (properties, null)
             : (null, $"MSBuild could not evaluate {Path.GetFileName(project)}:{Environment.NewLine}{Tail(stdout + stderr, 20)}");
@@ -241,10 +241,13 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
         return null;
     }
 
-    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> RunDotnetAsync(IEnumerable<string> args, CancellationToken ct)
+    // Run in the project's folder (#272): the SDK is the one its global.json chooses, found from the working directory
+    // upward, as it is for `dotnet build` run there. Run elsewhere, another folder's global.json, or none, chose it.
+    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> RunDotnetAsync(string project, IEnumerable<string> args, CancellationToken ct)
     {
         var start = new ProcessStartInfo("dotnet")
         {
+            WorkingDirectory = Path.GetDirectoryName(project)!,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
@@ -253,10 +256,34 @@ internal sealed class DotnetProjectResolver(TextWriter log) : IProjectResolver
             start.ArgumentList.Add(arg);
 
         using var process = Process.Start(start) ?? throw new ToolException("Could not start 'dotnet'.");
-        var stdout = process.StandardOutput.ReadToEndAsync(ct);
-        var stderr = process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled run stops dotnet too, and what it started (MSBuild's nodes, a task's process): left running,
+            // a build goes on writing to the project's output after the tool has said it was cancelled (#272).
+            Stop(process);
+            throw;
+        }
+
         return (process.ExitCode, await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false));
+    }
+
+    private static void Stop(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // It ended on its own, or cannot be stopped; the run is cancelled either way.
+        }
     }
 
     private static string Tail(string text, int lines)
