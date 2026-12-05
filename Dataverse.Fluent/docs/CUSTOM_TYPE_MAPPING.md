@@ -58,7 +58,7 @@ still gets the right FetchXML attribute name (`x`).
 ## Registering a resolver
 
 Registration is startup-only. Register every resolver once, before the first query, write or
-`DataverseEntityMapping.For<T>()`, and do not register while the client is in use:
+`client.Mappings.For<T>()`, and do not register while the client is in use:
 
 ```csharp
 DataverseTypeMapping.RegisterResolver(new MyGeneratedTypeResolver());
@@ -69,7 +69,16 @@ A resolver registered later applies to requests built after it, but a request al
 the resolver is registered can use either.
 
 Resolvers will move to per-client options in a later version, and `RegisterResolver` and `ClearResolvers` will go.
-Registering at startup now means that move only changes where the registration is written.
+Registering at startup now means that move only changes where the registration is written. Code that reads a
+mapping reads it from the client, `client.Mappings.For<T>()`, and does not change then.
+
+To read models by a resolver without registering it, as a tool or a schema test does, create mappings of their own.
+The clients in the process do not use them:
+
+```csharp
+var mappings = new DataverseMappings(new MyGeneratedTypeResolver());
+var mapping = mappings.For<Account>();
+```
 
 ## Example: mapping early-bound–style generated types
 

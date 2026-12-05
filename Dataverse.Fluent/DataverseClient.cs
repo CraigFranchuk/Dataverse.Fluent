@@ -30,6 +30,9 @@ public class DataverseClient : IDataverseClient, IDisposable
     /// <inheritdoc />
     public IDataverseTransport Transport => _transport;
 
+    /// <inheritdoc />
+    public DataverseMappings Mappings => DataverseTypeMapping.Mappings;
+
     /// <summary>
     /// Initializes a new instance of the DataverseClient with a token delegate.
     /// </summary>

@@ -133,7 +133,7 @@ internal static class Cli
         var tenant = new Option<string?>("--tenant-id") { Description = "The Microsoft Entra tenant to sign in to." };
         var apiVersion = new Option<string>("--api-version") { Description = "The Web API version.", DefaultValueFactory = _ => "v9.2" };
         var types = new Option<string[]>("--type", "-t") { Description = "Check only this model (full or simple name). Repeat for several." };
-        var resolver = new Option<string?>("--resolver") { Description = "The full name of an IDataverseNameResolver in the project to register before checking, for models mapped by a resolver." };
+        var resolver = new Option<string?>("--resolver") { Description = "The full name of an IDataverseNameResolver in the project to map its models with, for models mapped by a resolver." };
         var ignore = new Option<string[]>("--ignore") { Description = "Leave out findings with this code, e.g. DVS015; for one model or property only, DVS015:Incident or DVS015:Incident.PriorityCode. Repeat for several." };
         var warningsAsErrors = new Option<bool>("--warnings-as-errors") { Description = "Exit with code 1 when a warning is found, not only an error." };
         var noSelect = new Option<bool>("--no-select-check") { Description = "Skip the live $select check (one retrieve of a random ID per model)." };

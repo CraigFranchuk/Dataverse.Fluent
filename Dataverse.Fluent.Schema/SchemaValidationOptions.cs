@@ -90,6 +90,22 @@ public sealed class SchemaValidationOptions
     }
 
     /// <summary>
+    /// The mappings the models are read with: what each type's table, entity set and columns are. The default is
+    /// <see cref="DataverseTypeMapping.Mappings"/>, which is what every client in the process maps with, so a test
+    /// that validates the application's models leaves it alone.
+    /// </summary>
+    /// <remarks>
+    /// Set it to check models that the process's clients do not map: <c>new DataverseMappings(new MyResolver())</c>
+    /// reads them by that resolver without registering it for the process.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    public DataverseMappings Mappings
+    {
+        get;
+        set => field = value ?? throw new ArgumentNullException(nameof(value));
+    } = DataverseTypeMapping.Mappings;
+
+    /// <summary>
     /// How many tables are read from the environment at the same time. Default: 4.
     /// </summary>
     public int MaxDegreeOfParallelism { get; set; } = 4;

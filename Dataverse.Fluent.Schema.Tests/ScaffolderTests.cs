@@ -323,7 +323,7 @@ public class ScaffolderTests
     public async Task AModelWrittenFromTheAnswer_HasNoFindings()
     {
         var environment = Environment();
-        var mapping = DataverseEntityMapping.For<AsScaffolded>();
+        var mapping = DataverseTypeMapping.Mappings.For<AsScaffolded>();
         var declared = typeof(AsScaffolded).GetProperties();
 
         var model = await ScaffoldAsync(environment, new ScaffoldRequest

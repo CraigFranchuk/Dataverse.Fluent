@@ -86,7 +86,7 @@ public class ComputedPropertyTests
     }
 
     private static DataverseMemberKind Kind<T>(string property)
-        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == property).Kind;
+        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == property).Kind;
 
     [Theory]
     [InlineData(nameof(Contact.Display), DataverseMemberKind.Ignored)]

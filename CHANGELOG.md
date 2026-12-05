@@ -22,6 +22,17 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- **Breaking:** a mapping is read from the client: `client.Mappings.For<T>()` replaces `DataverseEntityMapping.For<T>()`
+  and `For(Type)`, and `client.Mappings.IsMapped(type)` replaces `DataverseTypeMapping.IsMapped(type)`
+  ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). `IDataverseClient.Mappings` is a
+  `DataverseMappings`, new in this version; the interface member has a default implementation, so a class that
+  implements `IDataverseClient` does not change. Every client still maps with the process-wide resolvers, and
+  `DataverseTypeMapping.Mappings` returns the same mappings where there is no client. When resolvers move to
+  per-client options, code that reads `client.Mappings` does not change.
+- `new DataverseMappings(resolvers)` creates mappings that stand alone: they map by the resolvers given, then the
+  attributes, and none of the registered ones, and no client uses them
+  ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). They are for code that reads models with
+  no client, such as the schema validator and the tool.
 - Paging across requests: `PagedResult<T>.ContinuationToken` and `GetPagedAsync(continuationToken)`
   ([#317](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/317)). A web endpoint builds the same query for
   every page and carries one string between requests: `null` fetches the first page, and a `null` token on a page
@@ -990,6 +1001,10 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent.Schema
 
+- `SchemaValidationOptions.Mappings` and `FindModels(assembly, mappings)` say which mappings the models are read
+  with ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). The default is unchanged: the
+  attributes and the registered resolvers, as the clients in the process map. `new DataverseMappings(new MyResolver())`
+  checks models by a resolver without registering it for the process.
 - Added: DVS042 (info), a column that can be updated but not set on create (`statecode`) and that `SetFrom` sends on
   create. Dataverse accepts it there and ignores it without an error (checked against a live environment on
   2026-12-03). There is no fix: a create-only read-only marker also keeps the property out of updates, where the
@@ -1128,6 +1143,9 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent.Tool
 
+- `--resolver` no longer registers the project's resolver for the process: the run reads the project's models by
+  mappings made from it ([#308](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/308)). What is checked and
+  reported is the same.
 - The tool leaves a `[JsonExtensionData]` property alone, as the client and the validator do: it is no longer a column
   ([#24](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/24)). See Dataverse.Fluent above.
 - `fix` no longer adds a `[DataverseLookupTarget]` to an override that keeps the overridden property's targets, which

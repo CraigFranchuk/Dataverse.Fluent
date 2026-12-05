@@ -48,7 +48,7 @@ public static class DataverseSchemaValidator
 
         // Models that moved to another assembly, or a resolver that was not registered, would otherwise leave a run
         // that checks nothing and passes.
-        var models = FindModels(assembly);
+        var models = FindModels(assembly, options?.Mappings);
         if (models.Count == 0)
         {
             throw new ArgumentException(
@@ -100,9 +100,12 @@ public static class DataverseSchemaValidator
     /// whose mapping attributes are invalid (so they are reported rather than skipped).
     /// </summary>
     /// <param name="assembly">The assembly to search.</param>
-    public static IReadOnlyList<Type> FindModels(Assembly assembly)
+    /// <param name="mappings">The mappings that say which classes are mapped to a table. The default is
+    /// <see cref="DataverseTypeMapping.Mappings"/>: the library's attributes and the registered resolvers.</param>
+    public static IReadOnlyList<Type> FindModels(Assembly assembly, DataverseMappings? mappings = null)
     {
         ArgumentNullException.ThrowIfNull(assembly);
+        mappings ??= DataverseTypeMapping.Mappings;
 
         Type[] types;
         try
@@ -117,22 +120,22 @@ public static class DataverseSchemaValidator
         return types
             .Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }
                 && !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), inherit: false)
-                && IsModel(t))
+                && IsModel(t, mappings))
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToList();
     }
 
-    private static bool IsModel(Type type)
+    private static bool IsModel(Type type, DataverseMappings mappings)
     {
         try
         {
             // Mapped to a table, by an attribute or a resolver: a model, even when its properties are mapped wrongly.
-            if (DataverseTypeMapping.IsMapped(type))
+            if (mappings.IsMapped(type))
                 return true;
 
             try
             {
-                DataverseEntityMapping.For(type);
+                mappings.For(type);
                 return false;
             }
             catch (InvalidOperationException)

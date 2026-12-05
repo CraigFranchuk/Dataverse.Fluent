@@ -383,14 +383,13 @@ internal sealed class ToolRunner(
             output.WriteLine(note);
         _versionNoted = true;
 
-        if (settings.Resolver is { } resolver)
-            ModelLoader.RegisterResolver(assembly, resolver);
+        var mappings = settings.Resolver is { } resolver ? ModelLoader.CreateMappings(assembly, resolver) : new DataverseMappings();
 
-        var models = ModelLoader.FindModels(assembly, settings.Types);
+        var models = ModelLoader.FindModels(assembly, settings.Types, mappings);
         if (models.Count == 0)
             throw new ToolException($"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet]{(settings.Resolver is null ? " (use --resolver for models mapped by a resolver)" : "")}.{ModelLoader.MissingNote(assembly)}");
 
-        var options = new SchemaValidationOptions { CheckSelect = !settings.NoSelectCheck };
+        var options = new SchemaValidationOptions { CheckSelect = !settings.NoSelectCheck, Mappings = mappings };
         foreach (var ignore in settings.Ignore)
             Ignore(options, ignore, models);
 
