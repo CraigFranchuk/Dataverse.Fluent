@@ -49,7 +49,7 @@ public class ReadOnlyNameTests
     }
 
     private static DataverseMemberMapping Member(string property)
-        => DataverseTypeMapping.Mappings.For<Account>().Members.Single(m => m.Property.Name == property);
+        => DataverseEntityMapping.For<Account>().Members.Single(m => m.Property.Name == property);
 
     [Fact]
     public void TheyAreRead()

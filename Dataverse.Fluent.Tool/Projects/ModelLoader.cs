@@ -200,19 +200,14 @@ internal sealed class ModelLoader : AssemblyLoadContext
     /// No model has one of the names, or a model uses an assembly that could not be loaded. The second is the tool
     /// failing to read the project, and not a mistake in the model to report as a finding.
     /// </exception>
-    /// <param name="assembly">The project's assembly.</param>
-    /// <param name="names">The names of the models to keep; none keeps them all.</param>
-    /// <param name="mappings">The mappings that say what a model is: <see cref="CreateMappings"/>, or the default,
-    /// the library's attributes alone.</param>
-    public static IReadOnlyList<Type> FindModels(Assembly assembly, IReadOnlyList<string> names, DataverseMappings? mappings = null)
+    public static IReadOnlyList<Type> FindModels(Assembly assembly, IReadOnlyList<string> names)
     {
-        mappings ??= new DataverseMappings();
-        var models = Chosen(assembly, names, mappings);
+        var models = Chosen(assembly, names);
         foreach (var model in models)
         {
             try
             {
-                mappings.For(model);
+                DataverseEntityMapping.For(model);
             }
             catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
             {
@@ -265,12 +260,12 @@ internal sealed class ModelLoader : AssemblyLoadContext
             $"{(model is null ? $"{assembly.GetName().Name}.dll" : model)} cannot be read: {named} could not be loaded. {Advice(assembly)}", ex);
     }
 
-    private static IReadOnlyList<Type> Chosen(Assembly assembly, IReadOnlyList<string> names, DataverseMappings mappings)
+    private static IReadOnlyList<Type> Chosen(Assembly assembly, IReadOnlyList<string> names)
     {
         IReadOnlyList<Type> models;
         try
         {
-            models = DataverseSchemaValidator.FindModels(assembly, mappings);
+            models = DataverseSchemaValidator.FindModels(assembly);
         }
         catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
         {
@@ -297,11 +292,8 @@ internal sealed class ModelLoader : AssemblyLoadContext
         return chosen.Distinct().ToList();
     }
 
-    /// <summary>
-    /// Creates the named <see cref="IDataverseNameResolver"/> from the project and returns the mappings it gives. The
-    /// resolver is not registered for the process: the run reads the project's models by these mappings alone.
-    /// </summary>
-    public static DataverseMappings CreateMappings(Assembly assembly, string typeName)
+    /// <summary>Creates the named <see cref="IDataverseNameResolver"/> from the project and registers it.</summary>
+    public static void RegisterResolver(Assembly assembly, string typeName)
     {
         var type = assembly.GetType(typeName)
             ?? GetLoadContext(assembly)?.Assemblies.Select(a => a.GetType(typeName)).FirstOrDefault(t => t is not null)
@@ -320,7 +312,7 @@ internal sealed class ModelLoader : AssemblyLoadContext
             throw new ToolException($"{typeName} needs a public parameterless constructor to be created by the tool.", ex);
         }
 
-        return new DataverseMappings(resolver);
+        DataverseTypeMapping.RegisterResolver(resolver);
     }
 
     protected override Assembly? Load(AssemblyName assemblyName)

@@ -144,11 +144,11 @@ internal sealed class EntityTypeMetadata
         DataverseTypeMapping.ResolversChanged += Cache.Clear;
     }
 
-    private EntityTypeMetadata(Type type, NameResolverChain resolvers)
+    private EntityTypeMetadata(Type type)
     {
         Type = type;
         RejectIncludedMembersOutsideTheMapping(type);
-        var members = RecordProperties(type).ConvertAll(p => Classify(type, p, resolvers));
+        var members = RecordProperties(type).ConvertAll(p => Classify(type, p));
         RejectMembersSharingAName(type, members);
         Members = members;
         _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
@@ -239,14 +239,8 @@ internal sealed class EntityTypeMetadata
     /// <summary>The type's public instance properties, in declaration order.</summary>
     public IReadOnlyList<EntityMember> Members { get; }
 
-    /// <summary>Returns the mapping of <paramref name="type"/> by the process-wide resolvers, as the client uses it.</summary>
-    public static EntityTypeMetadata For(Type type) => Cache.GetOrAdd(type, static t => new EntityTypeMetadata(t, NameResolverChain.ProcessWide));
-
-    /// <summary>
-    /// Builds the mapping of <paramref name="type"/> by the given resolvers, for a <see cref="DataverseMappings"/> with
-    /// resolvers of its own. Not cached here.
-    /// </summary>
-    public static EntityTypeMetadata Build(Type type, NameResolverChain resolvers) => new(type, resolvers);
+    /// <summary>Returns the mapping of <paramref name="type"/>.</summary>
+    public static EntityTypeMetadata For(Type type) => Cache.GetOrAdd(type, static t => new EntityTypeMetadata(t));
 
     /// <summary>Returns the mapping of the property named like <paramref name="member"/>, or <see langword="null"/>.</summary>
     public EntityMember? Find(MemberInfo member)
@@ -307,14 +301,14 @@ internal sealed class EntityTypeMetadata
         return ToLogicalName(ODataPropertyNameCache.GetODataPropertyName(member));
     }
 
-    private static EntityMember Classify(Type owner, PropertyInfo property, NameResolverChain resolvers)
+    private static EntityMember Classify(Type owner, PropertyInfo property)
     {
-        var name = resolvers.PropertyName(property) ?? property.Name.ToLowerInvariant();
+        var name = ODataPropertyNameCache.ResolvePropertyName(property);
 
         if (property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
             return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
-        if (IsComputed(owner, property, resolvers))
+        if (IsComputed(owner, property))
             return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
         var targets = DeclaredTargets(property);
@@ -373,7 +367,7 @@ internal sealed class EntityTypeMetadata
 
         // A class, or a collection of one, holds related records. Unless its type is mapped to a table it would be
         // selected and written as a column, sending the related record as a nested object.
-        if (resolvers.EntitySetName(related) is null)
+        if (DataverseTypeMapping.ResolveEntitySetName(related) is null)
         {
             throw new InvalidOperationException(
                 $"{owner.Name}.{property.Name} holds {CSharpTypeName.Of(related)}, which is not mapped to a table. A property that holds a " +
@@ -424,11 +418,8 @@ internal sealed class EntityTypeMetadata
     /// constructor System.Text.Json creates the type with takes it, so a response does fill it.
     /// </summary>
     internal static bool IsComputed(Type owner, PropertyInfo property)
-        => IsComputed(owner, property, NameResolverChain.ProcessWide);
-
-    private static bool IsComputed(Type owner, PropertyInfo property, NameResolverChain resolvers)
         => property.SetMethod is null
-            && resolvers.PropertyName(property) is null
+            && DataverseTypeMapping.ResolvePropertyName(property) is null
             && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: true)
             && !IsFilledByConstructor(owner, property);
 

@@ -70,7 +70,7 @@ public class MappingAgreementTests
     [Fact]
     public void AnIncludedField_IsRejected_NamingIt()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<WithIncludedField>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<WithIncludedField>());
 
         Assert.Equal("WithIncludedField.AccountNumber is a field marked [JsonInclude]. A model maps columns with public properties: " +
             "declare it as public string AccountNumber { get; set; }, or remove [JsonInclude].", ex.Message);
@@ -177,7 +177,7 @@ public class MappingAgreementTests
     [InlineData(typeof(ColumnAndNavigation), "Parent", "ParentCase", "parentcaseid")]
     public void TwoPropertiesWithOneName_AreRejected_NamingBoth(Type model, string first, string second, string name)
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For(model));
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For(model));
 
         Assert.Equal($"{model.Name}.{first} and {model.Name}.{second} are both mapped to '{name}'. " +
             "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].", ex.Message);
@@ -199,13 +199,13 @@ public class MappingAgreementTests
 
     [Fact]
     public void AnIgnoredProperty_HoldsNoName()
-        => Assert.Equal(["title"], DataverseTypeMapping.Mappings.For<IgnoredTwin>().Members
+        => Assert.Equal(["title"], DataverseEntityMapping.For<IgnoredTwin>().Members
             .Where(m => m.Kind != DataverseMemberKind.Ignored).Select(m => m.Name));
 
     [Fact]
     public void AnIncludedPropertyThatIsNotPublic_IsRejected_NamingIt()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<WithIncludedPrivateProperty>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<WithIncludedPrivateProperty>());
 
         Assert.StartsWith("WithIncludedPrivateProperty.AccountNumber is a property that is not public, marked [JsonInclude].", ex.Message);
     }
@@ -227,7 +227,7 @@ public class MappingAgreementTests
         var create = new DataverseClient(new NullTransport()).Entity<Account>().SetFrom(account).ToCreateRequest().Payload!;
         var update = Builder().SetFrom(account).ToUpdateRequest().Payload!;
 
-        foreach (var member in DataverseTypeMapping.Mappings.For<Account>().Members)
+        foreach (var member in DataverseEntityMapping.For<Account>().Members)
         {
             Assert.True(member.IsWrittenOnCreate == create.ContainsKey(member.Name), $"{member.Property.Name} on create");
             Assert.True(member.IsWrittenOnUpdate == update.ContainsKey(member.Name), $"{member.Property.Name} on update");
@@ -239,7 +239,7 @@ public class MappingAgreementTests
     [Fact]
     public void APropertyWithoutAPublicGetter_IsAColumnThatIsNotWritten()
     {
-        var member = DataverseTypeMapping.Mappings.For<Account>().Members.Single(m => m.Property.Name == nameof(Account.Description));
+        var member = DataverseEntityMapping.For<Account>().Members.Single(m => m.Property.Name == nameof(Account.Description));
 
         Assert.Equal(DataverseMemberKind.Column, member.Kind);
         Assert.False(member.IsWrittenOnCreate);

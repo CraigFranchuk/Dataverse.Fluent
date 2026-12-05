@@ -35,7 +35,7 @@ public class ExtensionDataTests
     [Fact]
     public void ItIsReportedAsIgnored_AndNeverWritten()
     {
-        var member = DataverseTypeMapping.Mappings.For<Account>().Members.Single(m => m.Property.Name == nameof(Account.Extra));
+        var member = DataverseEntityMapping.For<Account>().Members.Single(m => m.Property.Name == nameof(Account.Extra));
 
         Assert.Equal(DataverseMemberKind.Ignored, member.Kind);
         Assert.False(member.IsWrittenOnCreate);

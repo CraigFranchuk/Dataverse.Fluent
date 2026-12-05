@@ -29,7 +29,7 @@ internal sealed class ModelChecker
         DataverseEntityMapping mapping;
         try
         {
-            mapping = _options.Mappings.For(_model);
+            mapping = DataverseEntityMapping.For(_model);
         }
         catch (InvalidOperationException ex)
         {
@@ -650,7 +650,7 @@ internal sealed class ModelChecker
         DataverseEntityMapping mapping;
         try
         {
-            mapping = _options.Mappings.For(relatedType);
+            mapping = DataverseEntityMapping.For(relatedType);
         }
         catch (Exception ex) when (ex is InvalidOperationException or TypeLoadException or IOException or BadImageFormatException or ArgumentException or NotSupportedException)
         {

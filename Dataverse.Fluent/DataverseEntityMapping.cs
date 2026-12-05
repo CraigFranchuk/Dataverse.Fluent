@@ -14,13 +14,12 @@ namespace Dataverse.Fluent;
 /// nothing is read from the environment. <c>Dataverse.Fluent.Schema</c> compares it with the environment's metadata.
 /// </para>
 /// <para>
-/// Read one from <see cref="DataverseMappings"/>: <c>client.Mappings.For&lt;T&gt;()</c>. Each call builds a new
-/// description; the classification underneath is cached per type.
+/// Each call builds a new description; the classification underneath is cached per type.
 /// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// var mapping = client.Mappings.For&lt;Incident&gt;();
+/// var mapping = DataverseEntityMapping.For&lt;Incident&gt;();
 /// foreach (var member in mapping.Members)
 ///     Console.WriteLine($"{member.Property.Name}: {member.Kind} {member.LogicalName}");
 /// </code>
@@ -56,12 +55,30 @@ public sealed class DataverseEntityMapping
     /// <summary>The type's public instance properties with a getter, in declaration order, and what each maps to.</summary>
     public IReadOnlyList<DataverseMemberMapping> Members { get; }
 
-    internal static DataverseEntityMapping Create(EntityTypeMetadata metadata, NameResolverChain resolvers)
-        => new(
-            metadata.Type,
-            resolvers.EntitySetName(metadata.Type),
-            resolvers.EntityLogicalName(metadata.Type),
-            metadata.Members.Select(m => new DataverseMemberMapping(m)).ToList());
+    /// <summary>Returns the mapping of <typeparamref name="T"/>.</summary>
+    /// <exception cref="InvalidOperationException">A property's mapping attributes are invalid, for example
+    /// <see cref="DataverseLookupAttribute"/> on a property that is not a <see cref="Guid"/> or
+    /// <see cref="DataverseReference"/>. The same error is thrown when the client first uses the type.</exception>
+    public static DataverseEntityMapping For<T>() => For(typeof(T));
+
+    /// <summary>Returns the mapping of <paramref name="type"/>.</summary>
+    /// <param name="type">The POCO type.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="type"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">A property's mapping attributes are invalid, for example
+    /// <see cref="DataverseLookupAttribute"/> on a property that is not a <see cref="Guid"/> or
+    /// <see cref="DataverseReference"/>. The same error is thrown when the client first uses the type.</exception>
+    public static DataverseEntityMapping For(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+
+        var metadata = EntityTypeMetadata.For(type);
+        var members = metadata.Members.Select(m => new DataverseMemberMapping(m)).ToList();
+        return new DataverseEntityMapping(
+            type,
+            DataverseTypeMapping.ResolveEntitySetName(type),
+            DataverseTypeMapping.ResolveEntityLogicalName(type),
+            members);
+    }
 }
 
 /// <summary>What a POCO property maps to in Dataverse. See <see cref="DataverseMemberMapping.Kind"/>.</summary>

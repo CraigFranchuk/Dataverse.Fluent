@@ -111,12 +111,12 @@ public class PropertyShapeTests
     }
 
     private static DataverseMemberKind Kind<T>(string property)
-        => DataverseTypeMapping.Mappings.For<T>().Members.Single(m => m.Property.Name == property).Kind;
+        => DataverseEntityMapping.For<T>().Members.Single(m => m.Property.Name == property).Kind;
 
     [Fact]
     public void ARecordOfAnUnmappedType_IsRejected_NamingThePropertyAndTheType()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<AccountWithUnmappedRecord>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<AccountWithUnmappedRecord>());
 
         Assert.StartsWith("AccountWithUnmappedRecord.PrimaryContact holds Address, which is not mapped to a table.", ex.Message);
         Assert.Contains("Map Address, or mark the property [JsonIgnore].", ex.Message);
@@ -125,7 +125,7 @@ public class PropertyShapeTests
     [Fact]
     public void ACollectionOfAnUnmappedType_IsRejected()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For<AccountWithUnmappedRecords>());
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<AccountWithUnmappedRecords>());
 
         Assert.StartsWith("AccountWithUnmappedRecords.Contacts holds Address, which is not mapped to a table.", ex.Message);
     }
@@ -135,7 +135,7 @@ public class PropertyShapeTests
     [InlineData(typeof(AccountWithReadOnlyDictionary), "AccountWithReadOnlyDictionary.Values is IReadOnlyDictionary<string, int>")]
     public void ADictionary_IsRejected(Type model, string start)
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => DataverseTypeMapping.Mappings.For(model));
+        var ex = Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For(model));
 
         Assert.StartsWith(start + ", which no Dataverse column maps to.", ex.Message);
     }

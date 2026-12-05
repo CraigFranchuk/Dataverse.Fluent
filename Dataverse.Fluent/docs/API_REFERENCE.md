@@ -235,21 +235,10 @@ is neither selected nor written, unless a mapping attribute (`[DataverseColumn]`
 fills it. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules, at startup only,
 before the first query, write or mapping lookup; see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
 
-`client.Mappings.For<T>()` returns a `DataverseEntityMapping`: the type as the builders read and write it. It holds
-the table and entity set, and for each property its kind (column, lookup, polymorphic lookup, navigation, ignored),
-names, lookup targets, read-only markers, and whether `SetFrom` sends it on create and on update.
-`client.Mappings.IsMapped(type)` says whether a type is mapped to a table without reading its properties.
-
-```csharp
-var mapping = client.Mappings.For<Incident>();
-foreach (var member in mapping.Members)
-    Console.WriteLine($"{member.Property.Name}: {member.Kind} {member.LogicalName}");
-```
-
-`client.Mappings` is a `DataverseMappings`. Code with no client reads the same mappings from
-`DataverseTypeMapping.Mappings`, or creates its own with `new DataverseMappings(resolvers)`, which maps by the
-resolvers it is given and the attributes, and none of the registered ones. `Dataverse.Fluent.Schema` checks models
-against an environment through it; see [Schema Validation](SCHEMA_VALIDATION.md).
+`DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and
+for each property its kind (column, lookup, polymorphic lookup, navigation, ignored), names, lookup targets, read-only
+markers, and whether `SetFrom` sends it on create and on update. `Dataverse.Fluent.Schema` uses it to check models
+against an environment; see [Schema Validation](SCHEMA_VALIDATION.md).
 
 ## Transport
 
