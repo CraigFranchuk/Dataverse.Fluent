@@ -292,29 +292,6 @@ internal sealed class ModelLoader : AssemblyLoadContext
         return chosen.Distinct().ToList();
     }
 
-    /// <summary>Creates the named <see cref="IDataverseNameResolver"/> from the project and registers it.</summary>
-    public static void RegisterResolver(Assembly assembly, string typeName)
-    {
-        var type = assembly.GetType(typeName)
-            ?? GetLoadContext(assembly)?.Assemblies.Select(a => a.GetType(typeName)).FirstOrDefault(t => t is not null)
-            ?? throw new ToolException($"No type named '{typeName}' in {assembly.GetName().Name} or its dependencies.");
-
-        if (!typeof(IDataverseNameResolver).IsAssignableFrom(type))
-            throw new ToolException($"{typeName} does not implement IDataverseNameResolver.");
-
-        IDataverseNameResolver resolver;
-        try
-        {
-            resolver = (IDataverseNameResolver)Activator.CreateInstance(type)!;
-        }
-        catch (MissingMethodException ex)
-        {
-            throw new ToolException($"{typeName} needs a public parameterless constructor to be created by the tool.", ex);
-        }
-
-        DataverseTypeMapping.RegisterResolver(resolver);
-    }
-
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         if (assemblyName.Name is { } name && Shared.Contains(name))

@@ -127,7 +127,7 @@ public interface IDataverseClient
     /// <typeparam name="T">The POCO type of the table.</typeparam>
     /// <param name="entitySet">The entity set name; inferred from <typeparamref name="T"/> when omitted.</param>
     /// <param name="entityLogicalName">The table's logical name, sent as each record's <c>@odata.type</c>; resolved from
-    /// <see cref="DataverseEntityAttribute"/> or a name resolver, or the lowercase type name, when omitted.</param>
+    /// <see cref="DataverseEntityAttribute"/>, or the lowercase type name, when omitted.</param>
     /// <example>
     /// <code>
     /// var result = await client.Bulk&lt;Account&gt;().ChunkSize(500).CreateAsync(accounts);

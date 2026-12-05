@@ -47,7 +47,7 @@ internal sealed class ModelChecker
         if (!mapping.IsMapped)
         {
             Add(SchemaCodes.InvalidMapping, SchemaSeverity.Error, null,
-                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute, and no registered resolver maps it.");
+                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute.");
             return _findings;
         }
 

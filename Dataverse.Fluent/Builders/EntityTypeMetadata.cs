@@ -139,11 +139,6 @@ internal sealed class EntityTypeMetadata
 
     private readonly Dictionary<string, EntityMember> _byPropertyName;
 
-    static EntityTypeMetadata()
-    {
-        DataverseTypeMapping.ResolversChanged += Cache.Clear;
-    }
-
     private EntityTypeMetadata(Type type)
     {
         Type = type;
@@ -316,7 +311,6 @@ internal sealed class EntityTypeMetadata
 
         if (property.GetCustomAttribute<DataverseLookupAttribute>() is { } lookup)
         {
-            // A custom resolver can still rename the read name; the logical name comes from the attribute.
             if (isReference)
                 return new EntityMember(property, EntityMemberKind.PolymorphicLookup, name, lookup.LogicalName, lookup, ValidateTargets(owner, property, lookup, targets));
 
@@ -367,12 +361,12 @@ internal sealed class EntityTypeMetadata
 
         // A class, or a collection of one, holds related records. Unless its type is mapped to a table it would be
         // selected and written as a column, sending the related record as a nested object.
-        if (DataverseTypeMapping.ResolveEntitySetName(related) is null)
+        if (AttributeNameResolver.ResolveEntitySetName(related) is null)
         {
             throw new InvalidOperationException(
                 $"{owner.Name}.{property.Name} holds {CSharpTypeName.Of(related)}, which is not mapped to a table. A property that holds a " +
-                "related record, or a collection of them, needs a type with [DataverseEntity] or [EntitySet], or one a registered " +
-                $"IDataverseNameResolver maps. Map {CSharpTypeName.Of(related)}, or mark the property [JsonIgnore].");
+                "related record, or a collection of them, needs a type with [DataverseEntity] or [EntitySet]. " +
+                $"Map {CSharpTypeName.Of(related)}, or mark the property [JsonIgnore].");
         }
 
         return new EntityMember(property, EntityMemberKind.Navigation, name, ToLogicalName(name), null, []);
@@ -414,12 +408,12 @@ internal sealed class EntityTypeMetadata
     /// <summary>
     /// Whether <paramref name="property"/> holds a value the model computes: it has no <c>set</c> or <c>init</c>
     /// accessor, so a response never fills it, and sending it is rarely meant. It is a column all the same when it is
-    /// mapped explicitly (a mapping attribute, a resolver that names it, or <c>[JsonInclude]</c>), or when the
+    /// mapped explicitly (a mapping attribute or <c>[JsonInclude]</c>), or when the
     /// constructor System.Text.Json creates the type with takes it, so a response does fill it.
     /// </summary>
     internal static bool IsComputed(Type owner, PropertyInfo property)
         => property.SetMethod is null
-            && DataverseTypeMapping.ResolvePropertyName(property) is null
+            && AttributeNameResolver.ResolvePropertyName(property) is null
             && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: true)
             && !IsFilledByConstructor(owner, property);
 

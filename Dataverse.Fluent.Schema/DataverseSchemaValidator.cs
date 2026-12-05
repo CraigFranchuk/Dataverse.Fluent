@@ -46,13 +46,13 @@ public static class DataverseSchemaValidator
     {
         ArgumentNullException.ThrowIfNull(assembly);
 
-        // Models that moved to another assembly, or a resolver that was not registered, would otherwise leave a run
+        // Models that moved to another assembly would otherwise leave a run
         // that checks nothing and passes.
         var models = FindModels(assembly);
         if (models.Count == 0)
         {
             throw new ArgumentException(
-                $"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet], or by a registered IDataverseNameResolver.",
+                $"{assembly.GetName().Name} has no models: no class is mapped with [DataverseEntity] or [EntitySet].",
                 nameof(assembly));
         }
 
@@ -126,8 +126,8 @@ public static class DataverseSchemaValidator
     {
         try
         {
-            // Mapped to a table, by an attribute or a resolver: a model, even when its properties are mapped wrongly.
-            if (DataverseTypeMapping.IsMapped(type))
+            // Mapped to a table: a model, even when its properties are mapped wrongly.
+            if (DataverseEntityMapping.IsMappedToTable(type))
                 return true;
 
             try

@@ -15,10 +15,13 @@ public class NamingConsistencyTests
         public string? FullName { get; set; }
     }
 
-    // Stands in for a POCO produced by an external source generator: no library attributes.
+    // A class that cannot be edited, as from another generator: no library attribute. [JsonPropertyName] names a
+    // column whose name is not the property's, and the entity set is passed to the call.
     private class GeneratedEntity
     {
+        [System.Text.Json.Serialization.JsonPropertyName("new_generatedid")]
         public Guid Id { get; set; }
+
         public string? Title { get; set; }
     }
 
@@ -27,25 +30,6 @@ public class NamingConsistencyTests
     {
         public string? Target { get; set; }
     }
-
-    private sealed class GeneratedResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(GeneratedEntity)
-                ? member.Name == nameof(GeneratedEntity.Id) ? "new_generatedid" : "new_" + member.Name.ToLowerInvariant()
-                : null;
-
-        public string? ResolveEntitySetName(Type type)
-            => type == typeof(GeneratedEntity) ? "new_generateds" : null;
-    }
-
-    // The registry is process-wide; the resolver only answers for GeneratedEntity, so registering it
-    // once cannot affect other tests.
-    private static readonly Lazy<bool> ResolverRegistered = new(() =>
-    {
-        DataverseTypeMapping.RegisterResolver(new GeneratedResolver());
-        return true;
-    });
 
     private static (DataverseClient Client, List<(string Url, string Body)> Requests) CreateClient(params object[] responses)
     {
@@ -77,62 +61,32 @@ public class NamingConsistencyTests
     }
 
     [Fact]
-    public async Task CustomResolver_AppliesToUrlPayloadAndDeserialization()
+    public async Task AClassWithNoTableAttribute_IsReadAndWritten_WithTheEntitySetPassedToTheCall()
     {
-        _ = ResolverRegistered.Value;
         var id = Guid.NewGuid();
         var (client, requests) = CreateClient(
-            new { value = new[] { new Dictionary<string, object> { ["new_generatedid"] = id, ["new_title"] = "read" } } },
+            new { value = new[] { new Dictionary<string, object> { ["new_generatedid"] = id, ["title"] = "read" } } },
             new { });
 
-        var read = await client.Query<GeneratedEntity>().Select(g => new { g.Id, g.Title }).GetListAsync(TestContext.Current.CancellationToken);
-        await client.Entity<GeneratedEntity>().SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync(TestContext.Current.CancellationToken);
+        var read = await client.Query<GeneratedEntity>("new_generateds").Select(g => new { g.Id, g.Title }).GetListAsync(TestContext.Current.CancellationToken);
+        await client.Entity<GeneratedEntity>(entitySet: "new_generateds").SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync(TestContext.Current.CancellationToken);
 
-        Assert.EndsWith("new_generateds?$select=new_generatedid,new_title", requests[0].Url);
+        Assert.EndsWith("new_generateds?$select=new_generatedid,title", requests[0].Url);
         Assert.Equal(id, read[0].Id);
         Assert.Equal("read", read[0].Title);
-        Assert.Equal($"{{\"new_generatedid\":\"{id}\",\"new_title\":\"t\"}}", requests[1].Body);
-    }
-
-    // Used only by the test below: the resolver it registers answers for this type alone.
-    [EntitySet("lates")]
-    private class LateEntity
-    {
-        public string? Title { get; set; }
-    }
-
-    private sealed class LateResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(LateEntity) ? "new_title" : null;
-
-        public string? ResolveEntitySetName(Type type) => null;
+        Assert.Equal($"{{\"new_generatedid\":\"{id}\",\"title\":\"t\"}}", requests[1].Body);
     }
 
     [Fact]
-    public async Task CustomResolver_RegisteredAfterTheTypeWasUsed_AppliesToUrlPayloadAndDeserialization()
+    public void AClassWithNoTableAttribute_NeedsTheEntitySet()
     {
-        var ct = TestContext.Current.CancellationToken;
-        var (client, requests) = CreateClient(
-            new { value = new[] { new Dictionary<string, object> { ["title"] = "before" } } },
-            new { },
-            new { value = new[] { new Dictionary<string, object> { ["new_title"] = "after" } } },
-            new { });
+        var (client, _) = CreateClient();
 
-        // Read and written before the resolver exists, so System.Text.Json has built the type's metadata.
-        var before = await client.Query<LateEntity>().Select(e => e.Title).GetListAsync(ct);
-        await client.Entity<LateEntity>().SetFrom(new LateEntity { Title = "t" }).CreateAsync(ct);
+        var ex = Assert.Throws<InvalidOperationException>(() => client.Query<GeneratedEntity>());
 
-        DataverseTypeMapping.RegisterResolver(new LateResolver());
-
-        var after = await client.Query<LateEntity>().Select(e => e.Title).GetListAsync(ct);
-        await client.Entity<LateEntity>().SetFrom(new LateEntity { Title = "t" }).CreateAsync(ct);
-
-        Assert.Equal("before", before[0].Title);
-        Assert.Equal("{\"title\":\"t\"}", requests[1].Body);
-        Assert.EndsWith("lates?$select=new_title", requests[2].Url);
-        Assert.Equal("after", after[0].Title);
-        Assert.Equal("{\"new_title\":\"t\"}", requests[3].Body);
+        Assert.Contains("[EntitySet(", ex.Message);
+        Assert.Contains("pass the entity set name explicitly", ex.Message);
+        Assert.DoesNotContain("Resolver", ex.Message);
     }
 
     [Fact]

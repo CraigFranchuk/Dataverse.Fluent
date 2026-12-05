@@ -15,7 +15,7 @@ without hand-writing OData URLs or JSON. See Dataverse.Fluent/docs/DESIGN_PHILOS
 ### In scope
 
 - Mapping: attributes (`[DataverseEntity]`, `[DataverseColumn]`, `[DataverseLookup]`, `[DataverseLookupTarget]`,
-  `[DataverseReadOnly]`) or an `IDataverseNameResolver`. One way per capability.
+  `[DataverseReadOnly]`). Attributes are the one way to map a model: no name resolvers, no runtime conventions.
 - Queries: lambda filters translated to OData query options; unsupported expressions throw `NotSupportedException`
   with a clear message (never silently evaluate client-side). FetchXML for what OData cannot express.
 - Writes: explicit create, update, upsert and delete calls; `$batch` changesets for transactions.

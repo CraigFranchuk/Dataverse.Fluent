@@ -1755,7 +1755,7 @@ public class ValidatorTests
             () => DataverseSchemaValidator.ValidateAsync(environment.Transport, typeof(DataverseSchemaValidator).Assembly, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal("assembly", ex.ParamName);
-        Assert.StartsWith("Dataverse.Fluent.Schema has no models: no class is mapped with [DataverseEntity] or [EntitySet], or by a registered IDataverseNameResolver.", ex.Message);
+        Assert.StartsWith("Dataverse.Fluent.Schema has no models: no class is mapped with [DataverseEntity] or [EntitySet].", ex.Message);
         Assert.Empty(environment.Transport.Requests);
     }
 

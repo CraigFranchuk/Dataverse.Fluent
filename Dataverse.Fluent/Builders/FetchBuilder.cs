@@ -324,5 +324,5 @@ public sealed class FetchBuilder<T>
 
     // A table's logical name is all lowercase; it cannot be derived from the entity set name.
     private static string InferEntityLogicalName()
-        => DataverseTypeMapping.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
+        => AttributeNameResolver.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
 }

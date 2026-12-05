@@ -12,6 +12,7 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 - `IDataverseClient` has `Action`, `Bulk` and `WithOptions` as members, and `WithOptions` can turn an option off.
 - Expands nest to any depth, and `ExpandBuilder` and `CollectionExpandBuilder` offer only what Dataverse accepts.
+- Attributes are the one way to map a model: name resolvers are removed.
 - The mapping is what the client sends: computed and `[JsonExtensionData]` properties are left out, and a property
   that holds an unmapped class throws.
 - Deep inserts create the records on navigation properties; each batch result has an `Outcome`.
@@ -31,11 +32,16 @@ built, with a message saying what to do. Every package has breaking changes; **[
   `ArgumentException`, before a request is sent. This replaces building a `PagedResult<T>` by hand to continue from a
   kept next link; `GetNextPageAsync(page)` is unchanged. `GetPagedAsync(default)` is now ambiguous: write
   `GetPagedAsync()` or `GetPagedAsync(ct)`.
-- Docs: resolver registration is startup-only ([#307](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/307)).
-  `DataverseTypeMapping.RegisterResolver` is called before the first query, write or `DataverseEntityMapping.For`, and
-  `ClearResolvers` is for tests. A resolver registered later still applies to requests built after it, as before.
-  Resolvers will move to per-client options in a later version, and both methods will go. The Custom Type Mapping
-  guide shows how to keep a test's resolver from affecting tests running in parallel.
+- **Breaking:** name resolvers are removed: attributes are the one way to map a model
+  ([#321](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/321)). `IDataverseNameResolver`,
+  `DataverseTypeMapping` (`RegisterResolver`, `ClearResolvers`, `IsMapped`) and the public `AttributeNameResolver` are
+  gone. A type now maps the same way for every client, and nothing is registered at startup. Map a class with
+  `[DataverseEntity]` or `[EntitySet]`, and a property whose column is not its name in lowercase with
+  `[DataverseColumn]` or `[JsonPropertyName]`. For a class that cannot be edited, name the table in the call
+  (`client.Query<T>("accounts")`); its columns are read by `[JsonPropertyName]` or the lowercase name.
+  `DataverseTypeMapping.IsMapped(type)` is `DataverseEntityMapping.IsMappedToTable(type)`. A resolver named a table
+  and its columns only: lookups, read-only columns and related records already needed the attributes. See
+  [Migrating to 2.0](Dataverse.Fluent/docs/MIGRATING_TO_2.0.md).
 - Docs: in a query, an expand that nests a one-to-many relationship limits what Dataverse accepts
   ([#304](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/304)). A collection with a nested expand takes no
   `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
@@ -52,11 +58,6 @@ built, with a message saying what to do. Every package has breaking changes; **[
   `fullname`. `$select`, `$filter`, `$orderby`, navigation paths, query functions, `Set(x => ...)`, `SetFromExcept`,
   alternate keys, bulk keys, annotation and association keys and FetchXML now use the record type's own property, as
   `SetFrom`, `SelectAll()` and reads do. **A query that relied on the old name now sends the mapped column.**
-- Fixed: an `IDataverseNameResolver` registered after a type had been read or written applied to URLs but not to
-  JSON ([#20](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/20)). `SetFrom` kept writing, and reads kept
-  expecting, the names from before the registration, while `$select` and `$filter` used the new ones.
-  `ClearResolvers()` had the same effect in reverse. Payloads and reads now follow the registered resolvers whenever
-  they change.
 - Changed: reading an empty column into a non-nullable value-type property still fails, but with an error you can act
   on ([#21](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/21)). Dataverse returns an empty column as
   `null`, and System.Text.Json's "The JSON value could not be converted to System.Int32" did not say which model
@@ -76,7 +77,7 @@ built, with a message saying what to do. Every package has breaking changes; **[
   that sends it is built.
 - **Breaking:** a property that holds a class, or a collection of one, must hold a type mapped to a table
   ([#23](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/23)). A related record whose type had no
-  `[DataverseEntity]`, `[EntitySet]` or resolver mapping was treated as a column: `SelectAll()` selected it, and
+  `[DataverseEntity]` or `[EntitySet]` mapping was treated as a column: `SelectAll()` selected it, and
   `SetFrom`, batches and bulk operations wrote it as a nested object, which on a create is a deep insert of the related
   record. Such a model, and a property that is a dictionary, now throw `InvalidOperationException` when the type is
   first used, naming the property and the type: map the related type, or mark the property `[JsonIgnore]`. This also
@@ -133,7 +134,7 @@ built, with a message saying what to do. Every package has breaking changes; **[
   Display => First + "!";` was requested by `SelectAll()` (`$select=...,display`) and written by `SetFrom`, batches and
   bulk operations, though no response can fill it. It is now ignored, and `Set` on it throws `ArgumentException`. It is
   still a column when a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`, `[DataverseLookup]`,
-  `[JsonInclude]`) or a resolver names it, or when the constructor System.Text.Json creates the type with takes it, as
+  `[JsonInclude]`) names it, or when the constructor System.Text.Json creates the type with takes it, as
   in an immutable class. The `dataverse-fluent scaffold` command no longer lists such a property as left for `validate`.
 - Fixed: `SetFrom`, batches, bulk operations and deep inserts wrote the default of an unset `Guid` or date, which
   Dataverse rejects ([#31](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/31)). A new record whose
@@ -990,6 +991,9 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent.Schema
 
+- A model is a class mapped with `[DataverseEntity]` or `[EntitySet]`: with name resolvers removed
+  ([#321](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/321)), `FindModels` and the messages no longer
+  mention a registered resolver.
 - Added: DVS042 (info), a column that can be updated but not set on create (`statecode`) and that `SetFrom` sends on
   create. Dataverse accepts it there and ignores it without an error (checked against a live environment on
   2026-12-03). There is no fix: a create-only read-only marker also keeps the property out of updates, where the
@@ -1018,7 +1022,7 @@ built, with a message saying what to do. Every package has breaking changes; **[
   matches table names with their case.
 - **Breaking:** API design gaps in the validator ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)):
   - `ValidateAsync(transport, assembly)` throws `ArgumentException` when the assembly has no models. It used to return
-    "0 models checked", so a CI step kept passing after the models moved or the resolver was no longer registered.
+    "0 models checked", so a CI step kept passing after the models moved.
   - A code in `IgnoreCodes` that is not in `SchemaCodes` (`"DVS10"`) makes validation throw `ArgumentException`. It
     used to be accepted and ignore nothing.
   - `SchemaFinding.Model` is the model that was validated, also for a property inherited from a base class, and such a
@@ -1128,6 +1132,9 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent.Tool
 
+- **Breaking:** `--resolver` is removed, with name resolvers
+  ([#321](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/321)). The tool checks models mapped with
+  attributes.
 - The tool leaves a `[JsonExtensionData]` property alone, as the client and the validator do: it is no longer a column
   ([#24](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/24)). See Dataverse.Fluent above.
 - `fix` no longer adds a `[DataverseLookupTarget]` to an override that keeps the overridden property's targets, which

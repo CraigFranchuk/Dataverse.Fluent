@@ -1,174 +1,54 @@
-# Custom Type Mapping (Bring Your Own Generated Types)
+# Mapping Your Own Types
 
-Dataverse.Fluent does not ship its own entity code generator. Instead, name
-resolution is **pluggable**: you can teach the client how to read the conventions of POCOs
-produced by *any* source generator (or hand-written types), without applying the library's
-own `[DataverseColumn]` / `[EntitySet]` attributes.
+Dataverse.Fluent does not ship its own entity code generator, and it reads nothing from the environment: a model is a
+plain class, mapped by its attributes. `dataverse-fluent scaffold` writes one from a table if you want a start.
 
-This is the recommended way to reuse types you already generate elsewhere instead of
-maintaining a separate set of attributed POCOs.
+## How a type is mapped
 
-## How resolution works
-
-For every property and entity type, the client asks a chain of resolvers for the Dataverse
-**logical name** (column) and **entity set name**:
-
-1. Each custom `IDataverseNameResolver` you register, **in registration order**.
-2. The built-in `AttributeNameResolver` (reads `[DataverseLookup]` → `[DataverseColumn]` →
-   `[JsonPropertyName]` for properties, and `[DataverseEntity]` / `[EntitySet]` for types).
-3. Fallback conventions:
-   - Property name → the lowercased member name (Dataverse logical-name convention).
-   - Entity set name → **no fallback**; an `InvalidOperationException` is thrown if nothing
-	 resolves it.
-   - Table logical name (FetchXML, bulk operations, a note's `Regarding<T>`) → the lowercased type name.
-
-A resolver returns `null` for any member or type it does not understand, deferring to the
-next resolver in the chain. This means a custom resolver can handle only your generated types
-and let everything else fall through to the defaults.
-
-Results are cached for performance. Registering or clearing resolvers automatically
-invalidates the cache.
-
-## The contract
+- **The table:** `[DataverseEntity("account", "accounts")]` gives the logical name and the entity set.
+  `[EntitySet("accounts")]` gives the entity set alone.
+- **A column:** a property maps to its own name in lowercase, so `Name` is the column `name`.
+  `[DataverseColumn("new_creditscore")]` or `[JsonPropertyName("new_creditscore")]` names a column whose logical name
+  is something else.
+- **A lookup:** `[DataverseLookup]`, with `[DataverseLookupTarget]` for one that can point at several tables; see
+  [Lookup References](LOOKUP_REFERENCES.md).
+- **A column to leave out of writes:** `[DataverseReadOnly]`.
 
 ```csharp
-public interface IDataverseNameResolver
+[DataverseEntity("account", "accounts")]
+public class Account
 {
-	// Return the Dataverse logical (column) name, or null to defer.
-	string? ResolvePropertyName(MemberInfo member);
-
-	// Return the OData entity set name (e.g., "accounts"), or null to defer.
-	string? ResolveEntitySetName(Type type);
-
-	// Return the table's logical name (e.g., "account") for FetchXML, or null to defer.
-	// Optional: the default implementation defers.
-	string? ResolveEntityLogicalName(Type type) => null;
+    public string? Name { get; set; }                                            // column "name"
+    [DataverseColumn("new_creditscore")] public int? CreditScore { get; set; }
 }
 ```
 
-Implementations must be thread-safe and should return stable values for a given input.
+`DataverseEntityMapping.For<Account>()` returns the mapping the client uses, for a tool or a diagnostic.
 
-Resolvers are registered process-wide (`DataverseTypeMapping` is static), so every client in the process maps a
-given type the same way. Two clients cannot use different resolvers for the same type.
+## A class you cannot edit
 
-A resolver names a property; it does not make it a lookup. To get `@odata.bind` writes, use
-`[DataverseLookup]` (see [Lookup References](LOOKUP_REFERENCES.md)). A resolver that returns a `_x_value` name
-still gets the right FetchXML attribute name (`x`).
+A class from another generator, or from a shared library, has none of the library's attributes. Two things still work:
 
-## Registering a resolver
-
-Registration is startup-only. Register every resolver once, before the first query, write or
-`DataverseEntityMapping.For<T>()`, and do not register while the client is in use:
+- **Its columns** are read by `[JsonPropertyName]` when the class has it, and by the property name in lowercase when it
+  does not.
+- **Its table** is named in the call: `client.Query<T>("accounts")`, `client.Entity<T>(id, "accounts")`,
+  `client.Bulk<T>("accounts", "account")`.
 
 ```csharp
-DataverseTypeMapping.RegisterResolver(new MyGeneratedTypeResolver());
+var accounts = await client.Query<Generated.Account>("accounts")
+    .Where(a => a.Revenue > 1_000_000)
+    .GetListAsync();
 ```
 
-A resolver registered later applies to requests built after it, but a request already built, or a
-`DataverseEntityMapping` already read, keeps the names it was built with, and a request built on another thread while
-the resolver is registered can use either.
+What needs the library's attributes cannot be added from outside: a lookup written as a bind, a polymorphic lookup, a
+read-only column, and a related record on a navigation property. For those, map a class of your own; it needs only
+the columns the code uses (see below).
 
-Resolvers will move to per-client options in a later version, and `RegisterResolver` and `ClearResolvers` will go.
-Registering at startup now means that move only changes where the registration is written.
+The class must be a plain class with public properties that System.Text.Json reads and writes. The early-bound
+classes of the SOAP SDK (`Microsoft.Xrm.Sdk.Entity`), which hold their values in an attribute collection, are not.
 
-## Example: mapping early-bound–style generated types
-
-Many Dataverse generators emit types decorated with attributes such as
-`AttributeLogicalName` (per property) and `EntityLogicalName` / `EntitySetName` (per class).
-You can map those without referencing the generator's assembly by matching the attribute
-**by name** via reflection:
-
-```csharp
-using System.Reflection;
-using Dataverse.Fluent;
-
-public sealed class EarlyBoundNameResolver : IDataverseNameResolver
-{
-	public string? ResolvePropertyName(MemberInfo member)
-		=> GetAttributeStringArg(member, "AttributeLogicalNameAttribute");
-
-	public string? ResolveEntitySetName(Type type)
-		// Prefer an explicit set name; otherwise pluralize the logical name.
-		=> GetAttributeStringArg(type, "EntitySetNameAttribute")
-		   ?? Pluralize(GetAttributeStringArg(type, "EntityLogicalNameAttribute"));
-
-	private static string? GetAttributeStringArg(MemberInfo member, string attributeTypeName)
-	{
-		foreach (var attr in member.GetCustomAttributes())
-		{
-			if (attr.GetType().Name != attributeTypeName)
-			{
-				continue;
-			}
-
-			// Assumes the logical name is the first string property on the attribute.
-			var prop = attr.GetType()
-				.GetProperties()
-				.FirstOrDefault(p => p.PropertyType == typeof(string));
-
-			return prop?.GetValue(attr) as string;
-		}
-
-		return null;
-	}
-
-	private static string? Pluralize(string? logicalName)
-	{
-		if (string.IsNullOrEmpty(logicalName))
-		{
-			return null;
-		}
-
-		// Minimal Dataverse-style pluralization; adjust to your schema conventions.
-		if (logicalName.EndsWith("y", StringComparison.Ordinal))
-		{
-			return string.Concat(logicalName.AsSpan(0, logicalName.Length - 1), "ies");
-		}
-
-		if (logicalName.EndsWith("s", StringComparison.Ordinal))
-		{
-			return logicalName + "es";
-		}
-
-		return logicalName + "s";
-	}
-}
-```
-
-Register it:
-
-```csharp
-DataverseTypeMapping.RegisterResolver(new EarlyBoundNameResolver());
-
-// Now generated types work without [DataverseColumn]/[EntitySet]:
-var accounts = await client.Query<MyGenerated.Account>()
-	.Where(a => a.Revenue > 1_000_000)
-	.GetListAsync();
-```
-
-> **Note on serialization vs. naming.** This resolver maps *names*. The client still
-> serializes/deserializes via `System.Text.Json`, so generated types must be plain POCOs with
-> public, JSON-serializable properties. Types that store data in an attribute bag (e.g., the
-> SOAP `Microsoft.Xrm.Sdk.Entity` early-bound model) will resolve names correctly but will not
-> serialize to clean Web API payloads — use plain POCO generators (for example, OpenAPI/Kiota
-> output generated from the Dataverse `$metadata`) for full read/write support.
-
-## Convention-only mapping
-
-If your generated types use property names that already match Dataverse logical names (e.g.,
-all-lowercase), you may not need a resolver for properties at all — the lowercase fallback
-handles them. You typically still need a resolver (or `[EntitySet]`) to supply entity set
-names, since there is no entity-set fallback.
-
-```csharp
-public sealed class EntitySetConventionResolver : IDataverseNameResolver
-{
-	public string? ResolvePropertyName(MemberInfo member) => null; // use default fallback
-
-	public string? ResolveEntitySetName(Type type)
-		=> type.Name.ToLowerInvariant() + "s"; // simple convention
-}
-```
+Before 2.0 an `IDataverseNameResolver` could name the table and columns of such a class. It is removed; see
+[Migrating to 2.0](MIGRATING_TO_2.0.md).
 
 ## Partial POCOs & null handling
 
@@ -254,32 +134,3 @@ await client.Entity<AccountSummary>()
 
 This gives you both behaviors without a global "ignore nulls" switch: `SetFrom` for
 specify-what-you-set semantics, and `Set(field, null)` for explicit clears.
-
-## Test isolation
-
-Resolvers are registered process-wide, and test frameworks run tests in parallel. The simplest isolation is a resolver
-that answers only for the test's own types, registered once and never cleared, so it cannot change how other tests map
-theirs:
-
-```csharp
-private static readonly Lazy<bool> ResolverRegistered = new(() =>
-{
-    DataverseTypeMapping.RegisterResolver(new TestTypesResolver()); // returns null for any other type
-    return true;
-});
-
-[Fact]
-public void MapsTheGeneratedType()
-{
-    Assert.True(ResolverRegistered.Value);
-    // ...
-}
-```
-
-Tests that need different resolvers for the same type can clear them between tests instead, in a test collection that
-does not run in parallel with tests that use the client. `ClearResolvers` is for tests; an application does not call
-it:
-
-```csharp
-DataverseTypeMapping.ClearResolvers();
-```

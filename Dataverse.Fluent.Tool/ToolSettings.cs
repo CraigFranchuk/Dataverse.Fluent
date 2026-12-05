@@ -18,9 +18,6 @@ internal sealed record ToolSettings
     /// <summary>Full or simple names of the models to check; all models when empty.</summary>
     public IReadOnlyList<string> Types { get; init; } = [];
 
-    /// <summary>The full name of an <see cref="IDataverseNameResolver"/> in the project to register first.</summary>
-    public string? Resolver { get; init; }
-
     public IReadOnlyList<string> Ignore { get; init; } = [];
 
     public bool WarningsAsErrors { get; init; }

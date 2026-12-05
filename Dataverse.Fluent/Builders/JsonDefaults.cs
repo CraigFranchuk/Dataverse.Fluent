@@ -11,20 +11,9 @@ namespace Dataverse.Fluent.Builders;
 /// All instances use <see cref="DataverseColumnResolver"/> so that JSON property names match
 /// the names used when building URLs.
 /// </summary>
-/// <remarks>
-/// <see cref="JsonSerializerOptions"/> caches type metadata for its lifetime, so the instances are
-/// rebuilt whenever the registered <see cref="IDataverseNameResolver"/> set changes. Each rebuilt instance has a
-/// new <see cref="DataverseColumnResolver"/>: System.Text.Json shares metadata between equivalent options, and
-/// options with the same settings and resolver are equivalent, so reusing a resolver would keep the old names.
-/// </remarks>
 internal static class JsonDefaults
 {
-    private static volatile Snapshot _current = new();
-
-    static JsonDefaults()
-    {
-        DataverseTypeMapping.ResolversChanged += () => _current = new Snapshot();
-    }
+    private static readonly Snapshot _current = new();
 
     /// <summary>Reads responses (records, collections, action results).</summary>
     internal static JsonSerializerOptions CaseInsensitive => _current.CaseInsensitive;

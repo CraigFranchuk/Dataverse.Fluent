@@ -48,8 +48,7 @@ or restrict what it does, sees every builder created through it. `WithOptions` h
 a `DataverseClient` over the wrapper's `Transport`. Implement `WithOptions(DataverseRequestOptions)` to keep your wrapper
 around the client it returns; the other overload calls it.
 
-The entity set comes from `[DataverseEntity]`, `[EntitySet]` or a registered `IDataverseNameResolver`; pass it
-explicitly for a type that has none.
+The entity set comes from `[DataverseEntity]` or `[EntitySet]`; pass it explicitly for a type that has neither.
 
 ### Dependency injection
 
@@ -231,9 +230,9 @@ is first used, because it would be selected and written as a column: map the rel
 values (`List<int>`), and `object`, `JsonElement`, `JsonDocument` or `JsonNode` for a column read as raw JSON are
 columns. A property with no `set` or `init` accessor, such as `public string Display => First + "!";`, is computed: it
 is neither selected nor written, unless a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
-`[DataverseLookup]`, `[JsonInclude]`) or a resolver names it, or the constructor System.Text.Json creates the type with
-fills it. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming rules, at startup only,
-before the first query, write or mapping lookup; see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
+`[DataverseLookup]`, `[JsonInclude]`) names it, or the constructor System.Text.Json creates the type with fills it.
+Attributes are the one way to map a model; see [Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md), also for a class
+that cannot be edited.
 
 `DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and
 for each property its kind (column, lookup, polymorphic lookup, navigation, ignored), names, lookup targets, read-only

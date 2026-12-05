@@ -684,7 +684,7 @@ internal sealed class SourceFixer
                 return (file, ReplaceStringArgument(file, entity, 0, fix.LogicalName!));
         }
 
-        return (declarations[0].File, "the model has no [DataverseEntity] attribute in source (is it mapped by a resolver?).");
+        return (declarations[0].File, "the model has no [DataverseEntity] attribute in source.");
     }
 
     private static (SourceFile? File, string? Reason) SetEntitySet(List<(SourceFile File, TypeDeclarationSyntax Type)> declarations, SchemaFix fix)
@@ -697,7 +697,7 @@ internal sealed class SourceFixer
                 return (file, ReplaceStringArgument(file, entitySet, 0, fix.EntitySet!));
         }
 
-        return (declarations[0].File, "the model has no [DataverseEntity] or [EntitySet] attribute in source (is it mapped by a resolver?).");
+        return (declarations[0].File, "the model has no [DataverseEntity] or [EntitySet] attribute in source.");
     }
 
     private static string? AddLookupTargets(SourceFile file, PropertyDeclarationSyntax property, SchemaFix fix)

@@ -71,10 +71,10 @@ public sealed class AnnotationBuilder
     /// Specifies the record that this annotation is regarding (attached to) using a type parameter.
     /// </summary>
     /// <typeparam name="T">The entity type. Its logical name, which names the <c>objectid_{logicalname}</c> navigation
-    /// property, comes from <see cref="DataverseEntityAttribute"/> or a registered <see cref="IDataverseNameResolver"/>;
+    /// property, comes from <see cref="DataverseEntityAttribute"/>;
     /// without one it is the lowercased type name, the convention FetchXML and bulk operations also follow. A type whose
     /// name is not the table's, such as <c>AccountDto</c>, then fails with HTTP 400 naming the undeclared property. The
-    /// entity set name comes from <see cref="DataverseEntityAttribute"/>, <see cref="EntitySetAttribute"/> or a resolver.</typeparam>
+    /// entity set name comes from <see cref="DataverseEntityAttribute"/> or <see cref="EntitySetAttribute"/>.</typeparam>
     /// <param name="entityId">The ID of the entity record</param>
     /// <returns>Current AnnotationBuilder instance for chaining</returns>
     /// <exception cref="InvalidOperationException">Thrown when the entity set name of <typeparamref name="T"/> cannot be resolved</exception>
@@ -109,10 +109,10 @@ public sealed class AnnotationBuilder
     /// Specifies the record that this annotation is regarding (attached to) using an alternate key with strongly-typed expression.
     /// </summary>
     /// <typeparam name="T">The entity type. Its logical name, which names the <c>objectid_{logicalname}</c> navigation
-    /// property, comes from <see cref="DataverseEntityAttribute"/> or a registered <see cref="IDataverseNameResolver"/>;
+    /// property, comes from <see cref="DataverseEntityAttribute"/>;
     /// without one it is the lowercased type name, the convention FetchXML and bulk operations also follow. A type whose
     /// name is not the table's, such as <c>AccountDto</c>, then fails with HTTP 400 naming the undeclared property. The
-    /// entity set name comes from <see cref="DataverseEntityAttribute"/>, <see cref="EntitySetAttribute"/> or a resolver.</typeparam>
+    /// entity set name comes from <see cref="DataverseEntityAttribute"/> or <see cref="EntitySetAttribute"/>.</typeparam>
     /// <typeparam name="TProperty">The property type</typeparam>
     /// <param name="propertyExpression">Expression pointing to the property (e.g., x => x.AccountNumber)</param>
     /// <param name="keyValue">The value of the alternate key</param>
@@ -593,7 +593,7 @@ public sealed class AnnotationBuilder
 
     // The table's logical name names the regarding navigation property (objectid_{logicalname}).
     private static string InferEntityLogicalName<T>()
-        => DataverseTypeMapping.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
+        => AttributeNameResolver.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
 
     // Dataverse's default entity set name is the English plural of the logical name.
     private static string Pluralize(string logicalName)

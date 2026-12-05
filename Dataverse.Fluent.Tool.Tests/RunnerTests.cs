@@ -529,54 +529,6 @@ public class ModelLoaderTests
         Assert.Single(ModelLoader.FindModels(assembly, [typeof(RunnerCase).FullName!]));
     }
 
-    [Fact]
-    public void RegisterResolver_ExplainsWhatIsWrong()
-    {
-        var assembly = ModelLoader.Load(typeof(RunnerCase).Assembly.Location);
-
-        Assert.Contains("No type named", Assert.Throws<ToolException>(() => ModelLoader.RegisterResolver(assembly, "Missing.Resolver")).Message);
-        Assert.Contains("does not implement IDataverseNameResolver",
-            Assert.Throws<ToolException>(() => ModelLoader.RegisterResolver(assembly, typeof(RunnerCase).FullName!)).Message);
-    }
-
-    // --resolver: a model the project maps with its own IDataverseNameResolver has no attribute to be found by. The
-    // resolver stays registered for the rest of the run, as it does in the tool; it maps only its own model.
-    [Fact]
-    public void RegisterResolver_MapsTheModelsTheResolverMaps()
-    {
-        using var project = new CompiledProject();
-        var path = project.Compile("Models", """
-            using System;
-            using System.Reflection;
-            using Dataverse.Fluent;
-
-            namespace Models;
-
-            public class Ticket
-            {
-                public string? Number { get; set; }
-            }
-
-            public sealed class TicketResolver : IDataverseNameResolver
-            {
-                public string? ResolvePropertyName(MemberInfo member)
-                    => member.DeclaringType == typeof(Ticket) && member.Name == nameof(Ticket.Number) ? "ticketnumber" : null;
-
-                public string? ResolveEntitySetName(Type type) => type == typeof(Ticket) ? "incidents" : null;
-
-                public string? ResolveEntityLogicalName(Type type) => type == typeof(Ticket) ? "incident" : null;
-            }
-            """, CompiledProject.Framework.Append(typeof(DataverseClient).Assembly.Location));
-        var assembly = ModelLoader.Load(path);
-        Assert.Empty(ModelLoader.FindModels(assembly, []));
-
-        ModelLoader.RegisterResolver(assembly, "Models.TicketResolver");
-
-        var mapping = DataverseEntityMapping.For(Assert.Single(ModelLoader.FindModels(assembly, ["Ticket"])));
-        Assert.Equal(("incident", "incidents"), (mapping.LogicalName, mapping.EntitySet));
-        Assert.Equal("ticketnumber", Assert.Single(mapping.Members).Name);
-    }
-
     private const string JsonModel = """
         using System.Text.Json.Serialization;
 

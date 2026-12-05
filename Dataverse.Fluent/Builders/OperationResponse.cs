@@ -45,7 +45,7 @@ internal static class OperationResponse
         if (typeInfo.Kind == JsonTypeInfoKind.Enumerable && typeInfo.ElementType is { } element)
             type = Nullable.GetUnderlyingType(element) ?? element;
 
-        return DataverseTypeMapping.IsMapped(type) ? ODataPaging.IncludeAnnotationsPreference(type, formattedValues: false) : null;
+        return DataverseEntityMapping.IsMappedToTable(type) ? ODataPaging.IncludeAnnotationsPreference(type, formattedValues: false) : null;
     }
 
     /// <summary>Reads <paramref name="response"/> as <typeparamref name="T"/>.</summary>

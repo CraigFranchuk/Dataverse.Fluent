@@ -27,7 +27,7 @@ public class MultiSelectTests : IClassFixture<DataverseTestFixture>
         [DataverseLookupTarget("account", "accounts", "customerid_account")]
         public DataverseReference? CustomerId { get; set; }
 
-        // Named by ColumnResolver: the column is the one the environment has.
+        [DataverseColumn(MultiSelectColumn)]
         public List<int>? Values { get; set; }
     }
 
@@ -37,30 +37,17 @@ public class MultiSelectTests : IClassFixture<DataverseTestFixture>
         public string? Name { get; set; }
     }
 
-    // Maps MultiSelectCase.Values to the configured column, and answers for nothing else.
-    private sealed class ColumnResolver(string column) : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(MultiSelectCase) && member.Name == nameof(MultiSelectCase.Values) ? column : null;
-
-        public string? ResolveEntitySetName(Type type) => null;
-    }
-
-    private static readonly object Registration = new();
-    private static bool _registered;
+    // The multi-select column MultiSelectCase.Values is mapped to. A model names its columns in its attributes, so to
+    // run these tests against an environment whose column has another name, change this constant to it.
+    private const string MultiSelectColumn = "new_multiselect";
 
     private string RequireColumn()
     {
         var column = _fixture.Configuration.IncidentMultiSelectColumn;
         Assert.SkipWhen(string.IsNullOrWhiteSpace(column), "Set Dataverse:IncidentMultiSelectColumn to a multi-select choice column on Incident.");
-        lock (Registration)
-        {
-            if (!_registered)
-            {
-                DataverseTypeMapping.RegisterResolver(new ColumnResolver(column!));
-                _registered = true;
-            }
-        }
+        Assert.SkipWhen(!string.Equals(column, MultiSelectColumn, StringComparison.Ordinal),
+            $"Dataverse:IncidentMultiSelectColumn is '{column}', and MultiSelectCase.Values is mapped to '{MultiSelectColumn}'. " +
+            "Change the MultiSelectColumn constant in MultiSelectTests to the environment's column to run these tests.");
 
         return column!;
     }

@@ -204,39 +204,22 @@ public class DataverseEntityMappingTests
     public void InvalidMapping_Throws()
         => Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<BadLookup>());
 
-    private class ResolvedByConvention
+    [EntitySet("accounts")]
+    private class MappedBadLookup
     {
-        public string? Name { get; set; }
+        [DataverseLookup("primarycontactid", "contacts")]
+        public string? PrimaryContactId { get; set; }
     }
-
-    // The registry is process-wide; the resolver only answers for ResolvedByConvention, so registering it once (and
-    // never clearing it) cannot affect other tests running in parallel.
-    private static readonly Lazy<bool> ResolverRegistered = new(() =>
-    {
-        DataverseTypeMapping.RegisterResolver(new PrefixResolver());
-        return true;
-    });
 
     [Fact]
-    public void CustomResolver_IsHonoured()
+    public void IsMappedToTable_ReadsTheTableAttributes_WithoutReadingTheProperties()
     {
-        Assert.True(ResolverRegistered.Value);
-
-        var mapping = DataverseEntityMapping.For<ResolvedByConvention>();
-
-        Assert.Equal("things", mapping.EntitySet);
-        Assert.Equal("thing", mapping.LogicalName);
-        Assert.Equal("new_name", Assert.Single(mapping.Members).Name);
-    }
-
-    private sealed class PrefixResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(ResolvedByConvention) ? "new_" + member.Name.ToLowerInvariant() : null;
-
-        public string? ResolveEntitySetName(Type type) => type == typeof(ResolvedByConvention) ? "things" : null;
-
-        public string? ResolveEntityLogicalName(Type type) => type == typeof(ResolvedByConvention) ? "thing" : null;
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(Case)));
+        Assert.False(DataverseEntityMapping.IsMappedToTable(typeof(NotMapped)));
+        // MappedBadLookup's property is mapped wrongly, so For throws; this still answers.
+        Assert.Throws<InvalidOperationException>(() => DataverseEntityMapping.For<MappedBadLookup>());
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(MappedBadLookup)));
+        Assert.Throws<ArgumentNullException>(() => DataverseEntityMapping.IsMappedToTable(null!));
     }
 
     private sealed class NullTransport : IDataverseTransport
