@@ -142,6 +142,23 @@ internal sealed class ModelSemantics
         }
     }
 
+    /// <summary>
+    /// The first error in a new file the tool writes whole, compiled on its own, or <see langword="null"/>. Nothing in
+    /// it comes from the project, so every error in it is in what the tool wrote (#270).
+    /// </summary>
+    public static string? NewFileProblem(string text)
+    {
+        var tree = CSharpSyntaxTree.ParseText(text);
+        var error = CSharpCompilation.Create("scaffold", [tree], References.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .OrderBy(d => d.Location.SourceSpan.Start)
+            .FirstOrDefault();
+        return error is null
+            ? null
+            : $"line {error.Location.GetLineSpan().StartLinePosition.Line + 1}: {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
+    }
+
     // ───────── Attributes and constants ─────────
 
     /// <summary>

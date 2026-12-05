@@ -227,6 +227,12 @@ internal sealed class ToolRunner(
         if (string.IsNullOrWhiteSpace(settings.Output))
             throw new ToolException("--table needs --output: the file to write.");
 
+        // Written into the file as they are given: checked before the environment is read (#270).
+        if (settings.ClassName is { } givenClass && ModelText.NameProblem(givenClass) is { } classProblem)
+            throw new ToolException($"--class: {classProblem}.");
+        if (settings.Namespace is { } givenNamespace && givenNamespace.Split('.').Select(ModelText.NameProblem).FirstOrDefault(p => p is not null) is { } namespaceProblem)
+            throw new ToolException($"--namespace '{givenNamespace}': {namespaceProblem}.");
+
         // Refused in a dry run too: it ends as the real run would (#268).
         var path = Path.GetFullPath(settings.Output);
         if (File.Exists(path))
@@ -254,7 +260,7 @@ internal sealed class ToolRunner(
             throw new ToolException(model.Message + (model.Suggestion is null ? "" : " " + model.Suggestion));
 
         var className = settings.ClassName ?? ModelText.Identifier(model.SchemaName ?? model.LogicalName) ?? "Model";
-        var names = new HashSet<string>(StringComparer.Ordinal) { className };
+        var names = new HashSet<string>(StringComparer.Ordinal) { className.TrimStart('@') };
         var properties = new List<(ScaffoldedProperty, string)>();
         foreach (var property in model.Properties.Where(p => p.Kind != ScaffoldedPropertyKind.NotFound))
         {
@@ -274,6 +280,16 @@ internal sealed class ToolRunner(
         }
 
         var text = ModelText.NewModel(model, className, settings.Namespace, properties, settings.Enums);
+
+        // Every line of the model is the tool's, so it must compile on its own: what --class and --namespace name
+        // that the checks above let through (a class called "required"), or a fault in the tool (#270).
+        if (ModelSemantics.NewFileProblem(text) is { } problem)
+        {
+            output.WriteLine();
+            output.Write(text);
+            throw new ToolException($"The model above would not compile ({problem}), so it was not written. Unless --class or --namespace is the cause, this is a fault in the tool: please report it with the model.");
+        }
+
         output.WriteLine();
         if (settings.DryRun)
         {
