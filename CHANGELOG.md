@@ -1316,6 +1316,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
 - Fixed: the diff compared the whole of a file before and after its edits, in memory that grew with the square of the
   distance between the first and the last edit: 138 MB for a 6,000-line file edited near each end. It is now built
   from the edits, comparing only the lines they touch. (#269)
+- Fixed: `scaffold --table` wrote `--class` and `--namespace` into the model as given, so `--class "My Class"` wrote a
+  file that did not compile and reported success. Both must now be C# names, with `@` before a keyword, and are checked
+  before the environment is read; the model is compiled before it is written, and one that would not compile is shown
+  and not written, with exit 2. (#270)
+- Fixed: an enum member named from a repeated option label could take a name another label already had
+  (`ActiveOption2`, `Active`, `Active`). Each member now gets a name of its own. (#270)
 
 ### Dataverse.Fluent
 

@@ -500,15 +500,16 @@ internal static class ModelText
             text.Append(newline).Append(newline);
 
         text.Append(indentation).Append("public enum ").Append(name).Append(newline).Append(indentation).Append('{').Append(newline);
+        // Two labels can give the same name. A repeated label takes its option's value; a name that is still taken (a
+        // label that reads "ActiveOption2") takes "Value" until it is free, as a property name does (#270).
         var used = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < options.Count; i++)
         {
             var member = Identifier(options[i].Label) ?? Fallback(options[i].Value);
-            if (!used.Add(member))
-            {
+            if (used.Contains(member))
                 member += Fallback(options[i].Value);
-                used.Add(member);
-            }
+            while (!used.Add(member))
+                member += "Value";
 
             text.Append(indentation).Append("    ").Append(member).Append(" = ").Append(options[i].Value.ToString(CultureInfo.InvariantCulture))
                 .Append(i < options.Count - 1 ? "," : "").Append(newline);
@@ -547,7 +548,26 @@ internal static class ModelText
         return char.IsDigit(name[0]) ? "_" + name : name.ToString();
     }
 
+    /// <summary>
+    /// Why <paramref name="name"/>, given for a class or for one part of a namespace, cannot be written into C# as it
+    /// is, or <see langword="null"/>: it must be an identifier, and a keyword must be written with <c>@</c> (#270).
+    /// </summary>
+    public static string? NameProblem(string name)
+    {
+        var identifier = name.StartsWith('@') ? name[1..] : name;
+        if (!SyntaxFacts.IsValidIdentifier(identifier))
+            return $"'{name}' is not a C# name";
+        if (identifier.Length == name.Length && SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+            return $"'{name}' is a C# keyword: write @{name} to use it as a name";
+        return null;
+    }
+
     /// <summary>A new model file for a table and the columns asked for.</summary>
+    /// <param name="model">The table.</param>
+    /// <param name="className">The class's name as it is written, which may start with <c>@</c>.</param>
+    /// <param name="namespace">The namespace, or <see langword="null"/>.</param>
+    /// <param name="properties">The columns and their property names.</param>
+    /// <param name="enums">Whether a choice gets an enum, named from the class and the property.</param>
     public static string NewModel(ScaffoldedModel model, string className, string? @namespace, IReadOnlyList<(ScaffoldedProperty Property, string Name)> properties, bool enums)
     {
         var lines = new List<string> { "#nullable enable", "using System;" };
@@ -579,8 +599,10 @@ internal static class ModelText
             string type;
             if (enums && (property.IsChoice || property.IsMultiSelectChoice) && property.Options.Count > 0)
             {
-                type = property.IsMultiSelectChoice ? $"List<{className}{name}>?" : className + name + "?";
-                newEnums.Add(Enum(className + name, property.Options, "", "\n", leadingBlankLine: false));
+                // Named without the class's @: "@class" and "StatusCode" make classStatusCode.
+                var @enum = className.TrimStart('@') + name;
+                type = property.IsMultiSelectChoice ? $"List<{@enum}>?" : @enum + "?";
+                newEnums.Add(Enum(@enum, property.Options, "", "\n", leadingBlankLine: false));
             }
             else
             {

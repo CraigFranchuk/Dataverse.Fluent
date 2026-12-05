@@ -185,7 +185,8 @@ dataverse-fluent scaffold --table incident --columns title,duedate,customerid \
 ```
 
 This writes a new file with the same mapping. Property names come from the columns' schema names. It does not overwrite
-an existing file.
+an existing file. `--class` and `--namespace` must be C# names, with `@` before a keyword (`--class @event`); the model
+is compiled before it is written, and one that would not compile is shown and not written.
 
 ## Signing in
 

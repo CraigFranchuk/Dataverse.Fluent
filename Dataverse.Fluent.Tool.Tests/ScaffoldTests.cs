@@ -1223,6 +1223,80 @@ public class ScaffoldTests : IDisposable
         Assert.Contains("public enum IncidentNewColours", output);
     }
 
+    // --class and --namespace were written into the file as given: "namespace 1st.Models; public partial class My
+    // Class" was written, and the run reported success (#270). Refused before the environment is read.
+    [Theory]
+    [InlineData("My Class", null, "--class: 'My Class' is not a C# name.")]
+    [InlineData("1st", null, "--class: '1st' is not a C# name.")]
+    [InlineData("", null, "--class: '' is not a C# name.")]
+    [InlineData("@@Case", null, "--class: '@@Case' is not a C# name.")]
+    [InlineData("class", null, "--class: 'class' is a C# keyword: write @class to use it as a name.")]
+    [InlineData(null, "1st.Models", "--namespace '1st.Models': '1st' is not a C# name.")]
+    [InlineData(null, "App..Models", "--namespace 'App..Models': '' is not a C# name.")]
+    [InlineData(null, "App. Models", "--namespace 'App. Models': ' Models' is not a C# name.")]
+    [InlineData(null, "App.namespace", "--namespace 'App.namespace': 'namespace' is a C# keyword: write @namespace to use it as a name.")]
+    public async Task ScaffoldTable_RefusesAClassOrNamespace_ThatIsNotACSharpName(string? className, string? @namespace, string error)
+    {
+        var settings = TableSettings("Bad.cs", "title") with { ClassName = className, Namespace = @namespace ?? "App.Models" };
+        using var errors = new StringWriter();
+
+        var exit = await new ToolRunner(_output, errors, new Sources(), _ => throw new InvalidOperationException("The environment was read.")).ScaffoldAsync(settings, Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Equal($"error: {error}", errors.ToString().TrimEnd());
+        Assert.False(File.Exists(settings.Output));
+    }
+
+    [Fact]
+    public async Task ScaffoldTable_TakesAKeyword_WrittenWithAnAt()
+    {
+        var settings = TableSettings("Keyword.cs", "prioritycode") with { ClassName = "@class", Namespace = "@namespace.Models", Enums = true };
+
+        var exit = await Runner().ScaffoldAsync(settings, Ct);
+
+        var text = await File.ReadAllTextAsync(settings.Output!, Ct);
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Contains("namespace @namespace.Models;", text);
+        Assert.Contains("public partial class @class", text);
+        Assert.Contains("public classPrioritycode? Prioritycode { get; set; }", text);
+        Assert.Contains("public enum classPrioritycode", text);
+    }
+
+    // A name can be an identifier and still not name a class; the model is compiled before it is written (#270).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScaffoldTable_ThatWouldNotCompile_IsNotWritten(bool dryRun)
+    {
+        var settings = TableSettings("Required.cs", "title") with { ClassName = "required", DryRun = dryRun };
+        using var errors = new StringWriter();
+
+        var exit = await new ToolRunner(_output, errors, new Sources(), _ => _environment.Transport).ScaffoldAsync(settings, Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Contains("public partial class required", _output.ToString());
+        Assert.StartsWith("error: The model above would not compile (line 8: CS9029: ", errors.ToString(), StringComparison.Ordinal);
+        Assert.Contains("), so it was not written. Unless --class or --namespace is the cause, this is a fault in the tool", errors.ToString());
+        Assert.False(File.Exists(settings.Output));
+    }
+
+    // A repeated label took its option's value without checking that name was free (#270).
+    [Fact]
+    public void EnumMembers_AreDistinct_WhenARepeatedLabelMeetsAnotherLabel()
+    {
+        var text = ModelText.Enum("State", [new(5, "ActiveOption2"), new(1, "Active"), new(2, "Active")], "", "\n", leadingBlankLine: false);
+
+        Assert.Equal(N("""
+            public enum State
+            {
+                ActiveOption2 = 5,
+                Active = 1,
+                ActiveOption2Value = 2
+            }
+            """), N(text));
+        Assert.Null(ModelSemantics.NewFileProblem(text));
+    }
+
     [Fact]
     public async Task TypeFilter_NarrowsTheModels_AndRejectsAnUnknownName()
     {
