@@ -1301,6 +1301,11 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   and `<Nullable>annotations</Nullable>` was read as off. The nullable context is now read where each property is
   written, from the project's setting as the compiler reads it and the `#nullable` directives before the property.
   (#266)
+- Fixed: a failed sign-in printed only the first line of the error, with or without `--verbose`. For
+  `DefaultAzureCredential` that line is the same for every failure ("failed to retrieve a token from the included
+  credentials"), so a CI run with a wrong secret could not be diagnosed from its log. The tool now prints why each
+  credential failed (`AADSTS7000215: Invalid client secret provided`), with the trace and correlation IDs, and
+  `--verbose` prints the whole exception. The value of `AZURE_CLIENT_SECRET` is never printed. (#267)
 
 ### Dataverse.Fluent
 
