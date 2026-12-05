@@ -890,7 +890,7 @@ namespace Dataverse.Fluent.Tool.Tests
             => file.Changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(span, text));
 
         private static string? CompileProblem(SourceFile file)
-            => Scaffolding.ModelSemantics.Create([file], [], nullableEnabled: true).CompileProblem(file);
+            => Scaffolding.ModelSemantics.Create([file], [], Microsoft.CodeAnalysis.NullableContextOptions.Enable).CompileProblem(file);
 
         private const string Compiled = """
             namespace Contoso.Dataverse.Models;

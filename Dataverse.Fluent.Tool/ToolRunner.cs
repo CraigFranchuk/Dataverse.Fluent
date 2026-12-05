@@ -61,13 +61,13 @@ internal sealed class ToolRunner(
 
             // An attribute or a type that a fix writes is qualified unless its namespace is imported, perhaps by the
             // project (<Using Include="Dataverse.Fluent" />, implicit usings), which is not in the source.
-            var globalUsings = (await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false)).GlobalUsings;
-            var fixer = SourceFixer.Load(project.SourceFiles, globalUsings, project.ParseOptions);
+            var sources = await projects.ReadSourcesAsync(settings, ct).ConfigureAwait(false);
+            var fixer = SourceFixer.Load(project.SourceFiles, sources.GlobalUsings, project.ParseOptions);
             var plan = fixer.Plan(report.Findings, settings.ChangeTypes);
             var baseDirectory = BaseDirectory(settings);
 
             // A fix whose file is held back was not applied.
-            var held = HoldBackWrongEdits(plan.Changed, () => ModelSemantics.Create([.. plan.Files.Values], globalUsings, nullableEnabled: false), settings, baseDirectory);
+            var held = HoldBackWrongEdits(plan.Changed, () => ModelSemantics.Create([.. plan.Files.Values], sources.GlobalUsings, sources.Nullable), settings, baseDirectory);
             if (held.Count > 0)
             {
                 plan = plan with
@@ -156,7 +156,7 @@ internal sealed class ToolRunner(
         var transport = connect(settings);
         try
         {
-            result = await new ModelScaffolder(transport, sources.NullableEnabled, settings.Enums, sources.GlobalUsings, settings.Skip).ScaffoldAsync(files, settings.Types, ct).ConfigureAwait(false);
+            result = await new ModelScaffolder(transport, sources.Nullable, settings.Enums, sources.GlobalUsings, settings.Skip).ScaffoldAsync(files, settings.Types, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -167,7 +167,7 @@ internal sealed class ToolRunner(
             throw new ToolException("The project has no class with [DataverseEntity] or [EntitySet] to fill in. Use --table to write a new model.");
 
         var baseDirectory = BaseDirectory(settings);
-        var held = HoldBackWrongEdits(result.Changed, () => ModelSemantics.Create(files, sources.GlobalUsings, sources.NullableEnabled), settings, baseDirectory);
+        var held = HoldBackWrongEdits(result.Changed, () => ModelSemantics.Create(files, sources.GlobalUsings, sources.Nullable), settings, baseDirectory);
         var changes = result.Changes.Where(c => !held.Contains(c.File)).ToList();
         output.WriteLine();
         if (settings.DryRun)

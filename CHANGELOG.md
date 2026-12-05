@@ -1295,6 +1295,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   is now compiled as well, and held back for an error in the code the tool wrote that the file did not have before.
   An attribute that is allowed once must be on the property once, and the property is found by its place in the
   file, not by its name. (#265)
+- Fixed: `scaffold` decided whether to write `?` on a reference type from the project's `Nullable` property alone,
+  so a file with `#nullable disable` got `DataverseReference?` (warning CS8632, an error with warnings as errors),
+  a file with `#nullable enable` in a project with it off got a plain reference type on a column that can be empty,
+  and `<Nullable>annotations</Nullable>` was read as off. The nullable context is now read where each property is
+  written, from the project's setting as the compiler reads it and the `#nullable` directives before the property.
+  (#266)
 
 ### Dataverse.Fluent
 

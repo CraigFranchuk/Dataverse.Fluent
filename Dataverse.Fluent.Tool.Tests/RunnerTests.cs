@@ -74,7 +74,7 @@ public class RunnerTests : IDisposable
         }
 
         public Task<ProjectSources> ReadSourcesAsync(ToolSettings settings, CancellationToken ct)
-            => Task.FromResult(new ProjectSources([source], NullableEnabled: true, GlobalUsings: []));
+            => Task.FromResult(new ProjectSources([source], Nullable: Microsoft.CodeAnalysis.NullableContextOptions.Enable, GlobalUsings: []));
     }
 
     private ToolSettings Settings(bool dryRun = false, params string[] ignore) => new()
@@ -640,7 +640,7 @@ public class ProjectResolverTests : IDisposable
         var sources = await new DotnetProjectResolver(log).ReadSourcesAsync(
             new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" }, TestContext.Current.CancellationToken);
         Assert.Equal("Account.cs", Path.GetFileName(Assert.Single(sources.SourceFiles)));
-        Assert.True(sources.NullableEnabled);
+        Assert.Equal(Microsoft.CodeAnalysis.NullableContextOptions.Enable, sources.Nullable);
         Assert.Null(sources.Framework);
         Assert.Empty(sources.GlobalUsings);
         Assert.Empty(log.ToString());
@@ -738,7 +738,7 @@ public class ProjectResolverTests : IDisposable
             new ToolSettings { Target = _directory, Url = "https://org.crm.dynamics.com" }, TestContext.Current.CancellationToken);
 
         Assert.Equal("Account.cs", Path.GetFileName(Assert.Single(sources.SourceFiles)));
-        Assert.True(sources.NullableEnabled);
+        Assert.Equal(Microsoft.CodeAnalysis.NullableContextOptions.Enable, sources.Nullable);
         Assert.Equal("net10.0", sources.Framework);
 
         // The implicit usings, less the one removed, and the project's own.
