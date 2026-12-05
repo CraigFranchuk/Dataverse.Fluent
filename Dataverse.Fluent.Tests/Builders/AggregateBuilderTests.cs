@@ -222,7 +222,7 @@ public class AggregateBuilderTests
             .GroupBy(a => a.StateCode)
             .Sum(a => a.Revenue, "totalrevenue")
             .Count("accountcount")
-            .GetListAsync<RevenueByState>();
+            .GetListAsync<RevenueByState>(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, results.Count);
         Assert.Equal(0, results[0].StateCode);
@@ -543,9 +543,9 @@ public class AggregateBuilderTests
         var builder = client.Aggregate<TestAccount>()
             .Sum(a => a.Revenue, "totalrevenue");
 
-        await builder.GetListAsync<RevenueByState>();
+        await builder.GetListAsync<RevenueByState>(TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => builder.GetListAsync<RevenueByState>());
+            () => builder.GetListAsync<RevenueByState>(TestContext.Current.CancellationToken));
     }
 }

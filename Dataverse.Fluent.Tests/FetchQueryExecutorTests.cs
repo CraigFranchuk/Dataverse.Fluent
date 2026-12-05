@@ -46,7 +46,7 @@ namespace Dataverse.Fluent.Tests
                 responseJson
             );
 
-            var results = await _client.Fetch<TestAccount>(fetchXml).ExecuteAsync();
+            var results = await _client.Fetch<TestAccount>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Single(results);
             Assert.Equal("Test Account", results[0].Name);
@@ -82,7 +82,7 @@ namespace Dataverse.Fluent.Tests
 
             var results = await _client.Fetch<TestAccount>(fetchXml)
                 .WithOptions(opts => opts.IncludeFormattedValues = true)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Single(results);
         }
@@ -114,7 +114,7 @@ namespace Dataverse.Fluent.Tests
             );
 
             var results = new List<TestAccount>();
-            await foreach (var account in _client.Fetch<TestAccount>(fetchXml).StreamAsync())
+            await foreach (var account in _client.Fetch<TestAccount>(fetchXml).StreamAsync(TestContext.Current.CancellationToken))
             {
                 results.Add(account);
             }
@@ -159,7 +159,7 @@ namespace Dataverse.Fluent.Tests
 
             var results = await _client.Fetch<TestAccount>("<fetch><entity name='account'><attribute name='name' /></entity></fetch>")
                 .WithOptions(o => o.MaxPageSize = 1)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Equal(new[] { "Account 1", "Account 2" }, results.Select(r => r.Name));
 
@@ -188,7 +188,7 @@ namespace Dataverse.Fluent.Tests
             _handler.AddJsonResponse(req => { requests.Add(req); return true; }, Page("Account 1", moreRecords: true, cookieXml: null));
             _handler.AddJsonResponse(req => { requests.Add(req); return true; }, Page("Account 2", moreRecords: false, cookieXml: null));
 
-            var results = await _client.Fetch<TestAccount>("<fetch><entity name='account' /></fetch>").ExecuteAsync();
+            var results = await _client.Fetch<TestAccount>("<fetch><entity name='account' /></fetch>").ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Equal(2, results.Count);
             Assert.Equal("2", (string?)GetFetch(requests[1]).Attribute("page"));
@@ -203,7 +203,7 @@ namespace Dataverse.Fluent.Tests
                 Page("Account 1", moreRecords: false, cookieXml: null));
 
             await _client.Fetch<TestAccount>("<fetch><entity name='account' /></fetch>", new Dataverse.Fluent.Builders.FetchXmlOptions { IncludeFormattedValues = true })
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Equal(
                 "odata.include-annotations=\"OData.Community.Display.V1.FormattedValue,Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords\"",
@@ -255,7 +255,7 @@ namespace Dataverse.Fluent.Tests
             // morerecords is ignored for these queries; a second request would fail (no response queued).
             _handler.AddJsonResponse(req => { captured = req; return true; }, Page("Account 1", moreRecords: true, cookieXml: null));
 
-            var results = await _client.Fetch<TestAccount>(fetchXml).ExecuteAsync();
+            var results = await _client.Fetch<TestAccount>(fetchXml).ExecuteAsync(TestContext.Current.CancellationToken);
 
             Assert.Single(results);
             Assert.True(System.Xml.Linq.XNode.DeepEquals(System.Xml.Linq.XElement.Parse(fetchXml), GetFetch(captured!)));
@@ -283,7 +283,7 @@ namespace Dataverse.Fluent.Tests
 
             await _client.Fetch<TestAccount>(SimpleFetch)
                 .WithOptions(new FetchXmlOptions { NoLock = true, MaxPageSize = 25, IncludeFormattedValues = true })
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             var request = Assert.Single(_handler.Requests);
             var fetch = System.Xml.Linq.XElement.Parse(request.QueryOption("fetchXml")!);
@@ -298,7 +298,7 @@ namespace Dataverse.Fluent.Tests
             _handler.AddJsonResponse(_ => true, Page("A", moreRecords: false, cookieXml: null));
 
             await _client.Fetch<TestAccount>("<fetch top='5'><entity name='account' /></fetch>", new FetchXmlOptions { NoLock = true })
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             var fetch = System.Xml.Linq.XElement.Parse(Assert.Single(_handler.Requests).QueryOption("fetchXml")!);
             Assert.Equal("true", (string?)fetch.Attribute("no-lock"));
@@ -312,7 +312,7 @@ namespace Dataverse.Fluent.Tests
 
             await _client.Fetch<TestAccount>(SimpleFetch, new FetchXmlOptions { NoLock = true })
                 .WithOptions(o => o.MaxPageSize = 10)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
 
             var fetch = System.Xml.Linq.XElement.Parse(Assert.Single(_handler.Requests).QueryOption("fetchXml")!);
             Assert.Equal("true", (string?)fetch.Attribute("no-lock")); // kept from the earlier options
@@ -326,7 +326,7 @@ namespace Dataverse.Fluent.Tests
             var original = _client.Fetch<TestAccount>(SimpleFetch);
 
             _ = original.WithOptions(o => o.NoLock = true);
-            await original.ExecuteAsync();
+            await original.ExecuteAsync(TestContext.Current.CancellationToken);
 
             var fetch = System.Xml.Linq.XElement.Parse(Assert.Single(_handler.Requests).QueryOption("fetchXml")!);
             Assert.Null(fetch.Attribute("no-lock"));

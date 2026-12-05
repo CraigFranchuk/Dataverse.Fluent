@@ -22,7 +22,7 @@ public class TransportLayerTests
         };
         var client = new DataverseClient(transport);
 
-        var accounts = await client.Query<TestAccount>().Where(a => a.Name == "Contoso").GetListAsync();
+        var accounts = await client.Query<TestAccount>().Where(a => a.Name == "Contoso").GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("Contoso", Assert.Single(accounts).Name);
         var call = Assert.Single(transport.Requests);
@@ -38,7 +38,7 @@ public class TransportLayerTests
         var transport = new FakeTransport { Respond = _ => new DataverseResponse(PlainText("42")) };
         var client = new DataverseClient(transport);
 
-        var count = await client.Query<TestAccount>().CountAsync();
+        var count = await client.Query<TestAccount>().CountAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(42, count);
         var request = Assert.Single(transport.Requests);
@@ -92,7 +92,7 @@ public class TransportLayerTests
         });
         using var client = new DataverseClient(BaseUrl, () => Task.FromResult("token"), new HttpClient(stub));
 
-        var count = await client.Query<TestAccount>().CountAsync();
+        var count = await client.Query<TestAccount>().CountAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(17, count);
         Assert.Equal("text/plain", Assert.Single(stub.Requests.Single().Headers.Accept).MediaType);
@@ -104,8 +104,8 @@ public class TransportLayerTests
         var transport = new FakeTransport { Respond = _ => DataverseResponse.FromJson(new JsonObject { ["name"] = "Fabrikam" }) };
         IDataverseClient client = new DataverseClient(transport);
 
-        var json = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts(1)");
-        var typed = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)");
+        var json = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts(1)", ct: TestContext.Current.CancellationToken);
+        var typed = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(BaseUrl, client.Transport.BaseUrl);
         Assert.Equal("Fabrikam", (string?)json["name"]);
@@ -132,7 +132,7 @@ public class TransportLayerTests
 
         client.Dispose();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts", ct: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class TransportLayerTests
         var recording = new RecordingTransport(http);
         var client = new DataverseClient(recording);
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(recording.Urls);
         Assert.Equal(["token"], stub.AuthorizationTokens);
@@ -178,7 +178,7 @@ public class TransportLayerTests
         };
         request.Headers.Add("Prefer", "return=representation");
 
-        using var response = await client.Transport.SendRequestAsync(request);
+        using var response = await client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(["token-1", "token-2"], stub.AuthorizationTokens);
@@ -186,7 +186,7 @@ public class TransportLayerTests
         Assert.Equal(HttpMethod.Post, resent.Method);
         Assert.Equal(request.RequestUri, resent.RequestUri);
         Assert.Equal("return=representation", Assert.Single(resent.Headers.GetValues("Prefer")));
-        Assert.Equal("{\"name\":\"x\"}", await resent.Content!.ReadAsStringAsync());
+        Assert.Equal("{\"name\":\"x\"}", await resent.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public class TransportLayerTests
         var stub = new StubHandler((_, n) => n == 1 ? new HttpResponseMessage(HttpStatusCode.Unauthorized) : PlainText("5"));
         using var client = new DataverseClient(BaseUrl, () => Task.FromResult($"token-{++calls}"), new HttpClient(stub));
 
-        Assert.Equal(5, await client.Query<TestAccount>().CountAsync());
+        Assert.Equal(5, await client.Query<TestAccount>().CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["token-1", "token-2"], stub.AuthorizationTokens);
     }
 
@@ -208,7 +208,7 @@ public class TransportLayerTests
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/testaccounts");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token");
 
-        await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => client.Transport.SendRequestAsync(request));
+        await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(["caller-token"], stub.AuthorizationTokens);
     }
@@ -224,7 +224,7 @@ public class TransportLayerTests
             Content = new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes("{}")))
         };
 
-        await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => client.Transport.SendRequestAsync(request));
+        await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => client.Transport.SendRequestAsync(request, ct: TestContext.Current.CancellationToken));
 
         Assert.Single(stub.Requests);
     }

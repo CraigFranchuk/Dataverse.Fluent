@@ -334,9 +334,9 @@ public class BuilderReuseTests
         // After a successful update, a create on the same builder is refused for having been used, not for its ID.
         var client = new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(new StubHandler()));
         var write = client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x");
-        await write.UpdateAsync();
+        await write.UpdateAsync(TestContext.Current.CancellationToken);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => write.CreateAsync());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => write.CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains("already been executed", ex.Message);
     }
@@ -364,12 +364,12 @@ public class BuilderReuseTests
         var client = new DataverseClient("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(new StubHandler()));
 
         var entity = client.Entity<TestAccount>(Guid.NewGuid());
-        await entity.RetrieveAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => entity.DeleteAsync());
+        await entity.RetrieveAsync(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => entity.DeleteAsync(TestContext.Current.CancellationToken));
 
         var query = client.Query<TestAccount>();
-        await query.GetListAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => query.CountAsync());
+        await query.GetListAsync(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => query.CountAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -406,9 +406,9 @@ public class BuilderReuseTests
             handler.AddJsonResponse(_ => true, new Dictionary<string, object> { ["value"] = Array.Empty<object>(), ["@odata.nextLink"] = next });
 
         var query = client.Query<TestAccount>().PageSize(10);
-        var page = await query.GetPagedAsync();
-        page = await query.GetNextPageAsync(page);
-        page = await query.GetNextPageAsync(page);
+        var page = await query.GetPagedAsync(TestContext.Current.CancellationToken);
+        page = await query.GetNextPageAsync(page, TestContext.Current.CancellationToken);
+        page = await query.GetNextPageAsync(page, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, handler.Requests.Count);
         Assert.Equal(next, page.NextLink);

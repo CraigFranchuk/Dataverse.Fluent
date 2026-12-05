@@ -40,7 +40,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
             .Where(a => Dataverse.Fluent.Builders.DataverseFunctions.In(a.StateCode, states))
             .Select(a => new { a.AccountId, a.StateCode })
             .Top(10)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.All(accounts, a => Assert.Contains(a.StateCode, states));
     }
@@ -50,7 +50,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
     {
         var accounts = await _fixture.Client.Query<Account>()
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 5);
@@ -62,7 +62,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Select("accountid", "name")
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         Assert.True(accounts.Count <= 3);
@@ -80,7 +80,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Where("statecode eq 0")
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -96,7 +96,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Where(a => a.StateCode == 0)
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -112,7 +112,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Where(a => a.StateCode == 0 && a.Revenue > 0)
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -132,7 +132,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .OrderBy(a => a.Name)
             .Top(10)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -153,7 +153,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .OrderBy(a => a.CreatedOn, descending: true)
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         
@@ -174,7 +174,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var contacts = await _fixture.Client.Query<Contact>()
             .Select("contactid", "firstname", "lastname", "emailaddress1")
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(contacts);
         Assert.True(contacts.Count <= 5);
@@ -191,7 +191,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var contacts = await _fixture.Client.Query<Contact>()
             .Where(c => c.LastName.Contains("Smith") || c.LastName.Contains("Johnson"))
             .Top(10)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(contacts);
     }
@@ -204,7 +204,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
 
         await foreach (var account in _fixture.Client.Query<Account>()
             .Where(a => a.StateCode == 0)
-            .StreamAsync(pageSize: 5))
+            .StreamAsync(pageSize: 5, ct: TestContext.Current.CancellationToken))
         {
             Assert.NotEqual(Guid.Empty, account.AccountId);
             Assert.NotEmpty(account.Name);
@@ -243,7 +243,7 @@ public class QueryTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Select(a => new { a.AccountId, a.Name, a.Revenue })
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         

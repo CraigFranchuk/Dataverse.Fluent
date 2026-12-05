@@ -8,6 +8,9 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- Fixed: `SetFromExcept` takes `Expression<Func<T, object?>>` selectors, so excluding a nullable reference property
+  (`a => a.EmailAddress`) no longer gives a CS8603 nullable warning
+  ([#302](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/302)). Callers need no change.
 - Fixed: a property named in an expression could be sent under a different name from the one payloads and reads use
   ([#19](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/19)). An expression holds the member the compiler
   bound to: the interface member in a method generic over an interface (`where T : IHasName`), the base declaration

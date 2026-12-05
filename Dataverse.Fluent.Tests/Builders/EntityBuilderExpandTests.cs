@@ -34,7 +34,7 @@ public class EntityBuilderExpandTests
         var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Expand("contact_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Test Account", result.Name);
@@ -55,7 +55,7 @@ public class EntityBuilderExpandTests
         var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Expand<TestContact>("contact_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -77,7 +77,7 @@ public class EntityBuilderExpandTests
             .WithId(accountId)
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Select(c => new { c.FirstName, c.LastName }))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -98,7 +98,7 @@ public class EntityBuilderExpandTests
         var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Expand<TestContact>("contact_customer_accounts", e => e.Top(3))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -130,7 +130,7 @@ public class EntityBuilderExpandTests
                 .Where(c => c.StateCode == 0)
                 .OrderBy(c => c.LastName)
                 .Top(5))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -156,7 +156,7 @@ public class EntityBuilderExpandTests
             .WithId(accountId)
             .Select("name")
             .Expand("contact_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -181,7 +181,7 @@ public class EntityBuilderExpandTests
             .WithId(accountId)
             .Expand("contact_customer_accounts")
             .Expand("opportunity_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -229,7 +229,7 @@ public class EntityBuilderExpandTests
         var result = await client.Entity<TestAccount>()
             .UsingAlternateKey("accountnumber", "ACC-001")
             .Expand("contact_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

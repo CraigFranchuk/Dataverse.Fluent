@@ -69,8 +69,8 @@ public class NamingConsistencyTests
     {
         var (client, requests) = CreateClient(new { value = Array.Empty<object>() }, new { });
 
-        await client.Query<PlainEntity>().Select(p => p.FullName).GetListAsync();
-        await client.Entity<PlainEntity>().SetFrom(new PlainEntity { FullName = "x" }).CreateAsync();
+        await client.Query<PlainEntity>().Select(p => p.FullName).GetListAsync(TestContext.Current.CancellationToken);
+        await client.Entity<PlainEntity>().SetFrom(new PlainEntity { FullName = "x" }).CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("plains?$select=fullname", requests[0].Url);
         Assert.Equal("{\"fullname\":\"x\"}", requests[1].Body);
@@ -85,8 +85,8 @@ public class NamingConsistencyTests
             new { value = new[] { new Dictionary<string, object> { ["new_generatedid"] = id, ["new_title"] = "read" } } },
             new { });
 
-        var read = await client.Query<GeneratedEntity>().Select(g => new { g.Id, g.Title }).GetListAsync();
-        await client.Entity<GeneratedEntity>().SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync();
+        var read = await client.Query<GeneratedEntity>().Select(g => new { g.Id, g.Title }).GetListAsync(TestContext.Current.CancellationToken);
+        await client.Entity<GeneratedEntity>().SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("new_generateds?$select=new_generatedid,new_title", requests[0].Url);
         Assert.Equal(id, read[0].Id);
@@ -140,7 +140,7 @@ public class NamingConsistencyTests
     {
         var (client, requests) = CreateClient(new { });
 
-        await client.Action<ActionRequest, object>("DoSomething").WithRequest(new ActionRequest { Target = "x" }).ExecuteAsync();
+        await client.Action<ActionRequest, object>("DoSomething").WithRequest(new ActionRequest { Target = "x" }).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("{\"Target\":\"x\"}", requests[0].Body);
     }

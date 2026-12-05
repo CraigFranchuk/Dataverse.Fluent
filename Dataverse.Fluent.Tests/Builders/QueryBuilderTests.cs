@@ -17,7 +17,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void Select_WithMultipleProperties_BuildsCorrectQuery()
+    public async Task Select_WithMultipleProperties_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -30,13 +30,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Select("name", "revenue");
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_WithLambdaExpression_BuildsCorrectQuery()
+    public async Task Select_WithLambdaExpression_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -49,13 +49,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Select(e => new { e.Name, e.CreatedOn });
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_WithSinglePropertyLambda_BuildsCorrectQuery()
+    public async Task Select_WithSinglePropertyLambda_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -68,13 +68,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Select(e => e.Name);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_WithJsonPropertyNameAttribute_UsesAttributeName()
+    public async Task Select_WithJsonPropertyNameAttribute_UsesAttributeName()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -87,7 +87,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Select(e => new { e.AccountId, e.AccountNumber });
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -104,7 +104,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void Select_WithLambdaAndOtherClauses_BuildsComplexQuery()
+    public async Task Select_WithLambdaAndOtherClauses_BuildsComplexQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -125,13 +125,13 @@ public class QueryBuilderTests
             .Where(e => e.Revenue > 100000)
             .Top(10);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Where_WithStringFilter_EscapesAndBuildsQuery()
+    public async Task Where_WithStringFilter_EscapesAndBuildsQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -144,13 +144,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Where("name eq 'Test Company'");
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Where_WithLambdaExpression_BuildsCorrectODataFilter()
+    public async Task Where_WithLambdaExpression_BuildsCorrectODataFilter()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -163,7 +163,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Where(x => x.Revenue > 1000000);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -180,7 +180,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void OrderBy_BuildsCorrectQuery()
+    public async Task OrderBy_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -193,13 +193,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy("name desc");
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithSinglePropertyLambdaAscending_BuildsCorrectQuery()
+    public async Task OrderBy_WithSinglePropertyLambdaAscending_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -214,13 +214,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy(x => x.Name);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithSinglePropertyLambdaDescending_BuildsCorrectQuery()
+    public async Task OrderBy_WithSinglePropertyLambdaDescending_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -235,13 +235,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy(x => x.Revenue, descending: true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithMultiplePropertiesAscending_BuildsCorrectQuery()
+    public async Task OrderBy_WithMultiplePropertiesAscending_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -257,13 +257,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy(x => new { x.Name, x.Revenue });
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithMultiplePropertiesDescending_BuildsCorrectQuery()
+    public async Task OrderBy_WithMultiplePropertiesDescending_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -279,13 +279,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy(x => new { x.Revenue, x.Name }, descending: true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithJsonPropertyNameAttribute_UsesAttributeName()
+    public async Task OrderBy_WithJsonPropertyNameAttribute_UsesAttributeName()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -299,7 +299,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy(x => x.AccountNumber);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -337,7 +337,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void OrderBy_CombinedWithSelectAndWhere_BuildsComplexQuery()
+    public async Task OrderBy_CombinedWithSelectAndWhere_BuildsComplexQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -358,13 +358,13 @@ public class QueryBuilderTests
             .Where(x => x.Revenue > 1000000)
             .OrderBy(x => x.Revenue, descending: true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Top_WithValidValue_BuildsCorrectQuery()
+    public async Task Top_WithValidValue_BuildsCorrectQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -377,7 +377,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Top(10);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -421,7 +421,7 @@ public class QueryBuilderTests
             new { value = new TestAccount[] { } }
         );
 
-        await client.Query<TestAccount>().PageSize(50).GetPagedAsync();
+        await client.Query<TestAccount>().PageSize(50).GetPagedAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(captured);
         Assert.Contains("odata.maxpagesize=50", GetPrefer(captured!));
@@ -446,11 +446,11 @@ public class QueryBuilderTests
 
         // Dataverse ignores $top when odata.maxpagesize is present, so the combination is rejected.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => client.Query<TestAccount>().Top(10).PageSize(5).GetPagedAsync());
+            () => client.Query<TestAccount>().Top(10).PageSize(5).GetPagedAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public void Count_IncludesCountParameter()
+    public async Task Count_IncludesCountParameter()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -469,13 +469,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Count(true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void IncludeFormattedValues_AddsPreferHeader()
+    public async Task IncludeFormattedValues_AddsPreferHeader()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -489,13 +489,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .IncludeFormattedValues(true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void GetListAsync_DeserializesResponseCorrectly()
+    public async Task GetListAsync_DeserializesResponseCorrectly()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -528,7 +528,7 @@ public class QueryBuilderTests
         );
 
         var query = client.Query<TestAccount>();
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, result.Count);
         Assert.Equal("Contoso Ltd", result[0].Name);
@@ -538,7 +538,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void GetListAsync_WithEmptyResponse_ReturnsEmptyList()
+    public async Task GetListAsync_WithEmptyResponse_ReturnsEmptyList()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -549,14 +549,14 @@ public class QueryBuilderTests
         );
 
         var query = client.Query<TestAccount>();
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Empty(result);
     }
 
     [Fact]
-    public void FluentChaining_BuildsComplexQuery()
+    public async Task FluentChaining_BuildsComplexQuery()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -587,13 +587,13 @@ public class QueryBuilderTests
             .Top(25)
             .Count(true);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Query_WithCustomEntitySet_UsesProvidedName()
+    public async Task Query_WithCustomEntitySet_UsesProvidedName()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -604,13 +604,13 @@ public class QueryBuilderTests
         );
 
         var query = client.Query<TestAccount>("custom_accounts");
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Query_WithoutEntitySet_UsesEntitySetAttribute()
+    public async Task Query_WithoutEntitySet_UsesEntitySetAttribute()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -621,7 +621,7 @@ public class QueryBuilderTests
         );
 
         var query = client.Query<TestAccount>();
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -662,7 +662,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>();
         var results = new List<TestAccount>();
 
-        await foreach (var account in query.StreamAsync())
+        await foreach (var account in query.StreamAsync(ct: TestContext.Current.CancellationToken))
         {
             results.Add(account);
         }
@@ -687,7 +687,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>();
         var results = new List<TestAccount>();
 
-        await foreach (var account in query.StreamAsync(pageSize: 50))
+        await foreach (var account in query.StreamAsync(pageSize: 50, ct: TestContext.Current.CancellationToken))
         {
             results.Add(account);
         }
@@ -703,7 +703,7 @@ public class QueryBuilderTests
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
         {
-            await foreach (var _ in client.Query<TestAccount>().StreamAsync(pageSize: 10000))
+            await foreach (var _ in client.Query<TestAccount>().StreamAsync(pageSize: 10000, ct: TestContext.Current.CancellationToken))
             {
             }
         });
@@ -730,7 +730,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>();
         var results = new List<TestAccount>();
 
-        await foreach (var account in query.StreamAsync())
+        await foreach (var account in query.StreamAsync(ct: TestContext.Current.CancellationToken))
         {
             results.Add(account);
         }
@@ -755,7 +755,7 @@ public class QueryBuilderTests
 
         var results = new List<TestAccount>();
 
-        await foreach (var account in query.StreamAsync())
+        await foreach (var account in query.StreamAsync(ct: TestContext.Current.CancellationToken))
         {
             results.Add(account);
         }
@@ -764,7 +764,7 @@ public class QueryBuilderTests
     }
 
     [Fact]
-    public void Select_WithNullOrEmpty_DoesNotAddSelectClause()
+    public async Task Select_WithNullOrEmpty_DoesNotAddSelectClause()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -777,13 +777,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Select();
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Where_WithEmptyString_DoesNotAddFilterClause()
+    public async Task Where_WithEmptyString_DoesNotAddFilterClause()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -796,13 +796,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Where("");
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void OrderBy_WithEmptyString_DoesNotAddOrderByClause()
+    public async Task OrderBy_WithEmptyString_DoesNotAddOrderByClause()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -815,13 +815,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .OrderBy("");
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void QueryBuilder_SupportsMultipleWheres_CombinesProperly()
+    public async Task QueryBuilder_SupportsMultipleWheres_CombinesProperly()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -840,13 +840,13 @@ public class QueryBuilderTests
             .Where("name eq 'Test'")
             .Where(x => x.Revenue > 1000);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Count_WithFalse_DoesNotIncludeCountParameter()
+    public async Task Count_WithFalse_DoesNotIncludeCountParameter()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -859,13 +859,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .Count(false);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void IncludeFormattedValues_WithFalse_DoesNotAddPreferHeader()
+    public async Task IncludeFormattedValues_WithFalse_DoesNotAddPreferHeader()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -879,13 +879,13 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .IncludeFormattedValues(false);
 
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void QueryBuilder_WithComplexTypes_DeserializesCorrectly()
+    public async Task QueryBuilder_WithComplexTypes_DeserializesCorrectly()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -909,7 +909,7 @@ public class QueryBuilderTests
         );
 
         var query = client.Query<TestAccount>();
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result);
         Assert.Equal(Guid.Parse("12345678-1234-1234-1234-123456789012"), result[0].AccountId);
@@ -942,7 +942,7 @@ public class QueryBuilderTests
 
         var query = client.Query<TestAccount>();
 
-        var exception = Assert.Throws<AggregateException>(() => query.GetListAsync().Result);
+        var exception = Assert.Throws<AggregateException>(() => query.GetListAsync(TestContext.Current.CancellationToken).Result);
         var dataverseException = exception.InnerException as DataverseException;
 
         Assert.NotNull(dataverseException);
@@ -976,7 +976,7 @@ public class QueryBuilderTests
 
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
-            await foreach (var account in query.StreamAsync())
+            await foreach (var account in query.StreamAsync(ct: TestContext.Current.CancellationToken))
             {
                 // Should throw before reaching here
             }
@@ -1009,7 +1009,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .IncludeFormattedValues();
 
-        await foreach (var _ in query.StreamAsync()) { }
+        await foreach (var _ in query.StreamAsync(ct: TestContext.Current.CancellationToken)) { }
 
         Assert.NotNull(capturedUrl);
         Assert.DoesNotContain("$prefer", capturedUrl);
@@ -1037,7 +1037,7 @@ public class QueryBuilderTests
         var query = client.Query<TestAccount>()
             .IncludeFormattedValues();
 
-        await foreach (var _ in query.StreamAsync()) { }
+        await foreach (var _ in query.StreamAsync(ct: TestContext.Current.CancellationToken)) { }
 
         Assert.NotNull(preferHeader);
         Assert.Contains("odata.include-annotations", preferHeader);
@@ -1061,7 +1061,7 @@ public class QueryBuilderTests
 
         var query = client.Query<TestAccount>();
 
-        await foreach (var _ in query.StreamAsync(pageSize: 100)) { }
+        await foreach (var _ in query.StreamAsync(pageSize: 100, ct: TestContext.Current.CancellationToken)) { }
 
         Assert.NotNull(capturedUrl);
         Assert.EndsWith("/testaccounts", capturedUrl);
@@ -1089,7 +1089,7 @@ public class QueryBuilderTests
 
         var query = client.Query<TestAccount>().Select("name", "revenue");
         var results = new List<TestAccount>();
-        await foreach (var account in query.StreamAsync(pageSize: 500)) { results.Add(account); }
+        await foreach (var account in query.StreamAsync(pageSize: 500, ct: TestContext.Current.CancellationToken)) { results.Add(account); }
 
         Assert.Equal(2, results.Count);
         Assert.Equal(2, requests.Count);
@@ -1130,7 +1130,7 @@ public class QueryBuilderTests
                 ["@odata.nextLink"] = "https://test.crm.dynamics.com/api/data/v9.2/testaccounts?$skiptoken=page3"
             });
 
-        var results = await client.Query<TestAccount>().Top(3).GetAllAsync(pageSize: 2);
+        var results = await client.Query<TestAccount>().Top(3).GetAllAsync(pageSize: 2, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(3, results.Count);
         Assert.DoesNotContain("$top", first!.RequestUri!.ToString());
@@ -1158,7 +1158,7 @@ public class QueryBuilderTests
             new { value = new[] { new { accountid = Guid.NewGuid(), name = "Account 2" } } });
 
         var results = new List<TestAccount>();
-        await foreach (var account in client.Query<TestAccount>().Select("name").StreamAsync(pageSize: 1)) { results.Add(account); }
+        await foreach (var account in client.Query<TestAccount>().Select("name").StreamAsync(pageSize: 1, ct: TestContext.Current.CancellationToken)) { results.Add(account); }
 
         Assert.Equal(2, results.Count);
         Assert.Equal(
@@ -1190,7 +1190,7 @@ public class QueryBuilderTests
         var page = await client.Query<TestAccount>()
             .Top(2)
             .Count()
-            .GetPagedAsync();
+            .GetPagedAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, page.Items.Count);
         Assert.Equal(42, page.TotalCount);
@@ -1209,7 +1209,7 @@ public class QueryBuilderTests
             new { value = new[] { new { accountid = Guid.NewGuid(), name = "Account 1", revenue = 1000m, numberofemployees = 10, createdon = DateTime.UtcNow, statecode = 0 } } }
         );
 
-        var page = await client.Query<TestAccount>().GetPagedAsync();
+        var page = await client.Query<TestAccount>().GetPagedAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(page.Items);
         Assert.Null(page.NextLink);
@@ -1245,13 +1245,13 @@ public class QueryBuilderTests
 
         var query = client.Query<TestAccount>().PageSize(1);
 
-        var page1 = await query.GetPagedAsync();
+        var page1 = await query.GetPagedAsync(TestContext.Current.CancellationToken);
         Assert.True(page1.HasMorePages);
         Assert.Single(page1.Items);
         Assert.Equal("Account 1", page1.Items[0].Name);
         Assert.Equal(1, page1.PageSize);
 
-        var page2 = await query.GetNextPageAsync(page1);
+        var page2 = await query.GetNextPageAsync(page1, TestContext.Current.CancellationToken);
         Assert.False(page2.HasMorePages);
         Assert.Single(page2.Items);
         Assert.Equal("Account 2", page2.Items[0].Name);
@@ -1274,10 +1274,10 @@ public class QueryBuilderTests
             req => req.RequestUri!.ToString().Contains("$skiptoken=page2") && GetPrefer(req).Contains("odata.maxpagesize=25"),
             new { value = new[] { new { accountid = Guid.NewGuid(), name = "Account 2" } } });
 
-        var page1 = await client.Query<TestAccount>().PageSize(25).GetPagedAsync();
+        var page1 = await client.Query<TestAccount>().PageSize(25).GetPagedAsync(TestContext.Current.CancellationToken);
 
         // A fresh builder (as in a stateless web request) still re-sends the page size from the page.
-        var page2 = await client.Query<TestAccount>().GetNextPageAsync(page1);
+        var page2 = await client.Query<TestAccount>().GetNextPageAsync(page1, TestContext.Current.CancellationToken);
 
         Assert.Equal("Account 2", page2.Items[0].Name);
         Assert.Equal(25, page2.PageSize);
@@ -1289,7 +1289,7 @@ public class QueryBuilderTests
         var client = CreateTestClient(new TestHttpMessageHandler());
         var lastPage = new PagedResult<TestAccount>([], nextLink: null, totalCount: null);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetNextPageAsync(lastPage));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetNextPageAsync(lastPage, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -1297,7 +1297,7 @@ public class QueryBuilderTests
     {
         var client = CreateTestClient(new TestHttpMessageHandler());
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.Query<TestAccount>().GetNextPageAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.Query<TestAccount>().GetNextPageAsync(null!, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -1381,7 +1381,7 @@ public class QueryBuilderTests
             }
         );
 
-        var results = await client.Query<TestAccount>().GetAllAsync();
+        var results = await client.Query<TestAccount>().GetAllAsync(ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(2, results.Count);
     }
@@ -1420,7 +1420,7 @@ public class QueryBuilderTests
             page2Response
         );
 
-        var results = await client.Query<TestAccount>().GetAllAsync(pageSize: 2);
+        var results = await client.Query<TestAccount>().GetAllAsync(pageSize: 2, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(3, results.Count);
         Assert.Equal("Account 1", results[0].Name);
@@ -1436,7 +1436,7 @@ public class QueryBuilderTests
 
         handler.AddJsonResponse(req => true, new { value = new TestAccount[] { } });
 
-        var results = await client.Query<TestAccount>().GetAllAsync();
+        var results = await client.Query<TestAccount>().GetAllAsync(ct: TestContext.Current.CancellationToken);
 
         Assert.Empty(results);
     }
@@ -1456,7 +1456,7 @@ public class QueryBuilderTests
         var results = await client.Query<TestAccount>()
             .Select("name")
             .Where(x => x.Revenue > 1000m)
-            .GetAllAsync();
+            .GetAllAsync(ct: TestContext.Current.CancellationToken);
 
         Assert.Single(results);
         Assert.Equal("Filtered", results[0].Name);
@@ -1510,7 +1510,7 @@ public class QueryBuilderTests
             ["@odata.count"] = 42
         });
 
-        var (items, total) = await client.Query<TestAccount>().Where("statecode eq 0").GetListWithCountAsync();
+        var (items, total) = await client.Query<TestAccount>().Where("statecode eq 0").GetListWithCountAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(["A", "B"], items.Select(i => i.Name));
         Assert.Equal(42, total);
@@ -1574,6 +1574,6 @@ public class QueryBuilderTests
         var client = CreateTestClient(new TestHttpMessageHandler());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            client.Query<TestAccount>().Top(5).PageSize(10).GetListWithCountAsync());
+            client.Query<TestAccount>().Top(5).PageSize(10).GetListWithCountAsync(TestContext.Current.CancellationToken));
     }
 }

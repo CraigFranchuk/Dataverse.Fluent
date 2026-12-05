@@ -26,7 +26,7 @@ public class EntityBuilderLookupAndPreferTests
     {
         var (client, handler) = CreateClient();
 
-        await client.Entity<TestContact>().SetLookup("parentcustomerid_account", "accounts", AccountId).CreateAsync();
+        await client.Entity<TestContact>().SetLookup("parentcustomerid_account", "accounts", AccountId).CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal($"/accounts({AccountId})", Bind(Assert.Single(handler.Requests), "parentcustomerid_account"));
     }
@@ -38,7 +38,7 @@ public class EntityBuilderLookupAndPreferTests
 
         await client.Entity<TestContact>()
             .SetLookupByAlternateKey<TestAccount, string?>("parentcustomerid_account", "accounts", a => a.AccountNumber, "ACC-001")
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("/accounts(accountnumber='ACC-001')", Bind(Assert.Single(handler.Requests), "parentcustomerid_account"));
     }
@@ -55,7 +55,7 @@ public class EntityBuilderLookupAndPreferTests
                 ["itemnumber"] = "A0001",
                 ["revision"] = 2
             })
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("/products(dataareaid='USMF',itemnumber='A0001',revision=2)", Bind(Assert.Single(handler.Requests), "productid"));
     }
@@ -69,7 +69,7 @@ public class EntityBuilderLookupAndPreferTests
         await client.Entity<TestContact>()
             .SetLookup("parentcustomerid_account", "accounts", AccountId)
             .SetLookup("parentcustomerid_account", "accounts", other)
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal($"/accounts({other})", Bind(Assert.Single(handler.Requests), "parentcustomerid_account"));
     }
@@ -126,7 +126,7 @@ public class EntityBuilderLookupAndPreferTests
             };
         }
 
-        await entity.CreateAsync();
+        await entity.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(expectedPrefer, Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -136,7 +136,7 @@ public class EntityBuilderLookupAndPreferTests
     {
         var (client, handler) = CreateClient();
 
-        await client.Entity<TestAccount>(AccountId).Set("name", "x").ReturnMinimal().UpdateAsync();
+        await client.Entity<TestAccount>(AccountId).Set("name", "x").ReturnMinimal().UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("return=minimal", Assert.Single(handler.Requests).Header("Prefer"));
     }
@@ -150,7 +150,7 @@ public class EntityBuilderLookupAndPreferTests
             .Set("name", "x")
             .WithPrefer("odata.continue-on-error")
             .ReturnRepresentation()
-            .CreateAsync();
+            .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
             "odata.continue-on-error,return=representation",
@@ -165,7 +165,7 @@ public class EntityBuilderLookupAndPreferTests
         await client.Entity<TestAccount>(AccountId)
             .WithPrefer("odata.maxpagesize=10")
             .IncludeFormattedValues()
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
             "odata.maxpagesize=10,odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\"",
@@ -177,7 +177,7 @@ public class EntityBuilderLookupAndPreferTests
     {
         var (client, handler) = CreateClient(HttpStatusCode.OK);
 
-        await client.Entity<TestAccount>(AccountId).IncludeFormattedValues().IncludeFormattedValues(false).RetrieveAsync();
+        await client.Entity<TestAccount>(AccountId).IncludeFormattedValues().IncludeFormattedValues(false).RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
     }
