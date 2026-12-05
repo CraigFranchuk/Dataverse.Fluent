@@ -1,4 +1,3 @@
-using Azure.Core;
 using Azure.Identity;
 using Dataverse.Fluent.Models;
 using Dataverse.Fluent.Schema;
@@ -13,7 +12,7 @@ namespace Dataverse.Fluent.Tool;
 /// <param name="errors">Where the reason is written when the tool could not run: standard error, so that the report
 /// on standard output can be piped or saved on its own.</param>
 /// <param name="projects">Finds a project's assembly and source.</param>
-/// <param name="connect">Connects to the environment.</param>
+/// <param name="connect">Connects to the environment: <see cref="Connector.Connect"/>, which signs in once a run.</param>
 /// <param name="verify">The check of a file's planned edits, which returns what is wrong with them or
 /// <see langword="null"/>. Default: <see cref="SourceFile.Verify"/>.</param>
 internal sealed class ToolRunner(
@@ -23,16 +22,6 @@ internal sealed class ToolRunner(
     Func<ToolSettings, IDataverseTransport> connect,
     Func<SourceFile, string?>? verify = null)
 {
-    /// <summary>Connects with <c>DefaultAzureCredential</c>, or a browser sign-in with <c>--interactive</c>.</summary>
-    public static IDataverseTransport Connect(ToolSettings settings)
-    {
-        TokenCredential credential = settings.Interactive
-            ? new InteractiveBrowserCredential(new InteractiveBrowserCredentialOptions { TenantId = settings.TenantId })
-            : new DefaultAzureCredential(new DefaultAzureCredentialOptions { TenantId = settings.TenantId });
-
-        return new DataverseHttpTransport(new DataverseClientOptions { BaseUrl = settings.WebApiUrl, Credential = credential });
-    }
-
     public Task<int> ValidateAsync(ToolSettings settings, CancellationToken ct)
         => GuardAsync(settings, async () =>
         {
