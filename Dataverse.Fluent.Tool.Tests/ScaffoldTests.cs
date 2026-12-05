@@ -1301,6 +1301,116 @@ public class ScaffoldTests : IDisposable
         return (runner, incident, account);
     }
 
+    // ───────── Writing the files: all of them, or none (#264) ─────────
+
+    private (string Incident, string Account) TwoModels()
+        => (Write("Incident.cs", string.Format(System.Globalization.CultureInfo.InvariantCulture, OneModel, "incident", "Incident", "Title")),
+            Write("Account.cs", string.Format(System.Globalization.CultureInfo.InvariantCulture, OneModel, "account", "Account", "Name")));
+
+    // Incident.cs was written, then the run failed on Account.cs with an UnauthorizedAccessException, and nothing
+    // said that one of the two files had been changed.
+    [Fact]
+    public async Task Scaffold_WritesNothing_WhenOneOfTheFilesIsReadOnly()
+    {
+        var (incident, account) = TwoModels();
+        var before = await File.ReadAllTextAsync(incident, Ct);
+        File.SetAttributes(account, FileAttributes.ReadOnly);
+        try
+        {
+            using var errors = new StringWriter();
+            var runner = new ToolRunner(_output, errors, new Sources(incident, account), _ => _environment.Transport);
+
+            var exit = await runner.ScaffoldAsync(Settings(), Ct);
+
+            Assert.Equal(ExitCodes.Failure, exit);
+            Assert.Equal($"error: Nothing was written. {account} is read-only.{Environment.NewLine}", errors.ToString());
+            Assert.Equal(before, await File.ReadAllTextAsync(incident, Ct));
+            Assert.Equal(["Account.cs", "Incident.cs"], Directory.GetFiles(_directory).Select(Path.GetFileName).Order());
+        }
+        finally
+        {
+            File.SetAttributes(account, FileAttributes.Normal);
+        }
+    }
+
+    // A dry run writes nothing, and says what would stop the run that does.
+    [Fact]
+    public async Task Scaffold_DryRun_WarnsOfAFileItCouldNotWrite()
+    {
+        var (incident, account) = TwoModels();
+        File.SetAttributes(account, FileAttributes.ReadOnly);
+        try
+        {
+            var exit = await Runner(incident, account).ScaffoldAsync(Settings() with { DryRun = true }, Ct);
+
+            Assert.Equal(ExitCodes.Success, exit);
+            Assert.Contains($"warning: {account} is read-only. Without --dry-run, nothing would be written.", _output.ToString());
+        }
+        finally
+        {
+            File.SetAttributes(account, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public async Task Scaffold_LeavesNoTemporaryFileBehind_AndKeepsTheFilesAttributes()
+    {
+        var (incident, account) = TwoModels();
+        File.SetAttributes(account, FileAttributes.Hidden | FileAttributes.Archive);
+        var hidden = File.GetAttributes(account);
+
+        var exit = await Runner(incident, account).ScaffoldAsync(Settings(), Ct);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Contains("[DataverseColumn(\"title\")]", await File.ReadAllTextAsync(incident, Ct));
+        Assert.Contains("[DataverseColumn(\"name\")]", await File.ReadAllTextAsync(account, Ct));
+        Assert.Equal(hidden, File.GetAttributes(account));
+        Assert.Equal(["Account.cs", "Incident.cs"], Directory.GetFiles(_directory).Select(Path.GetFileName).Order());
+    }
+
+    // Saved in the editor while the tool was reading metadata: writing what was planned from the old text would
+    // undo that change.
+    [Fact]
+    public void AFileChangedOnDiskSinceItWasRead_IsNotOverwritten_NorIsAnyOtherFile()
+    {
+        var (incident, account) = TwoModels();
+        var files = new[] { incident, account }.Select(p => SourceFile.Read(p)).ToList();
+        foreach (var file in files)
+            file.Changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(new Microsoft.CodeAnalysis.Text.TextSpan(0, 0), "// scaffolded\n"));
+        var before = File.ReadAllText(incident);
+        File.AppendAllText(account, "// saved meanwhile\n");
+
+        var ex = Assert.Throws<ToolException>(() => SourceFile.WriteAll(files));
+
+        Assert.Equal($"Nothing was written. {account} has changed on disk since it was read: run again to work from the file as it is now.", ex.Message);
+        Assert.Equal(before, File.ReadAllText(incident));
+        Assert.EndsWith("// saved meanwhile\n", File.ReadAllText(account), StringComparison.Ordinal);
+
+        File.Delete(account);
+        Assert.Equal($"Nothing was written. {account} no longer exists.", Assert.Throws<ToolException>(() => SourceFile.WriteAll(files)).Message);
+    }
+
+    // Open in another program that does not share it.
+    [Fact]
+    public void AFileInUse_StopsTheRunBeforeTheFirstWrite()
+    {
+        var (incident, account) = TwoModels();
+        var files = new[] { incident, account }.Select(p => SourceFile.Read(p)).ToList();
+        foreach (var file in files)
+            file.Changes.Add(new Microsoft.CodeAnalysis.Text.TextChange(new Microsoft.CodeAnalysis.Text.TextSpan(0, 0), "// scaffolded\n"));
+        var before = File.ReadAllText(incident);
+
+        using (File.Open(account, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var ex = Assert.Throws<ToolException>(() => SourceFile.WriteAll(files));
+            Assert.StartsWith($"Nothing was written. {account} cannot be written: ", ex.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, File.ReadAllText(incident));
+        SourceFile.WriteAll(files);
+        Assert.StartsWith("// scaffolded\n", File.ReadAllText(account), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Scaffold_HoldsBackAFileWhoseEditIsWrong_AndWritesTheOthers()
     {

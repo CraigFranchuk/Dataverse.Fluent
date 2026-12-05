@@ -166,6 +166,12 @@ to do. If an edit would break a file, or leave an attribute on another declarati
 printed so you can report it or make the change by hand, the other files are written as usual, and the exit code is 2.
 This is a fault in the tool, not in your model. `--force` writes such a file anyway, with a warning.
 
+The files are then written together. If one of them is read-only, open in another program, gone, or changed on disk
+since the tool read it, nothing is written and the error names the file (exit code 2); `--dry-run` gives the same
+as a warning. Each file is written beside the original and put in its place in one step, with its attributes kept,
+so an interrupted run does not leave a file cut short. If putting a file in place still fails, the error lists the
+files already written and the ones that were not.
+
 To start without a class, name the table and its columns:
 
 ```bash
