@@ -1289,6 +1289,12 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   gone, or changed on disk since it was read stops the run before the first write, with exit code 2 and the file's
   name, and `--dry-run` warns of it. Each file is written beside the original and put in its place in one step,
   keeping its attributes. If that still fails, the error lists the files written and the ones not. (#264)
+- Fixed: the check that holds a wrong edit back before `fix` or `scaffold` writes it only parsed the edited file and
+  looked for the attribute or type by name, so it accepted edits that do not compile: a second `[DataverseLookup]`
+  (CS0579), a new type over the old initializer (CS0029), a qualifier that does not bind (CS0234). The edited file
+  is now compiled as well, and held back for an error in the code the tool wrote that the file did not have before.
+  An attribute that is allowed once must be on the property once, and the property is found by its place in the
+  file, not by its name. (#265)
 
 ### Dataverse.Fluent
 

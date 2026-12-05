@@ -67,7 +67,7 @@ internal sealed class ToolRunner(
             var baseDirectory = BaseDirectory(settings);
 
             // A fix whose file is held back was not applied.
-            var held = HoldBackWrongEdits(plan.Changed, settings, baseDirectory);
+            var held = HoldBackWrongEdits(plan.Changed, () => ModelSemantics.Create([.. plan.Files.Values], globalUsings, nullableEnabled: false), settings, baseDirectory);
             if (held.Count > 0)
             {
                 plan = plan with
@@ -167,7 +167,7 @@ internal sealed class ToolRunner(
             throw new ToolException("The project has no class with [DataverseEntity] or [EntitySet] to fill in. Use --table to write a new model.");
 
         var baseDirectory = BaseDirectory(settings);
-        var held = HoldBackWrongEdits(result.Changed, settings, baseDirectory);
+        var held = HoldBackWrongEdits(result.Changed, () => ModelSemantics.Create(files, sources.GlobalUsings, sources.NullableEnabled), settings, baseDirectory);
         var changes = result.Changes.Where(c => !held.Contains(c.File)).ToList();
         output.WriteLine();
         if (settings.DryRun)
@@ -303,12 +303,17 @@ internal sealed class ToolRunner(
     // breaks the source, or lands an attribute on the wrong declaration, is the tool's mistake: that file's edits are
     // dropped and its diff printed, and the other files go ahead. With --force the file is kept, with a warning.
     // Returns the paths of the files held back.
-    private HashSet<string> HoldBackWrongEdits(IEnumerable<SourceFile> changed, ToolSettings settings, string? baseDirectory)
+    private HashSet<string> HoldBackWrongEdits(IEnumerable<SourceFile> changed, Func<ModelSemantics> compile, ToolSettings settings, string? baseDirectory)
     {
+        // The edited file must hold what was planned, and must not have an error in the code the tool wrote that the
+        // file did not have: it is compiled as the project's source is read, without its packages.
+        ModelSemantics? semantics = null;
+        var check = verify ?? (f => f.Verify() ?? (semantics ??= compile()).CompileProblem(f));
+
         var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in changed.ToList())
         {
-            if ((verify ?? (f => f.Verify()))(file) is not { } problem)
+            if (check(file) is not { } problem)
                 continue;
 
             var name = ReportWriter.Relative(file.Path, baseDirectory);

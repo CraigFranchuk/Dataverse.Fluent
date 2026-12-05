@@ -2,6 +2,7 @@ using Dataverse.Fluent.Tool.Fixing;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Dataverse.Fluent.Tool.Scaffolding;
 
@@ -41,6 +42,7 @@ internal sealed class ModelSemantics
 
     private const string DataverseNamespace = "Dataverse.Fluent";
     private const string JsonNamespace = "System.Text.Json.Serialization";
+    private const string NameNotFound = "CS0246";
 
     private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(LoadReferences);
 
@@ -82,6 +84,62 @@ internal sealed class ModelSemantics
         if (!_models.TryGetValue(node.SyntaxTree, out var model))
             _models[node.SyntaxTree] = model = _compilation.GetSemanticModel(node.SyntaxTree);
         return model;
+    }
+
+    // ───────── The edits, compiled ─────────
+
+    /// <summary>
+    /// What the planned edits of <paramref name="file"/> add that does not compile, or <see langword="null"/>: a
+    /// second attribute where one is allowed (CS0579), an initializer of the type the property had (CS0029), a
+    /// qualified name that does not bind where it was written (CS0234). The check that the edited file parses
+    /// accepted all three (#265).
+    /// </summary>
+    /// <remarks>
+    /// The project's packages are not referenced, so the file may have errors as it is: an error counts when the file
+    /// did not have it before, and when it is in the code the edits wrote (a property they changed, the attributes of
+    /// a class, a new enum). An error elsewhere is in code that uses a property whose type changed, which the
+    /// user is told to build for.
+    /// </remarks>
+    public string? CompileProblem(SourceFile file)
+    {
+        if (file.Changes.Count == 0 || !_compilation.ContainsSyntaxTree(file.Tree))
+            return null;
+
+        var edited = file.EditedTree();
+        var root = edited.GetRoot();
+        var written = file.Changes.Select(c => Written(root, new TextSpan(file.Mapped(c.Span.Start), c.NewText?.Length ?? 0))).ToList();
+
+        var before = Errors(_compilation, file.Tree).ToList();
+        var had = before.Select(Identity).ToHashSet();
+
+        // A name that is not found at all (CS0246) is what a file has when it uses something this compilation does
+        // not see: a package's type, or an import the project makes in a way that was not read. Where the file has
+        // such names already, one more in the same code says nothing new, and the file is not held back for it.
+        var unseen = before.Any(e => e.Id == NameNotFound);
+        var added = Errors(_compilation.ReplaceSyntaxTree(file.Tree, edited), edited)
+            .FirstOrDefault(e => !had.Contains(Identity(e)) && !(unseen && e.Id == NameNotFound) && written.Any(w => w.IntersectsWith(e.Location.SourceSpan)));
+        return added is null
+            ? null
+            : $"it would not compile (line {added.Location.GetLineSpan().StartLinePosition.Line + 1}: {added.Id}: {added.GetMessage(System.Globalization.CultureInfo.InvariantCulture)})";
+
+        static IEnumerable<Diagnostic> Errors(CSharpCompilation compilation, SyntaxTree tree)
+            => compilation.GetSemanticModel(tree).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+
+        // The same error, wherever the edits moved it to.
+        static (string, string) Identity(Diagnostic error) => (error.Id, error.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+
+        // The code an edit is part of: the property it is in, the attributes of the class it is in, or the type it adds.
+        static TextSpan Written(SyntaxNode root, TextSpan edit)
+        {
+            var node = root.FindNode(edit.Length == 0 ? new TextSpan(Math.Min(edit.Start, root.FullSpan.End), 0) : edit, getInnermostNodeForTie: true);
+            return node.AncestorsAndSelf().FirstOrDefault(n => n is PropertyDeclarationSyntax or BaseTypeDeclarationSyntax) switch
+            {
+                PropertyDeclarationSyntax property => property.Span,
+                EnumDeclarationSyntax @enum => @enum.Span,
+                BaseTypeDeclarationSyntax { AttributeLists.Count: > 0 } type => type.AttributeLists.Span,
+                _ => edit
+            };
+        }
     }
 
     // ───────── Attributes and constants ─────────
