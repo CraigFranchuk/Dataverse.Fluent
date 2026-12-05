@@ -986,11 +986,6 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - **Breaking:** `ScaffoldedProperty.TypeFits` says whether the type given is the one to keep. It is now `false` for a
   `string` on an ID or a date column, which the validator accepts with DVS018, so a scaffolded model gets the typed
   form as it did before #227 ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
-- Tool: `dataverse-fluent scaffold` writes `Guid?`, `DateOnly?` or `DateTime?` for a `string` on an ID or a date column
-  again (`--skip Model.Property` keeps one that is text on purpose). `dataverse-fluent fix --change-types` makes the
-  DVS018 fix, qualifying `System.` where the file does not import it; without the option the fix is listed as not
-  applied, because a changed type can break code that uses the property
-  ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
 - Changed: a metadata response that is paged (it carries `@odata.nextLink`) makes validation and scaffolding throw
   `NotSupportedException`. The reader reads one page, and a second page would have been left out without a sign: a
   lookup on it would look like one with no targets
@@ -1071,9 +1066,6 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
     `ScaffoldedProperty.IsMultiSelectChoice` marks it, and `IncludeChoiceOptions` reads its options. `string` and a
     list still fit.
   - A type with its own `[JsonConverter]` fits, as the validator does not judge it.
-- Changed: `dataverse-fluent scaffold` makes a non-nullable value type nullable when its column can be empty
-  (`int` becomes `int?`), and keeps it on a column Dataverse always fills, such as the primary key. It writes a
-  multi-select choice as `List<int>?`, or with `--enums` as a list of its enum.
 - Changed (**breaking**): DVS024 is one warning per property, not one per table the polymorphic lookup leaves out
   ([#225](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/225)). A regarding lookup can point at every table
   enabled for activities, so one mapping decision gave a warning per table, and one more whenever a table was enabled
@@ -1111,6 +1103,184 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   or one marked `[DataverseReadOnly(DataverseOperation.CreateAndUpdate)]`.
 - Removed (**breaking**): DVS042 and `SchemaCodes.AnnotationWritten`. An annotation property is never written, so
   there is nothing to mark.
+
+### Dataverse.Fluent.Tool
+
+- The tool leaves a `[JsonExtensionData]` property alone, as the client and the validator do: it is no longer a column
+  ([#24](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/24)). See Dataverse.Fluent above.
+- `fix` no longer adds a `[DataverseLookupTarget]` to an override that keeps the overridden property's targets, which
+  would replace them; it asks for the target on the overridden property instead
+  ([#28](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/28)). See Dataverse.Fluent above.
+- `scaffold` no longer lists a property with no `set` or `init` accessor as left for `validate`: it is not a column
+  ([#30](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/30)). See Dataverse.Fluent above.
+- Changed: `scaffold` makes a non-nullable value type nullable when its column can be empty (`int` becomes `int?`), and
+  keeps it on a column Dataverse always fills, such as the primary key. It writes a multi-select choice as `List<int>?`,
+  or with `--enums` as a list of its enum ([#226](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/226)).
+- `fix` applies the new DVS004 fix, which writes the table's logical name in its own case in `[DataverseEntity]`
+  ([#228](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/228)). See Dataverse.Fluent.Schema above.
+- `fix` applies DVS027's new fix to a lookup held in a `Guid` as a plain column: it replaces a `[JsonPropertyName]` or
+  `[DataverseColumn]` that names the lookup with `[DataverseLookup]`, or adds the attribute to a property mapped by its
+  own name ([#229](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/229)). See Dataverse.Fluent.Schema above.
+- `fix` edits a property inherited from a base class once, in the class that declares it, for the findings its models
+  share, and reports the ones that need a different change to the same property
+  ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)).
+- `--ignore` takes a model or one of its properties as well as a code: `--ignore DVS024:Incident` or `--ignore
+  DVS024:Incident.RegardingObjectId` leaves the code out for that model (and the models derived from it) or that
+  property only ([#233](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/233)).
+- Added: `fix --change-types` applies DVS018's fix, which changes a `string` on an ID or a date column to `Guid?`,
+  `DateOnly?` or `DateTime?`, qualifying `System.` where the file does not import it. Without the option the fix is
+  listed as not applied, because a changed type can break code that uses the property. `scaffold` writes the typed form
+  for such a `string`, as it did in 1.3.0; `--skip Model.Property` keeps one that is text on purpose
+  ([#241](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/241)).
+- Fixed: `fix` and `scaffold` read every source file as UTF-8, so a file in a code page (Windows-1252, say) lost each
+  character that is not ASCII when it was written back, anywhere in the file. A file that is not UTF-8 is now read as
+  Windows-1252 and written back in it, with every byte outside the edit unchanged; a UTF-32 file with a byte order mark
+  is read as UTF-32. An edit that adds a character the file's encoding cannot hold is held back, with a message to save
+  the file as UTF-8 ([#252](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/252)).
+- Fixed: a project with its own `System.Text.Json.dll` in its output folder (it references the package) got findings for
+  a correct model, such as `DVS010 Column 'number' does not exist`, because its `[JsonPropertyName]` and `[JsonIgnore]`
+  were not seen. The tool now reads a model with the assemblies of its own .NET runtime, whatever copies the output
+  folder holds. A project that needs a newer `System.Text.Json` than that runtime has is not checked: the tool stops
+  with both versions and exit code 2 ([#253](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/253)).
+- Fixed: a model in a class library that used a type from a NuGet package (an attribute from Newtonsoft.Json, say) could
+  not be read, because a library's output folder does not hold its packages' assemblies. The run ended with `DVS003 ...
+  cannot be read (FileNotFoundException)` or a bare `FileNotFoundException`. The tool now finds those assemblies in the
+  project's NuGet package folders. An assembly that is still not found stops the run with exit code 2 and a message that
+  names it, in place of a finding on the model; for a `.dll` target the message says to pass the project
+  ([#254](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/254)).
+- Fixed: `fix` and `scaffold` read the source with no preprocessor symbol defined, so for a property declared under `#if
+  NET8_0_OR_GREATER ... #else ... #endif` they edited the `#else` copy, which the compiler does not build. The source is
+  now read with the project's symbols (`DEBUG`, `NET10_0`, `NET8_0_OR_GREATER`, the project's own) and language version,
+  for the framework and configuration in use. A model or property that an `#if` leaves out is reported as that, in place
+  of "not declared in the project's source" ([#255](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/255)).
+- Fixed: `fix --no-build` run twice, or run on source edited since the build, added `[DataverseLookup]` or a
+  `[DataverseLookupTarget]` a second time, which does not compile. `fix --no-build` now stops with exit code 2 when a
+  source file is newer than the assembly, with a message to build or to leave out `--no-build`. The two fixes also leave
+  a property that already has the attribute (or names the table) as it is, and say so
+  ([#256](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/256)).
+- Fixed: for a property with both `[JsonPropertyName]` and `[DataverseColumn]`, `scaffold` read the column name from
+  whichever was written first, where the client reads `[DataverseColumn]`. With `[JsonPropertyName]` first, the property
+  was checked against the wrong column and could get that column's type. `scaffold` now reads `[DataverseColumn]` first,
+  as the client does ([#257](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/257)).
+- Fixed: `scaffold` changed the type of a property that has its own `[JsonConverter]` (a `string` over a
+  `JsonConverter<string>` on a Guid column became `Guid?`, which the converter no longer matches). The converter decides
+  what the property holds, as `validate` already assumed: the type is kept, and the mapping and read-only marker are
+  still written ([#258](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/258)).
+- Fixed: `scaffold` read the properties of the one declaration that carries `[DataverseEntity]` or `[EntitySet]`, so a
+  property in another part of a `partial` class, in a base class, or given as a positional parameter of a record was not
+  mapped and not reported, and the run exited with 0. A model's properties are now read from every part of it and from
+  its base classes in the source, and each is edited in the file that declares it. A base class that models of different
+  tables inherit is left and listed, and so are the positional parameters of a record. `--skip` takes the name of the
+  base class as well as the model's ([#259](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/259)).
+- Fixed: a type change by `scaffold` or `fix --change-types` kept the property's initializer, so `public string
+  IncidentId { get; set; } = "";` became `public Guid? IncidentId { get; set; } = "";`, which does not compile. An
+  initializer that only stood for "no value" in the old type (a literal, `string.Empty`, `default`, `null!`) is now
+  removed with the type change, and the change says so. A type that is only made nullable (`int` to `int?`) keeps its
+  initializer. Over any other initializer (`= Defaults.Id`) the type is not changed: `scaffold` lists the property as
+  left, with the reason, and still writes its mapping; `fix` reports why the fix was not applied
+  ([#260](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/260)).
+- Fixed: the qualified name `fix` writes for a new attribute did not compile inside a namespace with a part named
+  `Dataverse`: in `Contoso.Dataverse.Models`, `[Dataverse.Fluent.DataverseReadOnly(...)]` is looked for in
+  `Contoso.Dataverse` (CS0234). `fix` and `scaffold` now look the name up where it is written and write the least that
+  binds there: nothing where the namespace is imported, `Dataverse.Fluent.` where that binds, and
+  `global::Dataverse.Fluent.` otherwise; `System.` and `System.Collections.Generic.` likewise. `fix` now reads the
+  project's global usings on every run (not only with `--change-types`), so `<Using Include="Dataverse.Fluent" />` gives
+  an unqualified attribute, and it copies the qualifier of an existing attribute only when that attribute is one of
+  Dataverse.Fluent's ([#261](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/261)).
+- Fixed: `fix` found the declaration to edit by name alone, so it could edit the wrong one and report the fix as
+  applied. An explicit interface implementation of the same name (`string? INamed.Name => Name;`) is no longer taken for
+  the property; a type is matched by its name and its number of type parameters, so the fix for `Twin.Name` no longer
+  lands on `Twin<T>.Name`; and a property inherited from a generic base class (`EntityBase<TKey>`), which was reported
+  as "EntityBase`1 is not declared in the project's source", is fixed once in the base class. A generic type is named in
+  messages as its source writes it ([#262](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/262)).
+- Fixed: exit code 1, which means findings, was also given for arguments that do not parse (an unknown option, a missing
+  value, no command) and for a cancelled run, which ended with a stack trace. Both now exit with 2, the code for a run
+  that did not happen, and a cancelled run prints one line. A mistyped option with no project given (`validate --url ...
+  --warning-as-errors`) was taken for the project; it is now refused as an option the command does not have (write
+  `./-name` for a project whose name starts with `-`)
+  ([#263](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/263)).
+- **Breaking:** the tool's `error:` lines are written to standard error, where the command line's own errors already
+  went; the report stays on standard output. A script that read the error from standard output must read standard error
+  ([#263](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/263)).
+- Fixed: `fix` and `scaffold` wrote one file after another, in place. A file that could not be written (read-only, say)
+  stopped the run with the earlier files already changed and nothing saying so, and an interrupted write could leave a
+  source file cut short. Now nothing is written unless every file can be: a file that is read-only, in use, gone, or
+  changed on disk since it was read stops the run before the first write, with exit code 2 and the file's name, and
+  `--dry-run` warns of it. Each file is written beside the original and put in its place in one step, keeping its
+  attributes. If that still fails, the error lists the files written and the ones not
+  ([#264](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/264)).
+- Fixed: the check that holds a wrong edit back before `fix` or `scaffold` writes it only parsed the edited file and
+  looked for the attribute or type by name, so it accepted edits that do not compile: a second `[DataverseLookup]`
+  (CS0579), a new type over the old initializer (CS0029), a qualifier that does not bind (CS0234). The edited file is
+  now compiled as well, and held back for an error in the code the tool wrote that the file did not have before. An
+  attribute that is allowed once must be on the property once, and the property is found by its place in the file, not
+  by its name ([#265](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/265)).
+- Fixed: `scaffold` decided whether to write `?` on a reference type from the project's `Nullable` property alone, so a
+  file with `#nullable disable` got `DataverseReference?` (warning CS8632, an error with warnings as errors), a file
+  with `#nullable enable` in a project with it off got a plain reference type on a column that can be empty, and
+  `<Nullable>annotations</Nullable>` was read as off. The nullable context is now read where each property is written,
+  from the project's setting as the compiler reads it and the `#nullable` directives before the property
+  ([#266](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/266)).
+- Fixed: a failed sign-in printed only the first line of the error, with or without `--verbose`. For
+  `DefaultAzureCredential` that line is the same for every failure ("failed to retrieve a token from the included
+  credentials"), so a CI run with a wrong secret could not be diagnosed from its log. The tool now prints why each
+  credential failed (`AADSTS7000215: Invalid client secret provided`), with the trace and correlation IDs, and
+  `--verbose` prints the whole exception. The value of `AZURE_CLIENT_SECRET` is never printed
+  ([#267](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/267)).
+- Fixed: `scaffold --table --dry-run` with an `--output` that exists printed the model and exited with 0; the real run
+  refuses and exits with 2. The dry run now refuses as well
+  ([#268](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/268)).
+- **Breaking:** `fix --dry-run` writes nothing, so it now exits as `validate` would on the models as they are: 1 for an
+  error, fixable or not, and for a warning with `--warnings-as-errors`. It used to exit from the findings it could not
+  fix, so with every error fixable it exited with 0 although the models were still wrong
+  ([#268](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/268)).
+- Fixed: the diff `fix --dry-run` and `scaffold --dry-run` print left out git's `\ No newline at end of file`, so a file
+  without a final newline looked as if the tool would add one
+  ([#268](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/268)).
+- Fixed: the diff compared the whole of a file before and after its edits, in memory that grew with the square of the
+  distance between the first and the last edit: 138 MB for a 6,000-line file edited near each end. It is now built from
+  the edits, comparing only the lines they touch ([#269](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/269)).
+- Fixed: `scaffold --table` wrote `--class` and `--namespace` into the model as given, so `--class "My Class"` wrote a
+  file that did not compile and reported success. Both must now be C# names, with `@` before a keyword, and are checked
+  before the environment is read; the model is compiled before it is written, and one that would not compile is shown
+  and not written, with exit 2 ([#270](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/270)).
+- Fixed: an enum member named from a repeated option label could take a name another label already had (`ActiveOption2`,
+  `Active`, `Active`). Each member now gets a name of its own
+  ([#270](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/270)).
+- Fixed: `fix` connects before and after the rebuild, and made a new credential each time, so `fix --interactive` asked
+  for a browser sign-in twice. A run now signs in once and every connection uses that credential
+  ([#271](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/271)).
+- Fixed: the tool ran `dotnet` in its own working directory, so the SDK came from the `global.json` found from there,
+  not from the project's folder, and `validate ../other/App.csproj` could build with another SDK than `dotnet build` in
+  that folder. `dotnet` now runs in the project's folder. A cancelled run also left the build running; it now stops
+  `dotnet` and the processes it started ([#272](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/272)).
+- Fixed: `fix` and `scaffold` edited any file in the project's source but those under `obj`, including a generated file
+  (`.g.cs`, `.Designer.cs`, an `<auto-generated>` comment at its start), whose edit the next generation undoes, and a
+  package's content file in the NuGet package folder, which a restore puts back. Neither is edited now: the fix is
+  listed as not applied, and scaffold lists the properties, each with the reason. A linked file outside the project's
+  folder is still edited, and the report names it by its full path
+  ([#273](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/273)).
+- **Breaking:** a project built against an older major version of Dataverse.Fluent was read with the tool's copy
+  without a word, and a model that used what the new version removed failed with an error that said nothing about
+  versions. The tool now stops on a project built against another major version, as it did on a newer one, with exit
+  code 2 and the command that installs the tool of the project's version: update the tool and the project's
+  Dataverse.Fluent together. A run on a project built against an older version of the same major starts by naming both
+  versions ([#274](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/274)).
+- Docs: the README said `--force` was for `fix` only (`scaffold` takes it too) and that `fix` changes only
+  string-literal arguments (it also rewrites `[DataverseReadOnly]`, replaces a mapping by a lookup's `_x_value` name,
+  and with `--change-types` a type). It now gives the exit codes of `fix`, `fix --dry-run` and `scaffold` as well as
+  `validate`'s, says that `fix --no-build` does not rebuild or check again, and that a solution file is not read
+  ([#275](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/275)).
+- Fixed: a build of a project with several target frameworks could keep the tool waiting for minutes after it ended. The
+  build's MSBuild worker nodes, kept alive for reuse, held its output open; the tool now builds without node reuse
+  ([#276](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/276)).
+- Fixed: the check of an edit before it is written failed with `ArgumentOutOfRangeException` on an edit near the end of
+  a file (a new lookup target, an enum), and could look for errors outside the edit: it placed an inserted text after
+  itself ([#276](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/276)).
+- Fixed: `scaffold --enums` indented an enum's members with four spaces in a file indented with tabs; they now take the
+  file's indentation ([#276](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/276)).
+- Tests: fix and scaffold are run end to end, compiling the model and validating it again after the edit, for each kind
+  of fix and for scaffolding a model and a table ([#276](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/276)).
 
 ## 1.3.0 (2026-11-20)
 
@@ -1228,143 +1398,6 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
 - `scaffold` and `fix` parse each edited file again before writing it. A file whose edit would break it, or leave an
   attribute on the wrong declaration, is held back with its diff printed, and the others are written; the exit code is
   2. `--force` writes it anyway.
-- Fixed: `fix` and `scaffold` read every source file as UTF-8, so a file in a code page (Windows-1252, say) lost each
-  character that is not ASCII when it was written back, anywhere in the file. A file that is not UTF-8 is now read as
-  Windows-1252 and written back in it, with every byte outside the edit unchanged; a UTF-32 file with a byte order
-  mark is read as UTF-32. An edit that adds a character the file's encoding cannot hold is held back, with a message
-  to save the file as UTF-8. (#252)
-- Fixed: a project with its own `System.Text.Json.dll` in its output folder (it references the package) got findings
-  for a correct model, such as `DVS010 Column 'number' does not exist`, because its `[JsonPropertyName]` and
-  `[JsonIgnore]` were not seen. The tool now reads a model with the assemblies of its own .NET runtime, whatever
-  copies the output folder holds. A project that needs a newer `System.Text.Json` than that runtime has is not
-  checked: the tool stops with both versions and exit code 2. (#253)
-- Fixed: a model in a class library that used a type from a NuGet package (an attribute from Newtonsoft.Json, say)
-  could not be read, because a library's output folder does not hold its packages' assemblies. The run ended with
-  `DVS003 ... cannot be read (FileNotFoundException)` or a bare `FileNotFoundException`. The tool now finds those
-  assemblies in the project's NuGet package folders. An assembly that is still not found stops the run with exit code
-  2 and a message that names it, in place of a finding on the model; for a `.dll` target the message says to pass the
-  project. (#254)
-- Fixed: `fix` and `scaffold` read the source with no preprocessor symbol defined, so for a property declared under
-  `#if NET8_0_OR_GREATER ... #else ... #endif` they edited the `#else` copy, which the compiler does not build. The
-  source is now read with the project's symbols (`DEBUG`, `NET10_0`, `NET8_0_OR_GREATER`, the project's own) and
-  language version, for the framework and configuration in use. A model or property that an `#if` leaves out is
-  reported as that, in place of "not declared in the project's source". (#255)
-- Fixed: `fix --no-build` run twice, or run on source edited since the build, added `[DataverseLookup]` or a
-  `[DataverseLookupTarget]` a second time, which does not compile. `fix --no-build` now stops with exit code 2 when a
-  source file is newer than the assembly, with a message to build or to leave out `--no-build`. The two fixes also
-  leave a property that already has the attribute (or names the table) as it is, and say so. (#256)
-- Fixed: for a property with both `[JsonPropertyName]` and `[DataverseColumn]`, `scaffold` read the column name from
-  whichever was written first, where the client reads `[DataverseColumn]`. With `[JsonPropertyName]` first, the
-  property was checked against the wrong column and could get that column's type. `scaffold` now reads
-  `[DataverseColumn]` first, as the client does. (#257)
-- Fixed: `scaffold` changed the type of a property that has its own `[JsonConverter]` (a `string` over a
-  `JsonConverter<string>` on a Guid column became `Guid?`, which the converter no longer matches). The converter
-  decides what the property holds, as `validate` already assumed: the type is kept, and the mapping and read-only
-  marker are still written. (#258)
-- Fixed: `scaffold` read the properties of the one declaration that carries `[DataverseEntity]` or `[EntitySet]`, so
-  a property in another part of a `partial` class, in a base class, or given as a positional parameter of a record
-  was not mapped and not reported, and the run exited with 0. A model's properties are now read from every part of
-  it and from its base classes in the source, and each is edited in the file that declares it. A base class that
-  models of different tables inherit is left and listed, and so are the positional parameters of a record. `--skip`
-  takes the name of the base class as well as the model's. (#259)
-- Fixed: a type change by `scaffold` or `fix --change-types` kept the property's initializer, so
-  `public string IncidentId { get; set; } = "";` became `public Guid? IncidentId { get; set; } = "";`, which does not
-  compile. An initializer that only stood for "no value" in the old type (a literal, `string.Empty`, `default`,
-  `null!`) is now removed with the type change, and the change says so. A type that is only made nullable (`int` to
-  `int?`) keeps its initializer. Over any other initializer (`= Defaults.Id`) the type is not changed: `scaffold`
-  lists the property as left, with the reason, and still writes its mapping; `fix` reports why the fix was not
-  applied. (#260)
-- Fixed: the qualified name `fix` writes for a new attribute did not compile inside a namespace with a part named
-  `Dataverse`: in `Contoso.Dataverse.Models`, `[Dataverse.Fluent.DataverseReadOnly(...)]` is looked for in
-  `Contoso.Dataverse` (CS0234). `fix` and `scaffold` now look the name up where it is written and write the least
-  that binds there: nothing where the namespace is imported, `Dataverse.Fluent.` where that binds, and
-  `global::Dataverse.Fluent.` otherwise; `System.` and `System.Collections.Generic.` likewise. `fix` now reads the
-  project's global usings on every run (not only with `--change-types`), so `<Using Include="Dataverse.Fluent" />`
-  gives an unqualified attribute, and it copies the qualifier of an existing attribute only when that attribute is
-  one of Dataverse.Fluent's. (#261)
-- Fixed: `fix` found the declaration to edit by name alone, so it could edit the wrong one and report the fix as
-  applied. An explicit interface implementation of the same name (`string? INamed.Name => Name;`) is no longer taken
-  for the property; a type is matched by its name and its number of type parameters, so the fix for `Twin.Name` no
-  longer lands on `Twin<T>.Name`; and a property inherited from a generic base class (`EntityBase<TKey>`), which was
-  reported as "EntityBase`1 is not declared in the project's source", is fixed once in the base class. A generic type
-  is named in messages as its source writes it. (#262)
-- Fixed: exit code 1, which means findings, was also given for arguments that do not parse (an unknown option, a
-  missing value, no command) and for a cancelled run, which ended with a stack trace. Both now exit with 2, the code
-  for a run that did not happen, and a cancelled run prints one line. A mistyped option with no project given
-  (`validate --url ... --warning-as-errors`) was taken for the project; it is now refused as an option the command
-  does not have (write `./-name` for a project whose name starts with `-`). (#263)
-- **Breaking:** the tool's `error:` lines are written to standard error, where the command line's own errors already
-  went; the report stays on standard output. A script that read the error from standard output must read standard
-  error. (#263)
-- Fixed: `fix` and `scaffold` wrote one file after another, in place. A file that could not be written (read-only,
-  say) stopped the run with the earlier files already changed and nothing saying so, and an interrupted write could
-  leave a source file cut short. Now nothing is written unless every file can be: a file that is read-only, in use,
-  gone, or changed on disk since it was read stops the run before the first write, with exit code 2 and the file's
-  name, and `--dry-run` warns of it. Each file is written beside the original and put in its place in one step,
-  keeping its attributes. If that still fails, the error lists the files written and the ones not. (#264)
-- Fixed: the check that holds a wrong edit back before `fix` or `scaffold` writes it only parsed the edited file and
-  looked for the attribute or type by name, so it accepted edits that do not compile: a second `[DataverseLookup]`
-  (CS0579), a new type over the old initializer (CS0029), a qualifier that does not bind (CS0234). The edited file
-  is now compiled as well, and held back for an error in the code the tool wrote that the file did not have before.
-  An attribute that is allowed once must be on the property once, and the property is found by its place in the
-  file, not by its name. (#265)
-- Fixed: `scaffold` decided whether to write `?` on a reference type from the project's `Nullable` property alone,
-  so a file with `#nullable disable` got `DataverseReference?` (warning CS8632, an error with warnings as errors),
-  a file with `#nullable enable` in a project with it off got a plain reference type on a column that can be empty,
-  and `<Nullable>annotations</Nullable>` was read as off. The nullable context is now read where each property is
-  written, from the project's setting as the compiler reads it and the `#nullable` directives before the property.
-  (#266)
-- Fixed: a failed sign-in printed only the first line of the error, with or without `--verbose`. For
-  `DefaultAzureCredential` that line is the same for every failure ("failed to retrieve a token from the included
-  credentials"), so a CI run with a wrong secret could not be diagnosed from its log. The tool now prints why each
-  credential failed (`AADSTS7000215: Invalid client secret provided`), with the trace and correlation IDs, and
-  `--verbose` prints the whole exception. The value of `AZURE_CLIENT_SECRET` is never printed. (#267)
-- Fixed: `scaffold --table --dry-run` with an `--output` that exists printed the model and exited with 0; the real
-  run refuses and exits with 2. The dry run now refuses as well. (#268)
-- **Breaking:** `fix --dry-run` writes nothing, so it now exits as `validate` would on the models as they are: 1 for
-  an error, fixable or not, and for a warning with `--warnings-as-errors`. It used to exit from the findings it could
-  not fix, so with every error fixable it exited with 0 although the models were still wrong. (#268)
-- Fixed: the diff `fix --dry-run` and `scaffold --dry-run` print left out git's `\ No newline at end of file`, so a
-  file without a final newline looked as if the tool would add one. (#268)
-- Fixed: the diff compared the whole of a file before and after its edits, in memory that grew with the square of the
-  distance between the first and the last edit: 138 MB for a 6,000-line file edited near each end. It is now built
-  from the edits, comparing only the lines they touch. (#269)
-- Fixed: `scaffold --table` wrote `--class` and `--namespace` into the model as given, so `--class "My Class"` wrote a
-  file that did not compile and reported success. Both must now be C# names, with `@` before a keyword, and are checked
-  before the environment is read; the model is compiled before it is written, and one that would not compile is shown
-  and not written, with exit 2. (#270)
-- Fixed: an enum member named from a repeated option label could take a name another label already had
-  (`ActiveOption2`, `Active`, `Active`). Each member now gets a name of its own. (#270)
-- Fixed: `fix` connects before and after the rebuild, and made a new credential each time, so `fix --interactive`
-  asked for a browser sign-in twice. A run now signs in once and every connection uses that credential. (#271)
-- Fixed: the tool ran `dotnet` in its own working directory, so the SDK came from the `global.json` found from there,
-  not from the project's folder, and `validate ../other/App.csproj` could build with another SDK than `dotnet build` in
-  that folder. `dotnet` now runs in the project's folder. A cancelled run also left the build running; it now stops
-  `dotnet` and the processes it started. (#272)
-- Fixed: `fix` and `scaffold` edited any file in the project's source but those under `obj`, including a generated file
-  (`.g.cs`, `.Designer.cs`, an `<auto-generated>` comment at its start), whose edit the next generation undoes, and a
-  package's content file in the NuGet package folder, which a restore puts back. Neither is edited now: the fix is
-  listed as not applied, and scaffold lists the properties, each with the reason. A linked file outside the project's
-  folder is still edited, and the report names it by its full path. (#273)
-- Fixed: a project built against an older major version of Dataverse.Fluent was read with the tool's copy without a
-  word, and a model that used what the new version removed failed with an error that said nothing about versions. The
-  tool now stops on a project built against another major version, as it did on a newer one, with the command that
-  installs the tool of the project's version. A run on a project built against an older version of the same major
-  starts by naming both versions. (#274)
-- Docs: the README said `--force` was for `fix` only (`scaffold` takes it too) and that `fix` changes only string-literal
-  arguments (it also rewrites `[DataverseReadOnly]`, replaces a mapping by a lookup's `_x_value` name, and with
-  `--change-types` a type). It now gives the exit codes of `fix`, `fix --dry-run` and `scaffold` as well as
-  `validate`'s, says that `fix --no-build` does not rebuild or check again, and that a solution file is not read. (#275)
-- Fixed: a build of a project with several target frameworks could keep the tool waiting for minutes after it ended.
-  The build's MSBuild worker nodes, kept alive for reuse, held its output open; the tool now builds without node
-  reuse. (#276)
-- Fixed: the check of an edit before it is written failed with `ArgumentOutOfRangeException` on an edit near the end
-  of a file (a new lookup target, an enum), and could look for errors outside the edit: it placed an inserted text
-  after itself. (#276)
-- Fixed: `scaffold --enums` indented an enum's members with four spaces in a file indented with tabs; they now take the
-  file's indentation. (#276)
-- Tests: fix and scaffold are run end to end, compiling the model and validating it again after the edit, for each
-  kind of fix and for scaffolding a model and a table. (#276)
 
 ### Dataverse.Fluent
 
