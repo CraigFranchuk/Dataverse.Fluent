@@ -260,18 +260,23 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
         }
     }
 
-    /// <summary>The file with the planned edits. Insertions at the same position keep the order they were planned in.</summary>
-    public SourceText Edited()
-    {
-        var merged = Changes
+    /// <summary>
+    /// The planned edits in the order of the file, as one edit a span: insertions at the same position keep the
+    /// order they were planned in.
+    /// </summary>
+    public List<TextChange> PlannedChanges()
+        => [.. Changes
             .Select((c, i) => (Change: c, Order: i))
             .GroupBy(c => c.Change.Span)
             .Select(g => new TextChange(g.Key, string.Concat(g.OrderBy(c => c.Order).Select(c => c.Change.NewText))))
             .OrderBy(c => c.Span.Start)
-            .ThenBy(c => c.Span.Length)
-            .ToList();
-        return Text.WithChanges(merged);
-    }
+            .ThenBy(c => c.Span.Length)];
+
+    /// <summary>The file with the planned edits; see <see cref="PlannedChanges"/>.</summary>
+    public SourceText Edited() => Text.WithChanges(PlannedChanges());
+
+    /// <summary>The planned edits as a diff that names the file <paramref name="name"/>.</summary>
+    public string Diff(string name) => UnifiedDiff.Create(name.Replace('\\', '/'), Text, PlannedChanges());
 
     /// <summary>Records that the planned edits give <paramref name="property"/> an attribute, or a type.</summary>
     public void Expect(PropertyDeclarationSyntax property, string? attribute = null, string? type = null)
