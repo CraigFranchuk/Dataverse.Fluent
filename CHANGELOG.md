@@ -1342,6 +1342,16 @@ metadata. See [Schema Validation](Dataverse.Fluent/docs/SCHEMA_VALIDATION.md).
   arguments (it also rewrites `[DataverseReadOnly]`, replaces a mapping by a lookup's `_x_value` name, and with
   `--change-types` a type). It now gives the exit codes of `fix`, `fix --dry-run` and `scaffold` as well as
   `validate`'s, says that `fix --no-build` does not rebuild or check again, and that a solution file is not read. (#275)
+- Fixed: a build of a project with several target frameworks could keep the tool waiting for minutes after it ended.
+  The build's MSBuild worker nodes, kept alive for reuse, held its output open; the tool now builds without node
+  reuse. (#276)
+- Fixed: the check of an edit before it is written failed with `ArgumentOutOfRangeException` on an edit near the end
+  of a file (a new lookup target, an enum), and could look for errors outside the edit: it placed an inserted text
+  after itself. (#276)
+- Fixed: `scaffold --enums` indented an enum's members with four spaces in a file indented with tabs; they now take the
+  file's indentation. (#276)
+- Tests: fix and scaffold are run end to end, compiling the model and validating it again after the edit, for each
+  kind of fix and for scaffolding a model and a table. (#276)
 
 ### Dataverse.Fluent
 

@@ -948,6 +948,31 @@ namespace Dataverse.Fluent.Tool.Tests
             Assert.Null(CompileProblem(file));
         }
 
+        // The check looks for errors in the text each edit wrote. An insertion was placed after its own text, so near
+        // the end of the file its span was past the end, and the check failed with ArgumentOutOfRangeException (#276).
+        [Fact]
+        public void AnEditNearTheEndOfTheFile_IsCheckedWhereItIsWritten()
+        {
+            const string Long = "[global::Dataverse.Fluent.DataverseColumn(\"a_column_whose_name_is_longer_than_the_rest_of_the_file\"{0})]";
+            SourceFile Edited(string last)
+            {
+                var file = SourceFile.Parse("Tracked.cs", N(Compiled));
+                Assert.Null(SourceFixer.InsertLinesBefore(file, Property(file, "ExternalId"), ["[global::Dataverse.Fluent.DataverseColumn(\"new_externalid\")]"]));
+                Assert.Null(SourceFixer.InsertLinesBefore(file, Property(file, "Length"), [last]));
+                Assert.Null(file.Verify());
+                return file;
+            }
+
+            var file = Edited(string.Format(System.Globalization.CultureInfo.InvariantCulture, Long, ""));
+            var text = file.Edited();
+            Assert.Equal(file.PlannedChanges().Select(c => c.NewText), file.EditedSpans().Select(s => text.ToString(s)));
+            Assert.Null(CompileProblem(file));
+
+            // An error in the last edit is found in it: line 11, one below where the property was, for the line the
+            // first edit added.
+            Assert.StartsWith("it would not compile (line 11: CS1729", CompileProblem(Edited(string.Format(System.Globalization.CultureInfo.InvariantCulture, Long, ", 42"))), StringComparison.Ordinal);
+        }
+
         // The project's packages are not referenced, so a file can have errors as it is.
         [Fact]
         public void AFileThatDidNotCompileAlready_IsNotHeldBackForTheErrorsItHad()

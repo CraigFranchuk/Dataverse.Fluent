@@ -341,9 +341,31 @@ internal sealed class SourceFile(string path, SourceText text, SyntaxTree tree)
             Expected.Add(new ExpectedEdit(SourceFixer.SourceName(declaring), property.Identifier.ValueText, property.Identifier.SpanStart, attribute, type));
     }
 
-    /// <summary>Where a position of the file as it was read is in the edited file: moved by every edit that ends at or before it.</summary>
-    public int Mapped(int position)
+    /// <summary>
+    /// Where a position of the file as it was read, in text no edit changes, is in the edited file: moved by every
+    /// edit that ends at or before it.
+    /// </summary>
+    private int Mapped(int position)
         => position + Changes.Where(c => c.Span.End <= position).Sum(c => (c.NewText?.Length ?? 0) - c.Span.Length);
+
+    /// <summary>
+    /// Where the text of each planned edit is in the edited file, in the order of <see cref="PlannedChanges"/>. An
+    /// insertion was moved by its own length as well as by the edits before it, so the span of an edit near the end of
+    /// the file was past its end (#276).
+    /// </summary>
+    public List<TextSpan> EditedSpans()
+    {
+        var spans = new List<TextSpan>();
+        var shift = 0;
+        foreach (var change in PlannedChanges())
+        {
+            var length = change.NewText?.Length ?? 0;
+            spans.Add(new TextSpan(change.Span.Start + shift, length));
+            shift += length - change.Span.Length;
+        }
+
+        return spans;
+    }
 
     /// <summary>The file as the planned edits leave it, parsed as it was read.</summary>
     public SyntaxTree EditedTree() => CSharpSyntaxTree.ParseText(Edited(), (CSharpParseOptions)Tree.Options, Path);
