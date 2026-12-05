@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Serialization;
+using Azure.Identity;
 using Dataverse.Fluent.Schema.Tests;
 using Dataverse.Fluent.Tool.Projects;
 
@@ -306,6 +307,72 @@ public class RunnerTests : IDisposable
         Assert.Equal(ExitCodes.Failure, await runner.FixAsync(Settings(), cancelled.Token));
         Assert.Equal(ExitCodes.Failure, await runner.ScaffoldAsync(Settings() with { Table = "incident", Columns = ["title"], Output = Path.Combine(_directory, "New.cs") }, cancelled.Token));
         Assert.Equal(string.Concat(Enumerable.Repeat("error: the run was cancelled." + Environment.NewLine, 3)), errors.ToString());
+    }
+
+    // ───────── A sign-in that failed (#267) ─────────
+
+    // As DefaultAzureCredential words it (Azure.Identity 1.21.0, read 2026-12-04 from a failure offline), with the
+    // reason a CI run with a wrong secret gets, as the identity platform words it.
+    private const string Secret = "s3cr3t~Value.With.Dots";
+
+    private static AuthenticationFailedException SignInFailed() => new(
+        "DefaultAzureCredential failed to retrieve a token from the included credentials. See the troubleshooting guide for more information. https://aka.ms/azsdk/net/identity/defaultazurecredential/troubleshoot\n" +
+        "\n" +
+        "- EnvironmentCredential authentication failed: ClientSecretCredential authentication failed: AADSTS7000215: Invalid client secret provided. Ensure the secret being sent in the request is the client secret value.\r\n" +
+        "Trace ID: 0000-trace\r\n" +
+        "Correlation ID: 0000-correlation\n" +
+        "\n" +
+        $"- AzureCliCredential authentication unavailable. Azure CLI not installed. (client secret {Secret})");
+
+    // Only the first line was printed, which is the same for every failure, with or without --verbose.
+    [Fact]
+    public async Task ASignInFailure_SaysWhyEachCredentialFailed()
+    {
+        using var errors = new StringWriter();
+
+        var exit = await Runner(_ => throw SignInFailed(), errors).ValidateAsync(Settings(), Ct);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        var lines = errors.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        Assert.Equal("error: could not sign in to Dataverse: DefaultAzureCredential failed to retrieve a token from the included credentials. See the troubleshooting guide for more information. https://aka.ms/azsdk/net/identity/defaultazurecredential/troubleshoot", lines[0]);
+        Assert.Equal("  - EnvironmentCredential authentication failed: ClientSecretCredential authentication failed: AADSTS7000215: Invalid client secret provided. Ensure the secret being sent in the request is the client secret value.", lines[1]);
+        Assert.Equal(["    Trace ID: 0000-trace", "    Correlation ID: 0000-correlation"], lines[2..4]);
+        Assert.StartsWith("  - AzureCliCredential authentication unavailable.", lines[4], StringComparison.Ordinal);
+        Assert.Equal("Sign in with 'az login', set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID, or pass --interactive.", lines[^1]);
+        Assert.Equal(6, lines.Length);
+    }
+
+    [Fact]
+    public void ASignInFailure_WithVerbose_IsPrintedWhole()
+    {
+        Exception thrown;
+        try
+        {
+            throw SignInFailed();
+        }
+        catch (AuthenticationFailedException ex)
+        {
+            thrown = ex;
+        }
+
+        var lines = ToolRunner.SignInFailure((AuthenticationFailedException)thrown, verbose: true, secret: null).ToList();
+
+        Assert.StartsWith("error: could not sign in to Dataverse: DefaultAzureCredential failed", lines[0], StringComparison.Ordinal);
+        Assert.Contains(lines, l => l.StartsWith("Azure.Identity.AuthenticationFailedException: DefaultAzureCredential failed", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("AADSTS7000215", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.TrimStart().StartsWith("at Dataverse.Fluent.Tool.Tests.RunnerTests.", StringComparison.Ordinal));
+    }
+
+    // A credential's message is not the tool's to vouch for: whatever it holds, the secret is not printed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASignInFailure_NeverPrintsTheClientSecret(bool verbose)
+    {
+        var printed = string.Join("\n", ToolRunner.SignInFailure(SignInFailed(), verbose, Secret));
+
+        Assert.DoesNotContain(Secret, printed, StringComparison.Ordinal);
+        Assert.Contains("(client secret ***)", printed, StringComparison.Ordinal);
     }
 
     // A request that timed out is a cancellation nobody asked for: an error like any other.

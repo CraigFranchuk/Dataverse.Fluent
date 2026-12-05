@@ -475,8 +475,8 @@ internal sealed class ToolRunner(
         }
         catch (AuthenticationFailedException ex)
         {
-            errors.WriteLine($"error: could not sign in to Dataverse: {FirstLine(ex.Message)}");
-            errors.WriteLine("Sign in with 'az login', set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID, or pass --interactive.");
+            foreach (var line in SignInFailure(ex, settings.Verbose, Environment.GetEnvironmentVariable("AZURE_CLIENT_SECRET")))
+                errors.WriteLine(line);
         }
         catch (DataverseException ex)
         {
@@ -497,5 +497,33 @@ internal sealed class ToolRunner(
         return ExitCodes.Failure;
     }
 
-    private static string FirstLine(string text) => text.ReplaceLineEndings("\n").Split('\n')[0];
+    /// <summary>
+    /// What to print when signing in failed. The first line of the message is the same for every failure of
+    /// <c>DefaultAzureCredential</c> ("failed to retrieve a token from the included credentials"); why each credential
+    /// failed (AADSTS7000215: Invalid client secret provided) is on the lines after it, and a CI log needs them (#267).
+    /// With <paramref name="verbose"/>, the whole exception. <paramref name="secret"/>, the value of
+    /// <c>AZURE_CLIENT_SECRET</c>, never appears in what is printed.
+    /// </summary>
+    internal static IEnumerable<string> SignInFailure(AuthenticationFailedException ex, bool verbose, string? secret)
+    {
+        var lines = ex.Message.ReplaceLineEndings("\n").Split('\n');
+        yield return Redact($"error: could not sign in to Dataverse: {lines[0].Trim()}");
+
+        if (verbose)
+        {
+            foreach (var line in ex.ToString().ReplaceLineEndings("\n").Split('\n'))
+                yield return Redact(line);
+        }
+        else
+        {
+            // One line a credential ("- ClientSecretCredential authentication failed: ..."), and what follows it on
+            // lines of its own (the trace and correlation IDs of a sign-in the identity platform refused).
+            foreach (var line in lines.Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0))
+                yield return Redact(line.StartsWith("- ", StringComparison.Ordinal) ? "  " + line : "    " + line);
+        }
+
+        yield return "Sign in with 'az login', set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID, or pass --interactive.";
+
+        string Redact(string line) => string.IsNullOrEmpty(secret) ? line : line.Replace(secret, "***", StringComparison.Ordinal);
+    }
 }

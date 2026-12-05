@@ -195,6 +195,10 @@ The tool signs in with `DefaultAzureCredential`, so any of these works without e
 Pass `--interactive` to sign in with a browser, and `--tenant-id` to choose the tenant. The account needs to read
 metadata and the tables the models map. The tool only reads; it never writes to the environment.
 
+When signing in fails, the error lists each credential that was tried and why it failed, such as
+`AADSTS7000215: Invalid client secret provided` for a wrong secret in CI. `--verbose` prints the whole exception. The
+value of `AZURE_CLIENT_SECRET` is never printed.
+
 ## Options
 
 | Option | Meaning |
@@ -214,7 +218,7 @@ metadata and the tables the models map. The tool only reads; it never writes to 
 | `--dry-run` | `fix` only: print a diff and write nothing |
 | `--force` | `fix` only: write a file even when the check of its planned edit fails |
 | `--change-types` | `fix` only: also make the fixes that change a property's type (DVS018), such as `string` to `Guid?` |
-| `--verbose` | Print the stack trace of an unexpected error |
+| `--verbose` | Print the stack trace of an unexpected error, and the whole exception when signing in fails |
 
 `scaffold` takes `--url`, `--interactive`, `--tenant-id`, `--api-version`, `--type`, `--configuration`, `--framework`,
 `--dry-run`, `--force` and `--verbose` as above, and:
