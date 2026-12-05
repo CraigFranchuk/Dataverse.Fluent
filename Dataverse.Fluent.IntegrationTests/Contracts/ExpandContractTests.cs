@@ -13,6 +13,12 @@ namespace Dataverse.Fluent.IntegrationTests.Contracts;
 // - $top and $orderby are refused on a single-valued expand and on any nested expand, in a query; $filter is accepted,
 //   and a single related record that does not match it comes back null.
 // - Nested expands work in a query, three levels deep.
+// As established on 2026-12-05 (#304), and documented on CollectionExpandBuilder and QueryBuilder.Top, which leave them
+// to Dataverse:
+// - In a query, a collection with a nested expand takes no $top or $orderby; a retrieve of one record accepts them.
+// - In a query whose expand nests a one-to-many relationship (a collection with a nested expand, or a collection expanded
+//   inside another expand), $top and $count are refused on the query; $orderby and odata.maxpagesize are accepted. A
+//   single-valued expand inside another does not count.
 // Needs an account with a contact, an account with a primary contact, and a currency with more than 5,000 accounts (the
 // reference environment's US Dollar).
 [Collection("Dataverse Integration Tests")]
@@ -144,6 +150,55 @@ public class ExpandContractTests : IClassFixture<DataverseTestFixture>
         var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={Uri.EscapeDataString("primarycontactid($select=fullname;$expand=owninguser($select=fullname;$expand=businessunitid($select=name)))")}");
 
         Assert.NotNull(page["value"]!.AsArray()[0]!["primarycontactid"]!["owninguser"]!["businessunitid"]!["name"]);
+    }
+
+    [Theory]
+    [InlineData("$top=1")]
+    [InlineData("$orderby=fullname")]
+    public async Task TopAndOrderBy_AreRefused_OnACollectionWithANestedExpand_InAQueryButNotARetrieve(string option)
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAContactAsync();
+        var expand = Uri.EscapeDataString($"{Contacts}($select=fullname;{option};$expand=owninguser($select=fullname))");
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() =>
+            GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$expand={expand}"));
+        var record = await GetAsync($"accounts({id})?$select=name&$expand={expand}");
+
+        Assert.Equal("0x80060888", ex.ErrorCode);
+        Assert.Contains("Only $select and $filter", ex.Message);
+        Assert.NotEmpty(record[Contacts]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("contact_customer_accounts($select=fullname;$expand=owninguser($select=fullname))", "$top=1")]
+    [InlineData("contact_customer_accounts($select=fullname;$expand=owninguser($select=fullname))", "$count=true")]
+    [InlineData("primarycontactid($select=fullname;$expand=contact_customer_contacts($select=fullname))", "$top=1")]
+    [InlineData("primarycontactid($select=fullname;$expand=contact_customer_contacts($select=fullname))", "$count=true")]
+    public async Task TopAndCount_AreRefused_OnAQueryWhoseExpandNestsAOneToManyRelationship(string expand, string option)
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAPrimaryContactAsync();
+        var url = $"accounts?$select=name&$filter=accountid eq {id}&$expand={Uri.EscapeDataString(expand)}";
+
+        var ex = await Assert.ThrowsAsync<Fluent.Models.DataverseException>(() => GetAsync($"{url}&{option}"));
+        var page = await GetAsync($"{url}&$orderby=name", "odata.maxpagesize=1");
+
+        Assert.Equal("0x80060888", ex.ErrorCode);
+        Assert.Contains("at top level", ex.Message);
+        Assert.Single(page["value"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task TopAndCount_AreAccepted_WithASingleValuedExpandInsideAnother()
+    {
+        ContractTest.RequireOptIn();
+        var id = await AnAccountWithAPrimaryContactAsync();
+
+        var page = await GetAsync($"accounts?$select=name&$filter=accountid eq {id}&$top=1&$count=true&$expand={Uri.EscapeDataString("primarycontactid($select=fullname;$expand=owninguser($select=fullname))")}");
+
+        Assert.NotNull(page["value"]!.AsArray()[0]!["primarycontactid"]!["owninguser"]);
+        Assert.Equal(1, (int)page["@odata.count"]!);
     }
 
     [Fact]

@@ -8,6 +8,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- Docs: in a query, an expand that nests a one-to-many relationship limits what Dataverse accepts
+  ([#304](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/304)). A collection with a nested expand takes no
+  `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
+  work). The README showed such a query; it now shows a retrieve of one record, which accepts every option. The client
+  leaves these rules to Dataverse, whose error (0x80060888) names them.
 - Fixed: `SetFromExcept` takes `Expression<Func<T, object?>>` selectors, so excluding a nullable reference property
   (`a => a.EmailAddress`) no longer gives a CS8603 nullable warning
   ([#302](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/302)). Callers need no change.

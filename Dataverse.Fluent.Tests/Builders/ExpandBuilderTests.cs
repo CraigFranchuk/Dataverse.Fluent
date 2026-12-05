@@ -192,14 +192,13 @@ public class ExpandBuilderTests
         await client.Query<NavAccount>()
             .Expand(a => a.Contacts, e => e
                 .Select(c => c.FullName)
-                .Top(5)
                 .Expand(c => c.Owner, o => o.Select(u => u.FullName).Expand(u => u.Unit, b => b.Select(x => x.Name)))
                 .Expand(c => c.Children, k => k.Select(c => c.FullName).Where(c => c.FullName != null)))
             .Expand(a => a.PrimaryContact, e => e.Expand("owninguser($select=fullname)"))
             .GetListAsync(Ct);
 
         Assert.Equal(
-            "contact_customer_accounts($select=fullname;$top=5;$expand=owninguser($select=fullname;$expand=businessunitid($select=name))," +
+            "contact_customer_accounts($select=fullname;$expand=owninguser($select=fullname;$expand=businessunitid($select=name))," +
             "contact_customer_contacts($select=fullname;$filter=fullname ne null))," +
             "primarycontactid($expand=owninguser($select=fullname))",
             Assert.Single(handler.Requests).QueryOption("$expand"));
@@ -215,6 +214,19 @@ public class ExpandBuilderTests
             .RetrieveAsync(Ct);
 
         Assert.Equal("contact_customer_accounts($expand=owninguser($select=fullname))", Assert.Single(handler.Requests).QueryOption("$expand"));
+    }
+
+    [Fact]
+    public async Task Retrieve_ACollectionWithANestedExpand_SendsOrderByAndTop()
+    {
+        // A retrieve accepts them; a query refuses them on a collection with a nested expand (0x80060888, checked 2026-12-05).
+        var (client, handler) = Create(new { accountid = Guid.Empty });
+
+        await client.Entity<NavAccount>(Guid.Empty)
+            .Expand(a => a.Contacts, e => e.OrderBy(c => c.FullName, descending: true).Top(1).Expand(c => c.Owner))
+            .RetrieveAsync(Ct);
+
+        Assert.Equal("contact_customer_accounts($orderby=fullname desc;$top=1;$expand=owninguser)", Assert.Single(handler.Requests).QueryOption("$expand"));
     }
 
     [Fact]

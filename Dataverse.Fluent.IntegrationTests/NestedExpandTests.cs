@@ -75,8 +75,30 @@ public class NestedExpandTests : IClassFixture<DataverseTestFixture>
         return account;
     }
 
+    // In a query, Dataverse refuses $orderby and $top on a collection with a nested expand (see ExpandContractTests); a
+    // retrieve of one record applies them.
     [Fact]
-    public async Task ANestedExpand_InACollectionWithTopAndOrderBy_ReadsTheRelatedRecordsOwner()
+    public async Task InARetrieve_ACollectionWithTopOrderByAndANestedExpand_ReadsTheFirstRecordsOwner()
+    {
+        var account = await SeedAsync();
+
+        var row = await _fixture.Client.Entity<NestAccount>(account)
+            .Select(a => a.Name)
+            .Expand(a => a.Contacts, e => e
+                .Select(c => c.FirstName)
+                .OrderBy(c => c.FirstName, descending: true)
+                .Top(1)
+                .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
+            .RetrieveAsync(Ct);
+
+        Assert.NotNull(row);
+        var contact = Assert.Single(row.Contacts!);
+        Assert.Equal("Bob", contact.FirstName);
+        Assert.False(string.IsNullOrEmpty(contact.Owner?.FullName));
+    }
+
+    [Fact]
+    public async Task InAQuery_ACollectionWithAFilterAndANestedExpand_ReadsTheRelatedRecordsOwner()
     {
         var account = await SeedAsync();
 
@@ -85,8 +107,7 @@ public class NestedExpandTests : IClassFixture<DataverseTestFixture>
             .Where(a => a.AccountId == account)
             .Expand(a => a.Contacts, e => e
                 .Select(c => c.FirstName)
-                .OrderBy(c => c.FirstName, descending: true)
-                .Top(1)
+                .Where(c => c.FirstName == "Bob")
                 .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
             .GetListAsync(Ct));
 
