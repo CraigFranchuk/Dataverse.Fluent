@@ -11,11 +11,6 @@ namespace Dataverse.Fluent.Builders;
 /// All instances use <see cref="DataverseColumnResolver"/> so that JSON property names match
 /// the names used when building URLs.
 /// </summary>
-/// <remarks>
-/// Each instance is read-only from the start. System.Text.Json caches a type's metadata only on read-only options: on
-/// options not yet used to serialize, <see cref="JsonSerializerOptions.GetTypeInfo(Type)"/> resolves the type again on
-/// every call, running <see cref="DataverseColumnResolver"/> over each property (#327).
-/// </remarks>
 internal static class JsonDefaults
 {
     private static readonly Snapshot _current = new();
@@ -41,49 +36,43 @@ internal static class JsonDefaults
     /// </summary>
     internal static JsonSerializerOptions Response => _current.Response;
 
-    internal sealed class Snapshot
+    private sealed class Snapshot
     {
-        public readonly JsonSerializerOptions CaseInsensitive = ReadOnly(new()
+        public readonly JsonSerializerOptions CaseInsensitive = new()
         {
             PropertyNameCaseInsensitive = true,
             TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
-        });
+        };
 
-        public readonly JsonSerializerOptions IgnoreNull = ReadOnly(new()
+        public readonly JsonSerializerOptions IgnoreNull = new()
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
-        });
+        };
 
-        public readonly JsonSerializerOptions EntityPayload = ReadOnly(new()
+        public readonly JsonSerializerOptions EntityPayload = new()
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             TypeInfoResolver = DataverseColumnResolver.CreateEntityWrite(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
-        });
+        };
 
-        public readonly JsonSerializerOptions PayloadSerialization = ReadOnly(new()
+        public readonly JsonSerializerOptions PayloadSerialization = new()
         {
             WriteIndented = false,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             TypeInfoResolver = DataverseColumnResolver.CreateRead(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
-        });
+        };
 
-        public readonly JsonSerializerOptions Response = ReadOnly(new()
+        public readonly JsonSerializerOptions Response = new()
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             TypeInfoResolver = DataverseColumnResolver.CreateResponse(),
             PropertyNamingPolicy = DataverseColumnResolver.ProvisionalNames
-        });
-
-        private static JsonSerializerOptions ReadOnly(JsonSerializerOptions options)
-        {
-            options.MakeReadOnly();
-            return options;
-        }
+        };
     }
 }

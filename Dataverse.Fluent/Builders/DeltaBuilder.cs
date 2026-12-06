@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders.Expressions;
 using Dataverse.Fluent.Models;
 
@@ -228,11 +229,9 @@ public sealed class DeltaBuilder<T>
         {
             ct.ThrowIfCancellationRequested();
 
-            // The first request is the query or the delta link; every later one is a next link. The page is read, and its
-            // document released, before it is returned.
-            DeltaResults<T> page;
-            using (var document = await RequestSender.ExecuteJsonDocumentAsync(_client, nextLink, headers, nextPage: followed.Count > 0, ct).ConfigureAwait(false))
-                page = DeserializeDeltaResults(document?.RootElement ?? default);
+            // The first request is the query or the delta link; every later one is a next link.
+            var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, nextLink, null, headers, nextPage: followed.Count > 0, ct).ConfigureAwait(false);
+            var page = DeserializeDeltaResults(json);
 
             yield return page;
 
@@ -302,21 +301,21 @@ public sealed class DeltaBuilder<T>
     // A deleted record in a delta response, or null for a created or changed one. Dataverse sends a deletion as
     // {"@odata.context": "...#competitors/$deletedEntity", "id": "<guid>", "reason": "deleted"} (checked 2026-11-18);
     // the OData 4.01 form {"@removed": {"reason": ...}, "@id": "..."} is read too.
-    private static EntityReference? TryReadDeleted(JsonElement record)
+    private static EntityReference? TryReadDeleted(JsonObject obj)
     {
-        if (record.TryGetProperty("@removed", out _))
-            return DataverseClient.DeserializeEntity<EntityReference>(record);
+        if (obj.TryGetPropertyValue("@removed", out _))
+            return DataverseClient.DeserializeEntity<EntityReference>(obj);
 
-        if (record.TryGetProperty("@odata.context", out var context)
-            && context.ValueKind == JsonValueKind.String
-            && context.GetString()!.EndsWith("/$deletedEntity", StringComparison.Ordinal))
+        if (obj.TryGetPropertyValue("@odata.context", out var context)
+            && context is JsonValue contextValue && contextValue.TryGetValue<string>(out var contextText)
+            && contextText.EndsWith("/$deletedEntity", StringComparison.Ordinal))
         {
             return new EntityReference
             {
-                Id = record.TryGetProperty("id", out var id) ? ValueText(id) : null,
+                Id = obj.TryGetPropertyValue("id", out var id) && id is JsonValue idValue ? idValue.ToString() : null,
                 Removed = new DeletedReference
                 {
-                    Reason = record.TryGetProperty("reason", out var reason) ? ValueText(reason) : null
+                    Reason = obj.TryGetPropertyValue("reason", out var reason) && reason is JsonValue reasonValue ? reasonValue.ToString() : null
                 }
             };
         }
@@ -324,43 +323,46 @@ public sealed class DeltaBuilder<T>
         return null;
     }
 
-    // The text of a string, number or boolean value; null for null, an object or an array.
-    private static string? ValueText(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString(),
-        JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => value.GetRawText(),
-        _ => null
-    };
-
-    // Reads a page of the change set: each record of "value" deserialized from the page's own bytes (#328).
-    private static DeltaResults<T> DeserializeDeltaResults(JsonElement response)
+    // Deserializes the response to DeltaResults<T>
+    private static DeltaResults<T> DeserializeDeltaResults(JsonObject response)
     {
         var results = new DeltaResults<T>();
-        if (response.ValueKind != JsonValueKind.Object)
-            return results;
 
-        // Created or changed records, and deleted ones
-        if (response.TryGetProperty("value", out var records) && records.ValueKind == JsonValueKind.Array)
+        // Deserialize changed/created entities from "value" array
+        if (response.TryGetPropertyValue("value", out var valueNode) && valueNode is JsonArray array)
         {
-            foreach (var record in records.EnumerateArray())
+            foreach (var item in array)
             {
-                if (record.ValueKind != JsonValueKind.Object)
-                    continue;
-
-                if (TryReadDeleted(record) is { } deletedRef)
-                    results.Deleted.Add(deletedRef);
-                else if (DataverseClient.DeserializeEntity<T>(record) is { } entity)
-                    results.Value.Add(entity);
+                if (item is JsonObject obj)
+                {
+                    if (TryReadDeleted(obj) is { } deletedRef)
+                    {
+                        results.Deleted.Add(deletedRef);
+                    }
+                    else
+                    {
+                        // Regular entity (created or modified)
+                        var entity = DataverseClient.DeserializeEntity<T>(obj);
+                        if (entity != null)
+                        {
+                            results.Value.Add(entity);
+                        }
+                    }
+                }
             }
         }
 
         // The delta link for the next query
-        if (response.TryGetProperty("@odata.deltaLink", out var deltaLink))
-            results.DeltaLink = deltaLink.GetString();
+        if (response.TryGetPropertyValue("@odata.deltaLink", out var deltaLinkNode))
+        {
+            results.DeltaLink = deltaLinkNode?.GetValue<string>();
+        }
 
         // Extract next link for pagination within the same delta set
-        if (response.TryGetProperty("@odata.nextLink", out var nextLink))
-            results.NextLink = nextLink.GetString();
+        if (response.TryGetPropertyValue("@odata.nextLink", out var nextLinkNode))
+        {
+            results.NextLink = nextLinkNode?.GetValue<string>();
+        }
 
         return results;
     }

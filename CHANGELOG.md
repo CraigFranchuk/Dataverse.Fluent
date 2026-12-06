@@ -47,25 +47,6 @@ built, with a message saying what to do. Every package has breaking changes; **[
   `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
   work). The README showed such a query; it now shows a retrieve of one record, which accepts every option. The client
   leaves these rules to Dataverse, whose error (0x80060888) names them.
-- Faster reads of a query with an expand, a delta page and `RetrieveWithMetadataAsync`
-  ([#328](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/328)). Each response was parsed into a `JsonObject`,
-  then written back to UTF-8 and parsed again to read the records. It is now parsed once, and the records are read from
-  its own bytes. A page of 5,000 records with an expand took 23 ms and allocated 16 MB; it now takes 5 ms and 2.2 MB, as
-  much as the same query without an expand. A delta page of 5,000 records went from 25 ms and 17 MB to 5 ms and 2.3 MB.
-  The warning for an expanded collection that Dataverse cut short is unchanged.
-- Less memory for a bulk write, and JSON bodies sent without a UTF-16 copy
-  ([#329](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/329)). `Bulk<T>()` held every record as a
-  `JsonObject` tree until its chunk was sent; it now holds each chunk as its UTF-8 JSON, and builds the chunk's
-  `Payload` from it when the chunk is sent. A create of 10,000 records held 22 MB when its first chunk was sent; it now
-  holds 3.8 MB. Building the tree again costs about 0.4 ms per 1,000 records. A request's JSON payload, and each part
-  of a `$batch`, is now written straight to UTF-8 instead of to a string that was then encoded again: a batch of 100
-  creates allocates 1.17 MB instead of 1.34 MB. The bodies sent are unchanged, and a request still reaches the
-  transport with its `Payload`.
-- Fixed: `Set(x => ...)` rebuilt the record type's JSON metadata on every call until the process's first `SetFrom`,
-  bulk, batch or deep insert write ([#327](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/327)). The
-  library's serializer options are now read-only from the start, so System.Text.Json resolves each type once. Five
-  `Set` calls on a 10-property model took 135 µs and allocated 146 KB; they now take about 3 µs and 7 KB. Callers need
-  no change.
 - Fixed: `SetFromExcept` takes `Expression<Func<T, object?>>` selectors, so excluding a nullable reference property
   (`a => a.EmailAddress`) no longer gives a CS8603 nullable warning
   ([#302](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/302)). Callers need no change.

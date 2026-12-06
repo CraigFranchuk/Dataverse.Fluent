@@ -1,5 +1,4 @@
-using System.Text;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 
 namespace Dataverse.Fluent.Builders;
@@ -23,27 +22,23 @@ internal static class ExpandedCollections
     /// <summary>The most related rows Dataverse returns for one record in a query for several (measured 2026-12-02).</summary>
     internal const int QueryLimit = 5000;
 
-    private static ReadOnlySpan<byte> NextLinkSuffix => "@odata.nextLink"u8;
+    private const string NextLinkSuffix = "@odata.nextLink";
 
     /// <summary>
     /// Logs a warning for each expanded collection that a page of query results holds cut short: one that has
     /// <see cref="QueryLimit"/> rows and a next link, in any record of the page.
     /// </summary>
-    public static void WarnIfCutShortInQuery(ILogger logger, string entitySet, JsonElement page)
+    public static void WarnIfCutShortInQuery(ILogger logger, string entitySet, JsonObject page)
     {
-        if (page.ValueKind != JsonValueKind.Object || !page.TryGetProperty("value", out var records)
-            || records.ValueKind != JsonValueKind.Array)
-        {
+        if (page["value"] is not JsonArray records)
             return;
-        }
 
-        // Every record of a query carries the link, so a record allocates nothing unless its collection is full.
         var cutShort = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var record in records.EnumerateArray())
+        foreach (var record in records.OfType<JsonObject>())
         {
-            if (Expanded(record, minRows: QueryLimit) is { } full)
+            foreach (var (navigation, count) in Expanded(record))
             {
-                foreach (var (navigation, _) in full)
+                if (count >= QueryLimit)
                     cutShort.Add(navigation);
             }
         }
@@ -59,9 +54,9 @@ internal static class ExpandedCollections
     }
 
     /// <summary>Logs a warning for each expanded collection of a retrieved record that Dataverse cut short.</summary>
-    public static void WarnIfCutShortInRecord(ILogger logger, string path, JsonElement record)
+    public static void WarnIfCutShortInRecord(ILogger logger, string path, JsonObject record)
     {
-        foreach (var (navigation, count) in Expanded(record, minRows: 0) ?? [])
+        foreach (var (navigation, count) in Expanded(record))
         {
             logger.LogWarning(
                 "The retrieve of {Path} expanded {Navigation}, and Dataverse returned {RowCount} related rows and left the rest " +
@@ -71,29 +66,17 @@ internal static class ExpandedCollections
         }
     }
 
-    // The expanded collections of a record that carry a next link and hold at least minRows rows inline, with the number
-    // of rows; null when there are none. Names are matched as UTF-8, and only a collection returned gets a string.
-    private static List<(string Navigation, int Count)>? Expanded(JsonElement record, int minRows)
+    // The expanded collections of a record that carry a next link, with the number of rows returned inline.
+    private static IEnumerable<(string Navigation, int Count)> Expanded(JsonObject record)
     {
-        if (record.ValueKind != JsonValueKind.Object)
-            return null;
-
-        List<(string Navigation, int Count)>? found = null;
-        foreach (var property in record.EnumerateObject())
+        foreach (var (name, _) in record)
         {
-            var name = RawPropertyName.Of(property);
-            if (name.Length <= NextLinkSuffix.Length || !name.EndsWith(NextLinkSuffix))
+            if (name.Length <= NextLinkSuffix.Length || !name.EndsWith(NextLinkSuffix, StringComparison.Ordinal))
                 continue;
 
             var navigation = name[..^NextLinkSuffix.Length];
-            if (!record.TryGetProperty(navigation, out var rows) || rows.ValueKind != JsonValueKind.Array)
-                continue;
-
-            var count = rows.GetArrayLength();
-            if (count >= minRows)
-                (found ??= []).Add((Encoding.UTF8.GetString(navigation), count));
+            if (record[navigation] is JsonArray rows)
+                yield return (navigation, rows.Count);
         }
-
-        return found;
     }
 }

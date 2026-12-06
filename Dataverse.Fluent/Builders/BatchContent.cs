@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.Json;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -81,7 +80,7 @@ internal sealed class BatchContent : MultipartContent
     internal BatchContent WithScopedHeaders(IReadOnlyDictionary<string, string> headers)
         => new(_boundary, _baseUrl, _items, RequestOptionsTransport.Combine(headers, _scopedHeaders));
 
-    private ByteArrayContent CreatePart(BatchBuilder.BatchRequest request)
+    private StringContent CreatePart(BatchBuilder.BatchRequest request)
     {
         // The multipart/HTTP grammar requires CRLF line endings. StringBuilder.AppendLine emits
         // Environment.NewLine ("\n" on Linux/containers), which produces malformed batch parts,
@@ -103,27 +102,22 @@ internal sealed class BatchContent : MultipartContent
             sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}").Append(Crlf);
 
         // GET requests (e.g., standalone retrieves) have no request body and must not declare a
-        // JSON content type. Write operations within a changeset send a JSON payload, written straight to UTF-8
-        // rather than to a string that is encoded again (#329).
-        byte[]? json = null;
+        // JSON content type. Write operations within a changeset send a JSON payload.
         if (request.Payload != null)
         {
-            json = JsonSerializer.SerializeToUtf8Bytes(request.Payload);
             sb.Append("Content-Type: application/json").Append(Crlf);
-            sb.Append(CultureInfo.InvariantCulture, $"Content-Length: {json.Length}").Append(Crlf);
+            var jsonContent = request.Payload.ToJsonString();
+            var contentLength = Encoding.UTF8.GetByteCount(jsonContent);
+            sb.Append(CultureInfo.InvariantCulture, $"Content-Length: {contentLength}").Append(Crlf);
+            sb.Append(Crlf); // Empty line between headers and body
+            sb.Append(jsonContent);
+        }
+        else
+        {
+            sb.Append(Crlf); // Empty line after headers
         }
 
-        sb.Append(Crlf); // Empty line between the headers and the body
-
-        // The request line and headers in UTF-8, as the URL may hold raw non-ASCII text, then the body.
-        var head = sb.ToString();
-        var part = new byte[Encoding.UTF8.GetByteCount(head) + (json?.Length ?? 0)];
-        var written = Encoding.UTF8.GetBytes(head, part);
-        json?.CopyTo(part, written);
-
-        // A ByteArrayContent, so the batch can be sent again after a 401 or by a retry (see
-        // DataverseAuthenticationHandler.IsReplayable).
-        var partContent = new ByteArrayContent(part);
+        var partContent = new StringContent(sb.ToString());
         partContent.Headers.ContentType = new MediaTypeHeaderValue("application/http");
         partContent.Headers.Add("Content-Transfer-Encoding", "binary");
 

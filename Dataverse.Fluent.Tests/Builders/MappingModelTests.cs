@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.Builders;
@@ -223,8 +222,7 @@ public class MappingModelTests
             ["contact_customer_accounts"] = new JsonArray(new JsonObject { ["fullname"] = "c" })
         };
 
-        using var document = JsonDocument.Parse(json.ToJsonString());
-        var account = DataverseClient.DeserializeEntity<MappedAccount>(document.RootElement)!;
+        var account = DataverseClient.DeserializeEntity<MappedAccount>(json)!;
 
         Assert.Equal("c", Assert.Single(account.Contacts!).FullName);
     }

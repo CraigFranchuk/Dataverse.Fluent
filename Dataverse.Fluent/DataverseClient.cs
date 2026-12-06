@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Azure.Core;
 using Dataverse.Fluent.Builders;
 using Dataverse.Fluent.Models;
@@ -196,20 +197,13 @@ public class DataverseClient : IDataverseClient, IDisposable
         => new(_transport, fetchXml, options ?? FetchXmlOptions.Default);
 
     /// <summary>
-    /// Centralized deserialization of one record to <typeparamref name="T"/>, read from the element's own bytes.
-    /// Returns <c>default</c> when the element is not a JSON object, or is an empty one (<c>{}</c>), as for a response
-    /// without a body.
+    /// Centralized deserialization of a <see cref="JsonObject"/> to <typeparamref name="T"/>.
+    /// Returns <c>default</c> for empty response bodies.
     /// </summary>
-    internal static T? DeserializeEntity<T>(JsonElement json)
+    internal static T? DeserializeEntity<T>(JsonObject json)
     {
-        if (json.ValueKind != JsonValueKind.Object)
+        if (json.Count == 0)
             return default;
-
-        using (var properties = json.EnumerateObject())
-        {
-            if (!properties.MoveNext())
-                return default;
-        }
 
         return json.Deserialize<T>(Builders.JsonDefaults.CaseInsensitive);
     }
@@ -220,41 +214,32 @@ public class DataverseClient : IDataverseClient, IDisposable
     private const string FormattedValueAnnotation = "OData.Community.Display.V1.FormattedValue";
 
     /// <summary>
-    /// Deserializes one record into a metadata-aware envelope, surfacing the
+    /// Deserializes a <see cref="JsonObject"/> into a metadata-aware envelope, surfacing the
     /// <c>@odata.etag</c> annotation and any formatted values without requiring the POCO to
     /// model OData annotations.
     /// </summary>
-    internal static DataverseEntityResult<T> DeserializeEntityResult<T>(JsonElement json)
+    internal static DataverseEntityResult<T> DeserializeEntityResult<T>(JsonObject json)
     {
         var entity = DeserializeEntity<T>(json);
-
-        // A response without a record (no body, or not an object) has no annotations either.
-        if (json.ValueKind != JsonValueKind.Object)
-            return new DataverseEntityResult<T>(entity, null, EmptyFormattedValues);
 
         string? etag = null;
         Dictionary<string, string>? formattedValues = null;
 
-        foreach (var property in json.EnumerateObject())
+        foreach (var property in json)
         {
-            if (property.NameEquals("@odata.etag"))
+            if (property.Key == "@odata.etag")
             {
-                etag = property.Value.GetString();
+                etag = property.Value?.GetValue<string>();
                 continue;
             }
 
-            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue". The name is made a
-            // string only for such an annotation.
-            if (!Builders.RawPropertyName.Of(property).EndsWith("@OData.Community.Display.V1.FormattedValue"u8))
-                continue;
-
-            var name = property.Name;
-            var annotationIndex = name.IndexOf('@', StringComparison.Ordinal);
+            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue".
+            var annotationIndex = property.Key.IndexOf('@');
             if (annotationIndex > 0 &&
-                name.AsSpan(annotationIndex + 1).Equals(FormattedValueAnnotation, StringComparison.Ordinal))
+                property.Key.AsSpan(annotationIndex + 1).Equals(FormattedValueAnnotation, StringComparison.Ordinal))
             {
-                var logicalName = name[..annotationIndex];
-                var value = property.Value.GetString();
+                var logicalName = property.Key[..annotationIndex];
+                var value = property.Value?.GetValue<string>();
                 if (value != null)
                 {
                     formattedValues ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

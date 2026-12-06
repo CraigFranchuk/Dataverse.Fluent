@@ -1,5 +1,5 @@
 using System.Linq.Expressions;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
@@ -261,8 +261,8 @@ public sealed class EntityReadBuilder<T>
         if (_expandClauses.Count == 0)
             return await RequestSender.ExecuteAsync<T>(_request.Client, HttpMethod.Get, url, BuildHeaders(), ct).ConfigureAwait(false);
 
-        using var document = await ReadRecordAsync(url, ct).ConfigureAwait(false);
-        return DataverseClient.DeserializeEntity<T>(document?.RootElement ?? default);
+        var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
+        return DataverseClient.DeserializeEntity<T>(json);
     }
 
     /// <summary>
@@ -295,18 +295,17 @@ public sealed class EntityReadBuilder<T>
         var url = BuildUrl();
         _request.MarkExecuted();
 
-        using var document = await ReadRecordAsync(url, ct).ConfigureAwait(false);
-        return DataverseClient.DeserializeEntityResult<T>(document?.RootElement ?? default);
+        var json = await ReadRecordAsync(url, ct).ConfigureAwait(false);
+        return DataverseClient.DeserializeEntityResult<T>(json);
     }
 
-    // Parses the record, warning when Dataverse cut an expanded collection short (see ExpandedCollections). The caller
-    // disposes the document; null when the response has no body.
-    private async Task<JsonDocument?> ReadRecordAsync(string url, CancellationToken ct)
+    // Reads the record as JSON, warning when Dataverse cut an expanded collection short (see ExpandedCollections).
+    private async Task<JsonObject> ReadRecordAsync(string url, CancellationToken ct)
     {
-        var document = await RequestSender.ExecuteJsonDocumentAsync(_request.Client, url, BuildHeaders(), nextPage: false, ct).ConfigureAwait(false);
-        if (_expandClauses.Count > 0 && document is not null)
-            ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, document.RootElement);
-        return document;
+        var json = await RequestSender.ExecuteJsonAsync(_request.Client, HttpMethod.Get, url, null, BuildHeaders(), ct).ConfigureAwait(false);
+        if (_expandClauses.Count > 0)
+            ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, json);
+        return json;
     }
 
     private string BuildUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);

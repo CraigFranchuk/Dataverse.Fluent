@@ -1,11 +1,9 @@
-using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -66,10 +64,6 @@ internal static class EntityPayload
     // Options that write a value with one property's converter, built once per converter.
     private static readonly ConditionalWeakTable<JsonConverter, JsonSerializerOptions> ConverterOptions = new();
 
-    // The payload property of each record type and property name that has a converter of its own, or null: found once,
-    // not by a scan of the type's properties on every Set.
-    private static readonly ConcurrentDictionary<(Type EntityType, string Property), JsonPropertyInfo?> PropertiesWithConverters = new();
-
     /// <summary>
     /// Serializes <paramref name="value"/> as the <c>[JsonConverter]</c> on <paramref name="property"/> writes it, so
     /// <c>Set(x =&gt; x.Property, value)</c> sends what <c>SetFrom</c> sends. Returns <see langword="false"/> when the
@@ -81,11 +75,8 @@ internal static class EntityPayload
         if (value is null)
             return false;
 
-        var info = PropertiesWithConverters.GetOrAdd((entityType, property.Name), static key =>
-            JsonDefaults.EntityPayload.GetTypeInfo(key.EntityType).Properties
-                .FirstOrDefault(p => p.AttributeProvider is PropertyInfo candidate && candidate.Name == key.Property) is { CustomConverter: not null } found
-                ? found
-                : null);
+        var info = JsonDefaults.EntityPayload.GetTypeInfo(entityType).Properties
+            .FirstOrDefault(p => p.AttributeProvider is PropertyInfo candidate && candidate.Name == property.Name);
         if (info?.CustomConverter is not { } converter)
             return false;
 

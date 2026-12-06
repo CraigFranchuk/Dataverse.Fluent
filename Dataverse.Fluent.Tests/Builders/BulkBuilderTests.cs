@@ -539,61 +539,6 @@ public class BulkBuilderTests
         Assert.Equal([id], result.Ids);
     }
 
-    [Theory]
-    [InlineData("Create")]
-    [InlineData("Update")]
-    [InlineData("Upsert")]
-    [InlineData("UpsertByAlternateKey")]
-    public async Task OverHttp_EachChunkSendsTheSameJson_AsWhenTheRecordsWereHeldAsTrees(string operation)
-    {
-        // The records are held as UTF-8 until their chunk is sent (#329). The body is the JSON that was sent before:
-        // properties in the same order, numbers with their own text, text escaped by the same encoder.
-        var handler = new TestHttpMessageHandler();
-        for (var i = 0; i < 2; i++)
-            handler.AddJsonResponse(_ => true, new { Ids = new[] { Guid.NewGuid() } });
-        using var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
-        var contactId = Guid.Parse("c0000000-0000-0000-0000-000000000001");
-        var ids = new[] { Guid.Parse("a0000000-0000-0000-0000-000000000001"), Guid.Parse("a0000000-0000-0000-0000-000000000002") };
-        List<BulkAccount> records =
-        [
-            new() { AccountId = ids[0], Name = "Café <b> \"one\"", AccountNumber = "A-1", Revenue = 10.50m, PrimaryContactId = contactId },
-            new() { AccountId = ids[1], Name = "Two", AccountNumber = "A 2", Revenue = 1000m },
-        ];
-        var builder = client.Bulk<BulkAccount>().ChunkSize(1);
-        var ct = TestContext.Current.CancellationToken;
-
-        var result = operation switch
-        {
-            "Create" => await builder.CreateAsync(records, ct),
-            "Update" => await builder.UpdateAsync(records, a => a.AccountId, ct),
-            "Upsert" => await builder.UpsertAsync(records, a => a.AccountId, ct),
-            _ => await builder.UpsertByAlternateKeyAsync(records, a => a.AccountNumber, ct),
-        };
-
-        const string Type = "\"@odata.type\":\"Microsoft.Dynamics.CRM.account\"";
-        string[] expected = operation switch
-        {
-            "Create" =>
-            [
-                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","accountnumber":"A-1","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})"}]}""",
-                $$"""{"Targets":[{{{Type}},"name":"Two","accountnumber":"A 2","revenue":1000}]}""",
-            ],
-            "UpsertByAlternateKey" =>
-            [
-                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})","@odata.id":"accounts(accountnumber='A-1')"}]}""",
-                $$"""{"Targets":[{{{Type}},"name":"Two","revenue":1000,"@odata.id":"accounts(accountnumber='A%202')"}]}""",
-            ],
-            _ =>
-            [
-                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","accountnumber":"A-1","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})","accountid":"{{ids[0]}}"}]}""",
-                $$"""{"Targets":[{{{Type}},"name":"Two","accountnumber":"A 2","revenue":1000,"accountid":"{{ids[1]}}"}]}""",
-            ],
-        };
-        Assert.True(result.AllSucceeded);
-        Assert.Equal(expected, handler.Requests.Select(r => r.Body));
-        Assert.All(handler.Requests, r => Assert.Equal("application/json; charset=utf-8", r.Header("Content-Type")));
-    }
-
     // ────────── Serialization and ID count (#162) ──────────
 
     [Fact]
