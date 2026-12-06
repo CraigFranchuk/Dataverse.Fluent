@@ -14,6 +14,7 @@ public class DataverseTestFixture : IAsyncLifetime
     private DataverseClient? _client;
     private DataverseHttpTransport? _http;
     private RecordTrackingTransport? _tracking;
+    private readonly RunTotals _totals = new();
     private readonly DataverseTestConfiguration _config;
     private IConfidentialClientApplication? _confidentialApp;
     private IPublicClientApplication? _publicApp;
@@ -43,7 +44,7 @@ public class DataverseTestFixture : IAsyncLifetime
         };
 
         TokenProvider = tokenProvider;
-        _http = new DataverseHttpTransport(new DataverseClientOptions { BaseUrl = _config.BaseUrl, TokenProvider = tokenProvider });
+        _http = new DataverseHttpTransport(new DataverseClientOptions { BaseUrl = _config.BaseUrl, TokenProvider = tokenProvider }, logger: _totals);
         _tracking = new RecordTrackingTransport(_http);
         _client = new DataverseClient(_tracking);
 
@@ -111,6 +112,9 @@ public class DataverseTestFixture : IAsyncLifetime
         }
         finally
         {
+            // After the cleanup, so its requests are in the totals too.
+            _totals.Print();
+            _totals.Dispose();
             _client?.Dispose();
             _http?.Dispose();
         }

@@ -88,7 +88,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
 
         if (httpClient is null)
         {
-            _httpClient = CreateHttpClient(options.Resilience, tokens, primaryHandler);
+            _httpClient = CreateHttpClient(options.Resilience, tokens, primaryHandler, _logger);
             _ownsHttpClient = true;
         }
         else
@@ -117,7 +117,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
     }
 
     // Builds the same pipeline as the DI registration: resilience (outer) → authentication → transport.
-    internal static HttpClient CreateHttpClient(DataverseResilienceOptions resilience, DataverseTokenProvider tokens, HttpMessageHandler? primaryHandler)
+    internal static HttpClient CreateHttpClient(DataverseResilienceOptions resilience, DataverseTokenProvider tokens, HttpMessageHandler? primaryHandler, ILogger? logger = null)
     {
         HttpMessageHandler handler = new DataverseAuthenticationHandler(tokens)
         {
@@ -127,7 +127,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
         if (resilience.Enabled)
         {
             var pipeline = new ResiliencePipelineBuilder<HttpResponseMessage>();
-            DataverseResiliencePipeline.Configure(pipeline, resilience);
+            DataverseResiliencePipeline.Configure(pipeline, resilience, logger);
             handler = new ResilienceHandler(pipeline.Build()) { InnerHandler = handler };
         }
 

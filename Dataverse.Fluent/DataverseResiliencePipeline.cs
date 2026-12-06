@@ -1,6 +1,8 @@
 using System.Net;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Polly;
+using Polly.Retry;
 
 namespace Dataverse.Fluent;
 
@@ -11,12 +13,17 @@ namespace Dataverse.Fluent;
 /// </summary>
 /// <remarks>
 /// Strategy order, outermost first: total timeout → retry → circuit breaker → per-attempt timeout.
+/// <para>
+/// A retry is counted in <c>dataverse.client.retries</c> and logged as a warning with the wait before the next
+/// attempt (#339). Without that, a request Dataverse throttled looks like one slow request: the transport times the
+/// whole send, the waits included.
+/// </para>
 /// </remarks>
 internal static class DataverseResiliencePipeline
 {
     internal const string PipelineName = "dataverse";
 
-    internal static void Configure(ResiliencePipelineBuilder<HttpResponseMessage> builder, DataverseResilienceOptions options)
+    internal static void Configure(ResiliencePipelineBuilder<HttpResponseMessage> builder, DataverseResilienceOptions options, ILogger? logger = null)
     {
         if (!options.Enabled)
             return;
@@ -37,7 +44,12 @@ internal static class DataverseResiliencePipeline
                 UseJitter = true,
                 // Service-protection responses carry Retry-After; the server-specified delay wins.
                 ShouldRetryAfterHeader = true,
-                ShouldHandle = args => ValueTask.FromResult(ShouldRetry(args.Outcome, args.Context.GetRequestMessage()))
+                ShouldHandle = args => ValueTask.FromResult(ShouldRetry(args.Outcome, args.Context.GetRequestMessage())),
+                OnRetry = args =>
+                {
+                    ReportRetry(logger, options.MaxRetryAttempts, args);
+                    return default;
+                }
             });
         }
 
@@ -51,6 +63,38 @@ internal static class DataverseResiliencePipeline
             Name = "AttemptTimeout",
             Timeout = options.AttemptTimeout
         });
+    }
+
+    // Counts and logs an attempt that failed and is about to be sent again. The delay is the wait before the next
+    // attempt: the Retry-After of the response when it has one, otherwise the backoff.
+    private static void ReportRetry(ILogger? logger, int maxRetryAttempts, OnRetryArguments<HttpResponseMessage> args)
+    {
+        var request = args.Context.GetRequestMessage();
+        var method = request?.Method.Method ?? "unknown";
+        var methodTag = new KeyValuePair<string, object?>("http.request.method", method);
+
+        string reason;
+        if (args.Outcome.Result is { } response)
+        {
+            var statusCode = (int)response.StatusCode;
+            reason = $"HTTP {statusCode}";
+            DataverseTelemetry.RetryCount.Add(1, methodTag, new KeyValuePair<string, object?>("http.response.status_code", statusCode));
+        }
+        else
+        {
+            var errorType = args.Outcome.Exception?.GetType().FullName ?? "unknown";
+            reason = errorType;
+            DataverseTelemetry.RetryCount.Add(1, methodTag, new KeyValuePair<string, object?>("error.type", errorType));
+        }
+
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+            return;
+
+        // Only the path: a query string carries $filter values, which can be personal data.
+        var url = request?.RequestUri is { IsAbsoluteUri: true } uri ? uri.GetLeftPart(UriPartial.Path) : request?.RequestUri?.ToString();
+        logger.LogWarning(
+            "Dataverse request retried: {Method} {Url} failed with {Reason} on attempt {Attempt} of {MaxAttempts}; waiting {DelayMs} ms before the next",
+            method, url, reason, args.AttemptNumber + 1, maxRetryAttempts + 1, (long)args.RetryDelay.TotalMilliseconds);
     }
 
     /// <summary>

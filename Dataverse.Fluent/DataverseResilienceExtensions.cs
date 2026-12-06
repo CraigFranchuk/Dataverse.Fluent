@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 
 namespace Dataverse.Fluent;
 
@@ -57,7 +58,10 @@ public static class DataverseResilienceExtensions
         var options = new DataverseResilienceOptions();
         configure?.Invoke(options);
         if (options.Enabled)
-            builder.AddResilienceHandler(DataverseResiliencePipeline.PipelineName, pipeline => DataverseResiliencePipeline.Configure(pipeline, options));
+        {
+            builder.AddResilienceHandler(DataverseResiliencePipeline.PipelineName, (pipeline, context) =>
+                DataverseResiliencePipeline.Configure(pipeline, options, context.ServiceProvider.GetService<ILogger<DataverseClient>>()));
+        }
 
         return builder;
     }
