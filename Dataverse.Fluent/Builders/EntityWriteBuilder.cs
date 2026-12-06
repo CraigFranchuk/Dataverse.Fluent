@@ -423,13 +423,24 @@ public sealed class EntityWriteBuilder<T>
 
         if (serialized is JsonObject obj)
         {
-            foreach (var prop in obj)
+            // The serialized record is not used again, so its values are moved into the payload, not copied (#334).
+            // A value belongs to one object at a time: clearing the record frees them all.
+            KeyValuePair<string, JsonNode?>[] properties = [.. obj];
+            obj.Clear();
+
+            foreach (var prop in properties)
             {
                 if (exclude?.Contains(prop.Key) == true || _explicitProperties.Contains(prop.Key))
                     continue;
 
-                _payload[prop.Key] = prop.Value?.DeepClone();
-                _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(prop.Key, StringComparer.Ordinal));
+                _payload[prop.Key] = prop.Value;
+
+                // Almost always empty; the name is declared here so that nothing is allocated when it is.
+                if (_unwritable.Count > 0)
+                {
+                    var written = prop.Key;
+                    _unwritable.RemoveAll(u => u.Member.WriteNames.Contains(written, StringComparer.Ordinal));
+                }
 
                 if (excludeReadOnly)
                     _setFromProperties.Add(prop.Key);

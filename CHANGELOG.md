@@ -23,6 +23,10 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- `SetFrom` moves the values of the serialized record into the request's payload, where it copied each one
+  ([#334](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/334)). A create with `SetFrom` allocates 12.4 KB
+  where it allocated 14.5 KB (BenchmarkDotNet, .NET 10, Arm64, over a fake HTTP handler). The payload is the same. No
+  public API change.
 - A `$batch` response is parsed without copying each part
   ([#333](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/333)). The response was read into one string,
   split into a copy of every part, and each part's headers were split into lines several times. It is now read as the

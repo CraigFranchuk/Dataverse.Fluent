@@ -336,4 +336,51 @@ public class EntityBuilderSetFromTests
 
         Assert.Equal(["name"], sent);
     }
+
+    // SetFrom moves the values of the serialized record into the payload (#334): they are the values the record
+    // serializes to, in its order, and the record can be copied from again.
+
+    private static DataverseClient Client()
+        => new("https://test.crm.dynamics.com/api/data/v9.2", () => Task.FromResult("t"), new HttpClient(new TestHttpMessageHandler()));
+
+    [Fact]
+    public void SetFrom_WritesWhatTheRecordSerializesTo_InItsOrder()
+    {
+        var record = Sample();
+        var expected = JsonSerializer.SerializeToNode(record, JsonDefaults.EntityPayload)!.ToJsonString();
+
+        var payload = Client().Entity<ReadOnlyRulesAccount>().SetFrom(record, excludeReadOnly: false).ToCreateRequest().Payload!;
+
+        Assert.Equal(expected, payload.ToJsonString());
+    }
+
+    [Fact]
+    public void SetFrom_OfOneRecordTwice_WritesTheSamePayloadEachTime()
+    {
+        var client = Client();
+        var record = Sample();
+
+        var first = client.Entity<ReadOnlyRulesAccount>().SetFrom(record).ToCreateRequest().Payload!;
+        var onOneBuilder = client.Entity<ReadOnlyRulesAccount>().SetFrom(record).SetFrom(record).ToCreateRequest().Payload!;
+
+        // Changing one request does not reach the other, or the record.
+        first["name"] = "changed";
+        var second = client.Entity<ReadOnlyRulesAccount>().SetFrom(record).ToCreateRequest().Payload!;
+
+        Assert.Equal("Contoso", (string?)second["name"]);
+        Assert.Equal(second.ToJsonString(), onOneBuilder.ToJsonString());
+        Assert.Equal("Contoso", record.Name);
+    }
+
+    [Fact]
+    public void SetFrom_WithSetBeforeAndAfter_AndAnExclusion_WritesEachValueOnce()
+    {
+        var payload = Client().Entity<ReadOnlyRulesAccount>()
+            .Set("revenue", 5m)
+            .SetFromExcept(Sample(), x => x.AccountNumber!)
+            .Set("name", "Explicit")
+            .ToCreateRequest().Payload!;
+
+        Assert.Equal("""{"revenue":5,"name":"Explicit"}""", payload.ToJsonString());
+    }
 }
