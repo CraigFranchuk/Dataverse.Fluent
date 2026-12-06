@@ -23,6 +23,13 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- A `$batch` response is parsed without copying each part
+  ([#333](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/333)). The response was read into one string,
+  split into a copy of every part, and each part's headers were split into lines several times. It is now read as the
+  UTF-8 it arrives as and parsed by position, and the only text created is what a result keeps: its body and its
+  headers. A batch of 1000 creates went from 16.1 ms and 16.6 MB allocated to 4.1 ms and 6.2 MB, and one of 1000
+  retrieves with a 1 MB response from 15.6 ms and 17.8 MB to 7.6 ms and 6.3 MB (BenchmarkDotNet short job, .NET 10,
+  Arm64, over a fake HTTP handler; the times are rough). The results are the same. No public API change.
 - A bulk operation sends each request's body as it was written
   ([#336](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/336)). Since #329 a chunk's JSON was written to
   UTF-8, parsed again when the chunk was sent, and written a second time by the HTTP transport. The request now
