@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -81,13 +82,20 @@ internal sealed class BatchContent : MultipartContent
     internal BatchContent WithScopedHeaders(IReadOnlyDictionary<string, string> headers)
         => new(_boundary, _baseUrl, _items, RequestOptionsTransport.Combine(headers, _scopedHeaders));
 
+    // The buffers a part is written in, used again for each part while the batch is built.
+    private readonly ArrayBufferWriter<byte> _partBuffer = new(512);
+    private readonly ArrayBufferWriter<byte> _jsonBuffer = new(512);
+    private Utf8JsonWriter? _jsonWriter;
+
     private ByteArrayContent CreatePart(BatchBuilder.BatchRequest request)
     {
-        // The multipart/HTTP grammar requires CRLF line endings. StringBuilder.AppendLine emits
-        // Environment.NewLine ("\n" on Linux/containers), which produces malformed batch parts,
-        // so line breaks are written explicitly as "\r\n".
-        const string Crlf = "\r\n";
-        var sb = new StringBuilder();
+        // The request line, the headers and the body are written as UTF-8 into one buffer, and the part is one copy of
+        // it: as a string first, each part was copied twice more (#337). The URL may hold raw non-ASCII text.
+        //
+        // The multipart/HTTP grammar requires CRLF line endings, so they are written explicitly, never as
+        // Environment.NewLine ("\n" on Linux and in containers).
+        var part = _partBuffer;
+        part.ResetWrittenCount();
 
         // HTTP request line. The URL is resolved as the transport resolves a direct request's, so a rooted URL that
         // already holds the API path (/api/data/v9.2/accounts) does not get it twice.
@@ -97,33 +105,49 @@ internal sealed class BatchContent : MultipartContent
         // (%20, + and %C3%A9 all found the same record), so a URL that works as a direct request works here. Encoding
         // it here would instead double-encode a URL the caller had already encoded. A raw '#' starts a fragment, as
         // it does in a direct request.
-        sb.Append(CultureInfo.InvariantCulture, $"{request.Method} {_baseUrl}/{RequestUrl.ToRelative(_baseUrl, request.RelativeUrl)} HTTP/1.1").Append(Crlf);
+        Write(part, request.Method.ToString());
+        part.Write(" "u8);
+        Write(part, _baseUrl);
+        part.Write("/"u8);
+        Write(part, RequestUrl.ToRelative(_baseUrl, request.RelativeUrl));
+        part.Write(" HTTP/1.1\r\n"u8);
 
         foreach (var (name, value) in PartHeaders(request))
-            sb.Append(CultureInfo.InvariantCulture, $"{name}: {value}").Append(Crlf);
+        {
+            Write(part, name);
+            part.Write(": "u8);
+            Write(part, value);
+            part.Write("\r\n"u8);
+        }
 
         // GET requests (e.g., standalone retrieves) have no request body and must not declare a
         // JSON content type. Write operations within a changeset send a JSON payload, written straight to UTF-8
-        // rather than to a string that is encoded again (#329).
-        byte[]? json = null;
+        // rather than to a string that is encoded again (#329). It is written first, as its length is a header.
+        ReadOnlySpan<byte> json = default;
         if (request.Payload != null)
         {
-            json = JsonSerializer.SerializeToUtf8Bytes(request.Payload);
-            sb.Append("Content-Type: application/json").Append(Crlf);
-            sb.Append(CultureInfo.InvariantCulture, $"Content-Length: {json.Length}").Append(Crlf);
+            _jsonBuffer.ResetWrittenCount();
+            if (_jsonWriter is null)
+                _jsonWriter = new Utf8JsonWriter(_jsonBuffer);
+            else
+                _jsonWriter.Reset(_jsonBuffer);
+
+            request.Payload.WriteTo(_jsonWriter);
+            _jsonWriter.Flush();
+            json = _jsonBuffer.WrittenSpan;
+
+            part.Write("Content-Type: application/json\r\nContent-Length: "u8);
+            json.Length.TryFormat(part.GetSpan(11), out var digits, default, CultureInfo.InvariantCulture);
+            part.Advance(digits);
+            part.Write("\r\n"u8);
         }
 
-        sb.Append(Crlf); // Empty line between the headers and the body
-
-        // The request line and headers in UTF-8, as the URL may hold raw non-ASCII text, then the body.
-        var head = sb.ToString();
-        var part = new byte[Encoding.UTF8.GetByteCount(head) + (json?.Length ?? 0)];
-        var written = Encoding.UTF8.GetBytes(head, part);
-        json?.CopyTo(part, written);
+        part.Write("\r\n"u8); // Empty line between the headers and the body
+        part.Write(json);
 
         // A ByteArrayContent, so the batch can be sent again after a 401 or by a retry (see
         // DataverseAuthenticationHandler.IsReplayable).
-        var partContent = new ByteArrayContent(part);
+        var partContent = new ByteArrayContent(part.WrittenSpan.ToArray());
         partContent.Headers.ContentType = new MediaTypeHeaderValue("application/http");
         partContent.Headers.Add("Content-Transfer-Encoding", "binary");
 
@@ -133,6 +157,8 @@ internal sealed class BatchContent : MultipartContent
 
         return partContent;
     }
+
+    private static void Write(ArrayBufferWriter<byte> buffer, string text) => Encoding.UTF8.GetBytes(text, buffer);
 
     // The headers of one part: the scoped headers from WithOptions, then the operation's own, which take precedence.
     private IEnumerable<KeyValuePair<string, string>> PartHeaders(BatchBuilder.BatchRequest request)

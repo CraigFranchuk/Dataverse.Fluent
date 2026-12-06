@@ -23,6 +23,11 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- A `$batch` request's parts are written as UTF-8 into buffers used again for each part
+  ([#337](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/337)). Each part's request line and headers were
+  built as a string and its payload as an array of its own, then both were copied into the part. A batch of 1000
+  creates allocates 4.6 MB where it allocated 6.2 MB, and 6.1 MB where it allocated 9.4 MB through `WithOptions`
+  (BenchmarkDotNet, .NET 10, Arm64, over a fake HTTP handler). What is sent is the same. No public API change.
 - `SetFrom` moves the values of the serialized record into the request's payload, where it copied each one
   ([#334](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/334)). A create with `SetFrom` allocates 12.4 KB
   where it allocated 14.5 KB (BenchmarkDotNet, .NET 10, Arm64, over a fake HTTP handler). The payload is the same. No
