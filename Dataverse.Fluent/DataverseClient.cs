@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Azure.Core;
 using Dataverse.Fluent.Builders;
@@ -214,10 +215,8 @@ public class DataverseClient : IDataverseClient, IDisposable
         return json.Deserialize<T>(Builders.JsonDefaults.CaseInsensitive);
     }
 
-    /// <summary>
-    /// The OData annotation name used by Dataverse to surface display/formatted values.
-    /// </summary>
-    private const string FormattedValueAnnotation = "OData.Community.Display.V1.FormattedValue";
+    // The end of a formatted value's property name, "@OData.Community.Display.V1.FormattedValue", in UTF-8.
+    private static readonly byte[] FormattedValueSuffix = Encoding.UTF8.GetBytes("@" + ODataPaging.FormattedValueAnnotation);
 
     /// <summary>
     /// Deserializes one record into a metadata-aware envelope, surfacing the
@@ -243,23 +242,21 @@ public class DataverseClient : IDataverseClient, IDisposable
                 continue;
             }
 
-            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue". The name is made a
-            // string only for such an annotation.
-            if (!Builders.RawPropertyName.Of(property).EndsWith("@OData.Community.Display.V1.FormattedValue"u8))
+            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue". The name is matched as
+            // UTF-8, and only the logical name of such an annotation is made a string.
+            var name = Builders.RawPropertyName.Of(property);
+            if (!name.EndsWith(FormattedValueSuffix))
                 continue;
 
-            var name = property.Name;
-            var annotationIndex = name.IndexOf('@', StringComparison.Ordinal);
-            if (annotationIndex > 0 &&
-                name.AsSpan(annotationIndex + 1).Equals(FormattedValueAnnotation, StringComparison.Ordinal))
+            var logicalName = name[..^FormattedValueSuffix.Length];
+            if (logicalName.IsEmpty || logicalName.Contains((byte)'@'))
+                continue;
+
+            var value = property.Value.GetString();
+            if (value != null)
             {
-                var logicalName = name[..annotationIndex];
-                var value = property.Value.GetString();
-                if (value != null)
-                {
-                    formattedValues ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    formattedValues[logicalName] = value;
-                }
+                formattedValues ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                formattedValues[Encoding.UTF8.GetString(logicalName)] = value;
             }
         }
 

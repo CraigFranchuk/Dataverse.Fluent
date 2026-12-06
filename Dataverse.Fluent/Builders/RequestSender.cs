@@ -75,18 +75,10 @@ internal static class RequestSender
         => NeedsBatch(transport, request, nextPage) ? SendInBatchAsync(transport, request, ct) : transport.SendAsync(request, ct);
 
     /// <summary>Sends a request and returns its body as a <see cref="JsonObject"/> (empty when there is no body).</summary>
-    public static Task<JsonObject> ExecuteJsonAsync(IDataverseTransport transport, HttpMethod method, string url,
-        JsonObject? payload, IDictionary<string, string>? headers, CancellationToken ct)
-        => ExecuteJsonAsync(transport, method, url, payload, headers, nextPage: false, ct);
-
-    /// <summary>
-    /// Sends a request and returns its body as a <see cref="JsonObject"/> (empty when there is no body). With
-    /// <c>nextPage</c>, it fetches a page after a query's first (see <see cref="SendAsync(IDataverseTransport, DataverseRequest, bool, CancellationToken)"/>).
-    /// </summary>
     public static async Task<JsonObject> ExecuteJsonAsync(IDataverseTransport transport, HttpMethod method, string url,
-        JsonObject? payload, IDictionary<string, string>? headers, bool nextPage, CancellationToken ct)
+        JsonObject? payload, IDictionary<string, string>? headers, CancellationToken ct)
     {
-        using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), nextPage, ct).ConfigureAwait(false);
+        using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), nextPage: false, ct).ConfigureAwait(false);
         return await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
     }
 

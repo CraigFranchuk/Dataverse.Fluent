@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -255,26 +256,40 @@ public sealed class BulkBuilder<T> where T : class
     // The trees of a chunk's records are written to the chunk's UTF-8 body, {"Targets":[...]}, and dropped: only the
     // bodies are held until their chunk is sent. A tree takes several times the memory of its JSON (#329). The body is
     // written with the options the HTTP transport writes a payload with, so it is the JSON that was sent before.
+    //
+    // Each record is written to the body as soon as its tree is built, so one tree is held at a time, and a record that
+    // cannot be written is named by its index like one that cannot be built (#337).
     private byte[][] BuildChunks(List<T> items, Func<T, int, JsonObject> buildTarget)
     {
         var chunks = new byte[(items.Count + _chunkSize - 1) / _chunkSize][];
+        var body = new ArrayBufferWriter<byte>();
+        var writerOptions = new JsonWriterOptions { Encoder = JsonDefaults.PayloadSerialization.Encoder };
         for (var chunk = 0; chunk < chunks.Length; chunk++)
         {
-            var targets = new JsonArray();
-            var end = Math.Min(items.Count, (chunk + 1) * _chunkSize);
-            for (var i = chunk * _chunkSize; i < end; i++)
+            body.ResetWrittenCount();
+            using (var writer = new Utf8JsonWriter(body, writerOptions))
             {
-                try
+                writer.WriteStartObject();
+                writer.WriteStartArray("Targets");
+
+                var end = Math.Min(items.Count, (chunk + 1) * _chunkSize);
+                for (var i = chunk * _chunkSize; i < end; i++)
                 {
-                    targets.Add(buildTarget(items[i], i));
+                    try
+                    {
+                        buildTarget(items[i], i).WriteTo(writer, JsonDefaults.PayloadSerialization);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new ArgumentException($"The record at index {i} cannot be serialized: {ex.Message}", ex);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    throw new ArgumentException($"The record at index {i} cannot be serialized: {ex.Message}", ex);
-                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
             }
 
-            chunks[chunk] = JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["Targets"] = targets }, JsonDefaults.PayloadSerialization);
+            chunks[chunk] = body.WrittenSpan.ToArray();
         }
 
         return chunks;
