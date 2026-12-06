@@ -15,6 +15,25 @@ The unit tests need no Dataverse environment and run on .NET 10 and .NET 11; ins
 `-f net10.0`. The integration tests run against a live environment; see the
 [integration test README](Dataverse.Fluent.IntegrationTests/README.md).
 
+## Benchmarks
+
+`Dataverse.Fluent.Benchmarks` measures the library with BenchmarkDotNet. Its `EndToEnd` benchmarks send a request and
+read the response over a fake HTTP handler, so they need no Dataverse environment. CI builds the project and does not
+run it: run it yourself, before and after, for a change made for performance or one that touches serialization, reading
+responses, `$batch` or bulk operations.
+
+```bash
+cd Dataverse.Fluent.Benchmarks
+dotnet run -c Release -- --filter "*EndToEnd*"              # every end-to-end benchmark
+dotnet run -c Release -- --filter "*QueryBenchmarks*"       # one class
+dotnet run -c Release -- --filter "*EndToEnd*" --job short  # quicker, less precise
+dotnet run -c Release -- bulk-heap                          # heap a bulk create holds, which is not a benchmark
+```
+
+Put both result tables in the pull request. Compare the **Allocated** column first: it is the same on every machine,
+while the times are not. [BASELINE.md](Dataverse.Fluent.Benchmarks/BASELINE.md) holds the last recorded results;
+replace it when a change moves them on purpose.
+
 ## Conventions
 
 - **Warnings are errors** in the library projects, with the recommended .NET analyzers enabled. Fix a warning rather
