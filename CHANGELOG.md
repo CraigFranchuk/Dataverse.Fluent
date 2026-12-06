@@ -23,6 +23,13 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- A bulk operation sends each request's body as it was written
+  ([#336](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/336)). Since #329 a chunk's JSON was written to
+  UTF-8, parsed again when the chunk was sent, and written a second time by the HTTP transport. The request now
+  carries the bytes and `DataverseHttpTransport` sends them as they are. A bulk create of 10,000 records in requests
+  of 1000 went from 51.8 ms and 82.5 MB allocated to 35.4 ms and 63.9 MB (BenchmarkDotNet, .NET 10, Arm64, over a
+  fake HTTP handler). Nothing changes for a custom transport or a test: `DataverseRequest.Payload` still returns the
+  body as a `JsonObject`, built when it is first read, and a change made to it is what is sent. No public API change.
 - Retries are visible ([#339](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/339)). The `Dataverse.Fluent`
   meter has a new counter, `dataverse.client.retries`: one for each attempt the resilience pipeline sent again,
   tagged with `http.request.method` and either `http.response.status_code` or `error.type`. Each retry is also logged

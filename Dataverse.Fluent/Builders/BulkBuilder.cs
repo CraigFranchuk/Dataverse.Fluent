@@ -406,13 +406,11 @@ public sealed class BulkBuilder<T> where T : class
             var (start, count) = Bounds(chunk);
             try
             {
-                // The chunk's tree is built only now, from its body, and the array stops holding the body: the records
-                // are held as trees only while their chunk is in flight (#329). The tree reads the body as it is, so
-                // the request sends the same JSON, property order and number text included.
-                var payload = JsonNode.Parse(chunks[chunk]!)!.AsObject();
+                // The request takes the chunk's body as it was written, and the array stops holding it (#329). The HTTP
+                // transport sends those bytes; a tree is built from them only if a transport reads the Payload (#336).
+                var request = DataverseRequest.WithUtf8Payload(HttpMethod.Post, url, chunks[chunk]!);
                 chunks[chunk] = null;
 
-                var request = new DataverseRequest(HttpMethod.Post, url) { Payload = payload };
                 using var response = await _transport.SendAsync(request, ct).ConfigureAwait(false);
 
                 // Dataverse has applied the chunk, so its IDs are read even when the token is cancelled meanwhile:

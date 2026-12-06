@@ -169,10 +169,12 @@ internal sealed class RequestOptionsTransport : IDataverseTransport
         // Copies every member of DataverseRequest.
         var scoped = new DataverseRequest(request.Method, request.Url)
         {
-            Payload = request.Payload,
             // Most option headers apply to a batch's operations only when written in each part (see BatchContent).
             Content = request.Content is BatchContent batch ? batch.WithScopedHeaders(Headers) : request.Content
         };
+
+        // The body in the form it is held in: one already written as UTF-8 is not made a tree here (#336).
+        request.CopyPayloadTo(scoped);
 
         foreach (var (name, value) in Combine(Headers, request.Headers))
             scoped.Headers[name] = value;
