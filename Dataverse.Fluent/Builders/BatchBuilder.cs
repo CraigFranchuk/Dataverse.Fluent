@@ -1,7 +1,7 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Builders;
@@ -14,7 +14,7 @@ namespace Dataverse.Fluent.Builders;
 /// <see cref="ExecuteAsync"/> marks the builder as consumed: a second call, and any operation added afterwards,
 /// throws <see cref="InvalidOperationException"/>.
 /// </remarks>
-public sealed partial class BatchBuilder
+public sealed class BatchBuilder
 {
     /// <summary>
     /// The most operations Dataverse accepts in one batch, counting those inside changesets.
@@ -488,23 +488,24 @@ public sealed partial class BatchBuilder
             batchRequest.Headers["Prefer"] = "odata.continue-on-error";
         }
 
-        string responseBody;
+        // The response is read as UTF-8 and parsed as it is: as a string it is twice the size (#333).
+        ReadOnlyMemory<byte> responseBody;
         string? boundary;
         try
         {
             using var response = await _client.SendAsync(batchRequest, ct).ConfigureAwait(false);
 
-            responseBody = await response.ReadStringAsync(ct).ConfigureAwait(false);
+            responseBody = await response.ReadUtf8Async(ct).ConfigureAwait(false);
             boundary = response.Message.Content.Headers.ContentType?.Parameters
                 .FirstOrDefault(p => p.Name == "boundary")?.Value?.Trim('"')
-                ?? ExtractBoundaryFromBody(responseBody);
+                ?? BatchResponseParser.BoundaryOfFirstLine(responseBody.Span);
         }
-        catch (DataverseException ex) when (ExtractBoundaryFromBody(ex.RawResponse) is { } errorBoundary)
+        catch (DataverseException ex) when (BatchResponseParser.BoundaryOfFirstLine(ex.RawResponse) is { } errorBoundary)
         {
             // When an operation fails without continue-on-error, Dataverse returns the whole batch with a
             // non-success status but still sends the multipart body, which carries each operation's error.
             // Only an error body that is not multipart (a failure of the batch itself) is rethrown.
-            responseBody = ex.RawResponse;
+            responseBody = Encoding.UTF8.GetBytes(ex.RawResponse);
             boundary = errorBoundary;
         }
         catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotModified && hasConditionalGet && operations == 1)
@@ -513,7 +514,7 @@ public sealed partial class BatchBuilder
             return new BatchResult([new BatchOperationResult(layout[0].ContentIds[0], HttpStatusCode.NotModified, string.Empty)]);
         }
 
-        var parsed = ParseBatchResponse(responseBody, boundary);
+        var parsed = BatchResponseParser.Parse(responseBody.Span, boundary);
         var results = ReconcileResults(layout, parsed);
         return new BatchResult(results);
     }
@@ -524,35 +525,6 @@ public sealed partial class BatchBuilder
     private static string InferEntitySet<T>()
     {
         return ODataPropertyNameCache.GetEntitySetName<T>();
-    }
-
-    [GeneratedRegex(@"HTTP/1\.1\s+(\d{3})\s+")]
-    private static partial Regex HttpStatusLineRegex();
-
-    // The response as Dataverse structures it: one item for each top-level part, in the order of the request. An item
-    // holds the response parts of one changeset (a nested multipart body), or the single part of a standalone GET.
-    //
-    // Checked on 2026-12-02 (#159) with raw $batch requests:
-    // - The response has one top-level item for each changeset and each GET up to and including the first failure
-    //   (every one with continue-on-error), in request order.
-    // - A changeset that succeeded holds one part for each operation, each with the operation's Content-ID.
-    // - A changeset that failed is still a nested multipart body. It holds ONE part, the failing operation's error,
-    //   with that operation's Content-ID, wherever the operation is in the changeset.
-    // - The part of a top-level GET never has a Content-ID, even when the request part had one.
-    private static List<List<BatchOperationResult>> ParseBatchResponse(string responseBody, string? boundary)
-    {
-        var items = new List<List<BatchOperationResult>>();
-        if (string.IsNullOrWhiteSpace(responseBody) || string.IsNullOrEmpty(boundary))
-            return items;
-
-        foreach (var (headers, partBody) in SplitParts(responseBody, boundary))
-        {
-            items.Add(TryExtractBoundary(headers, out var nestedBoundary)
-                ? [.. SplitParts(partBody, nestedBoundary).Select(part => ParseHttpResponsePart(part.Headers, part.Body))]
-                : [ParseHttpResponsePart(headers, partBody)]);
-        }
-
-        return items;
     }
 
     // Reconciles the response with the structural layout of the batch: the response's top-level items are matched to
@@ -615,7 +587,7 @@ public sealed partial class BatchBuilder
             else
             {
                 // The error names no operation of this changeset, which Dataverse does not do (see
-                // ParseBatchResponse). Nothing says which operation failed, so none is singled out: every operation
+                // BatchResponseParser). Nothing says which operation failed, so none is singled out: every operation
                 // reports the changeset's error.
                 reconciled.Add(new BatchOperationResult(
                     opId,
@@ -659,15 +631,6 @@ public sealed partial class BatchBuilder
             "No response was returned for this operation: the batch stopped at an earlier failure, or the response could not be parsed.",
             outcome: BatchOperationOutcome.NotExecuted);
 
-    // The result for a response part that is not an HTTP response. It keeps the part's place, so the parts after it
-    // stay matched to their own operations, and it is never a success.
-    private static BatchOperationResult Unreadable(int contentId)
-        => new(
-            contentId,
-            HttpStatusCode.FailedDependency,
-            "The response part for this operation could not be parsed, so whether the operation was applied is unknown.",
-            outcome: BatchOperationOutcome.NotExecuted);
-
     // Returns the result under the Content-ID the batch's layout gives its operation, for a part that has none (0)
     // or is matched by position.
     private static BatchOperationResult WithContentId(BatchOperationResult result, int contentId)
@@ -682,172 +645,6 @@ public sealed partial class BatchBuilder
             result.EntityId,
             result.Location,
             result.Outcome) { RequestId = result.RequestId, Headers = result.Headers };
-    }
-
-    // The parts between the delimiters of a multipart body, each split into its MIME headers and its content.
-    private static IEnumerable<(string Headers, string Body)> SplitParts(string body, string boundary)
-    {
-        var segments = body.Split($"--{boundary}");
-
-        for (int i = 1; i < segments.Length; i++)
-        {
-            var trimmedSegment = segments[i].TrimStart('\r', '\n');
-
-            // Skip the closing delimiter (starts with "--") and empty segments
-            if (string.IsNullOrWhiteSpace(trimmedSegment) || trimmedSegment.StartsWith("--", StringComparison.Ordinal))
-                continue;
-
-            yield return SplitHeadersAndBody(segments[i]);
-        }
-    }
-
-    private static BatchOperationResult ParseHttpResponsePart(string partHeaders, string partBody)
-    {
-        var contentId = ExtractContentId(partHeaders);
-
-        var statusMatch = HttpStatusLineRegex().Match(partBody);
-        if (!statusMatch.Success)
-            return Unreadable(contentId);
-
-        var statusCode = (HttpStatusCode)int.Parse(statusMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-
-        // The body starts after the first blank line following the HTTP status line and headers.
-        // The text between the status line and that blank line holds the inner HTTP response
-        // headers (e.g., OData-EntityId/Location for create operations).
-        string body = string.Empty;
-        string innerHeaders = string.Empty;
-        var httpSection = partBody[statusMatch.Index..];
-        int blankLine = httpSection.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-        if (blankLine >= 0)
-        {
-            innerHeaders = httpSection[..blankLine];
-            body = httpSection[(blankLine + 4)..].Trim();
-        }
-        else
-        {
-            blankLine = httpSection.IndexOf("\n\n", StringComparison.Ordinal);
-            if (blankLine >= 0)
-            {
-                innerHeaders = httpSection[..blankLine];
-                body = httpSection[(blankLine + 2)..].Trim();
-            }
-            else
-            {
-                innerHeaders = httpSection;
-            }
-        }
-
-        var location = ExtractEntityIdHeader(innerHeaders);
-        var entityId = ODataEntityId.TryParse(location);
-
-        return new BatchOperationResult(contentId, statusCode, body, entityId, location)
-        {
-            RequestId = ExtractHeader(innerHeaders, "REQ_ID"),
-            Headers = ParseHeaders(innerHeaders)
-        };
-    }
-
-    // The "Name: value" lines that follow the status line of a response part, in order.
-    private static List<KeyValuePair<string, string>> ParseHeaders(string headers)
-    {
-        var parsed = new List<KeyValuePair<string, string>>();
-        foreach (var line in headers.Split('\n').Skip(1))
-        {
-            var colon = line.IndexOf(':', StringComparison.Ordinal);
-            if (colon > 0)
-                parsed.Add(new(line[..colon].Trim(), line[(colon + 1)..].Trim()));
-        }
-        return parsed;
-    }
-
-    private static (string Headers, string Body) SplitHeadersAndBody(string segment)
-    {
-        int idx = segment.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-        if (idx >= 0)
-            return (segment[..idx], segment[(idx + 4)..]);
-
-        idx = segment.IndexOf("\n\n", StringComparison.Ordinal);
-        if (idx >= 0)
-            return (segment[..idx], segment[(idx + 2)..]);
-
-        return (segment, string.Empty);
-    }
-
-    private static bool TryExtractBoundary(
-        string headers,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? boundary)
-    {
-        boundary = null;
-        foreach (var line in headers.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (!trimmed.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var idx = trimmed.IndexOf("boundary=", StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
-                continue;
-
-            boundary = trimmed[(idx + "boundary=".Length)..].Trim().Trim('"');
-            return !string.IsNullOrEmpty(boundary);
-        }
-        return false;
-    }
-
-    private static int ExtractContentId(string headers)
-    {
-        foreach (var line in headers.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith("Content-ID:", StringComparison.OrdinalIgnoreCase))
-            {
-                var value = trimmed["Content-ID:".Length..].Trim();
-                if (int.TryParse(value, out var id))
-                    return id;
-            }
-        }
-        return 0;
-    }
-
-    // Reads the OData-EntityId header (preferred) or Location header from a response part's
-    // inner HTTP headers. Dataverse returns the URL of a newly created record in these headers.
-    // The value of one inner header of a response part (e.g. REQ_ID), or null.
-    private static string? ExtractHeader(string headers, string name)
-    {
-        foreach (var line in headers.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))
-                return trimmed[(name.Length + 1)..].Trim() is { Length: > 0 } value ? value : null;
-        }
-        return null;
-    }
-
-    private static string? ExtractEntityIdHeader(string headers)
-    {
-        string? location = null;
-        foreach (var line in headers.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith("OData-EntityId:", StringComparison.OrdinalIgnoreCase))
-            {
-                return trimmed["OData-EntityId:".Length..].Trim();
-            }
-            if (location is null && trimmed.StartsWith("Location:", StringComparison.OrdinalIgnoreCase))
-            {
-                location = trimmed["Location:".Length..].Trim();
-            }
-        }
-        return location;
-    }
-
-    private static string? ExtractBoundaryFromBody(string body)
-    {
-        var span = body.AsSpan().TrimStart();
-        var lineEnd = span.IndexOfAny('\r', '\n');
-        if (lineEnd > 2 && span.StartsWith("--"))
-            return span[2..lineEnd].ToString();
-        return null;
     }
 
     internal sealed record BatchRequest(HttpMethod Method, string RelativeUrl, JsonNode? Payload, int ContentId, IReadOnlyDictionary<string, string>? Headers = null);

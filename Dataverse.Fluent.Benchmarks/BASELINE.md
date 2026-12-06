@@ -37,11 +37,14 @@ the machine, while the times do. See [CONTRIBUTING.md](../CONTRIBUTING.md#benchm
 
 ## Batches
 
-| Method                                       | Mean     | Error     | StdDev   | Gen0      | Gen1      | Gen2     | Allocated |
-|--------------------------------------------- |---------:|----------:|---------:|----------:|----------:|---------:|----------:|
-| Batch of 1000 creates                      | 15.66 ms | 14.693 ms | 0.805 ms | 3125.0000 | 1562.5000 | 968.7500 |  16.58 MB |
-| Batch of 1000 creates, through WithOptions | 15.77 ms |  5.779 ms | 0.317 ms | 3687.5000 | 1906.2500 | 968.7500 |  19.86 MB |
-| Batch of 1000 retrieves                    | 15.15 ms | 10.296 ms | 0.564 ms | 3406.2500 | 1906.2500 | 937.5000 |  17.77 MB |
+| Method                                       | Mean     | Error     | StdDev    | Gen0      | Gen1      | Gen2     | Allocated |
+|--------------------------------------------- |---------:|----------:|----------:|----------:|----------:|---------:|----------:|
+| Batch of 1000 creates                      | 4.081 ms |  7.033 ms | 0.3855 ms |  906.2500 |  859.3750 | 234.3750 |   6.15 MB |
+| Batch of 1000 creates, through WithOptions | 7.495 ms | 23.128 ms | 1.2677 ms | 1531.2500 |  812.5000 | 312.5000 |   9.43 MB |
+| Batch of 1000 retrieves                    | 7.610 ms |  6.030 ms | 0.3305 ms | 1296.8750 | 1039.0625 | 492.1875 |   6.33 MB |
+
+Recorded 2026-12-06 with `--job short`, after #333. Before it: 16.07 ms and 16.58 MB, 16.07 ms and 19.86 MB, and
+15.56 ms and 17.77 MB.
 
 ## Bulk
 

@@ -223,6 +223,30 @@ public sealed class DataverseResponse : IDisposable
     public Task<string> ReadStringAsync(CancellationToken ct = default)
         => Message.Content.ReadAsStringAsync(ct);
 
+    /// <summary>
+    /// Reads the body as UTF-8, without a byte order mark. Empty when the response has no body.
+    /// </summary>
+    /// <remarks>
+    /// A body in UTF-8, which is every body Dataverse sends, is returned as it arrived, and is not made a string first.
+    /// One that names another character set, or starts with a UTF-16 byte order mark, is converted.
+    /// </remarks>
+    internal async Task<ReadOnlyMemory<byte>> ReadUtf8Async(CancellationToken ct = default)
+    {
+        var charset = Message.Content.Headers.ContentType?.CharSet?.Trim('"');
+        if (charset is null || charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+        {
+            var bytes = await Message.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
+                return bytes.AsMemory(Encoding.UTF8.Preamble.Length);
+
+            var isUtf16 = charset is null && bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..];
+            if (!isUtf16)
+                return bytes;
+        }
+
+        return Encoding.UTF8.GetBytes(await Message.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+    }
+
     /// <summary>Disposes the underlying HTTP response.</summary>
     public void Dispose() => Message.Dispose();
 }
