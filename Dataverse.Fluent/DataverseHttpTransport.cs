@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders;
 using Dataverse.Fluent.Models;
 using Microsoft.Extensions.Http.Resilience;
@@ -198,7 +199,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
             message.Headers.Accept.Add(JsonMediaType);
 
         if (request.Payload != null)
-            message.Content = new StringContent(request.Payload.ToJsonString(JsonDefaults.PayloadSerialization), Encoding.UTF8, "application/json");
+            message.Content = JsonContent(request.Payload);
         else if (request.Content != null)
             message.Content = request.Content;
 
@@ -214,6 +215,16 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
             if (request.Content != null)
                 message.Content = null;
         }
+    }
+
+    // The payload written straight to UTF-8, without a string and a second encoding of it (#329). It must stay a
+    // ByteArrayContent: that is a body DataverseAuthenticationHandler.IsReplayable accepts, so it can be sent again
+    // after a 401 and by a retry.
+    private static ByteArrayContent JsonContent(JsonObject payload)
+    {
+        var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(payload, JsonDefaults.PayloadSerialization));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        return content;
     }
 
     // On the inline-authentication path, sets the bearer token (unless the caller set one) and, when the
