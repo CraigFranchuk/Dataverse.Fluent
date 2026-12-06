@@ -14,8 +14,10 @@ the machine, while the times do. See [CONTRIBUTING.md](../CONTRIBUTING.md#benchm
 |-------------------------------------------- |---------:|----------:|----------:|-------:|----------:|
 | Create: Set x4                            | 6.099 μs | 26.907 μs | 1.4749 μs | 2.2583 |   9.32 KB |
 | Create: Set on a [JsonConverter] property | 2.995 μs | 19.667 μs | 1.0780 μs | 1.3885 |   5.68 KB |
-| Create: SetFrom                           | 6.448 μs | 42.781 μs | 2.3450 μs | 3.5400 |   14.5 KB |
+| Create: SetFrom                           | 5.213 μs | 15.031 μs | 0.8239 μs | 3.0212 |  12.43 KB |
 | Update, returning the record              | 7.993 μs | 12.655 μs | 0.6937 μs | 2.1667 |   8.85 KB |
+
+The `SetFrom` row was recorded 2026-12-06 with `--job short`, after #334. Before it: 14.5 KB.
 
 ## Reads
 
