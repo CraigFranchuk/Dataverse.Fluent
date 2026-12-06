@@ -702,18 +702,17 @@ public class SalesClientTests : IAsyncDisposable
         // A delete can return an error and still take effect: on 2026-12-05 deleting a qualified lead returned
         // 0x80040251 ("There is no active transaction") and the lead was gone when read afterwards (#324). So a delete
         // that fails is followed by a read, and only a record that is still there is reported.
+        //
+        // The same error can also come from a delete that did not take effect: on 2026-12-06 deleting an opportunity
+        // just closed as won returned it, and the opportunity was still there (#347). The test had passed in earlier
+        // runs, so the delete is sent again after a wait before the record is reported (see DeleteOrReportAsync).
         var failed = new List<string>();
         async Task DeleteAsync(string entitySet, IEnumerable<Guid> ids, Func<Guid, Task> delete)
         {
             foreach (var id in ids)
             {
-                try { await delete(id); }
-                catch (DataverseException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
-                catch (Exception ex)
-                {
-                    if (await StillThereAsync(entitySet, id))
-                        failed.Add($"{entitySet}({id}): {ex.Message}");
-                }
+                if (await DeleteOrReportAsync(entitySet, id, delete) is { } errors)
+                    failed.Add($"{entitySet}({id}): {errors}");
             }
         }
 
@@ -729,6 +728,42 @@ public class SalesClientTests : IAsyncDisposable
 
         if (failed.Count > 0)
             throw new InvalidOperationException($"{failed.Count} records were left in the environment:\n" + string.Join("\n", failed));
+    }
+
+    // The waits before a delete that failed is sent again. A delete is safe to repeat.
+    private static readonly TimeSpan[] DeleteRetryDelays = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
+
+    // Deletes a record a test created. Returns null when the record is gone, whatever the delete returned, and the
+    // error of each attempt when it is still there after the last one.
+    //
+    // Not yet confirmed against a live environment: that a delete sent again succeeds after 0x80040251 (#347). The
+    // error cannot be produced on demand, so the report of a record still there is the record of what happens.
+    private async Task<string?> DeleteOrReportAsync(string entitySet, Guid id, Func<Guid, Task> delete)
+    {
+        var errors = new List<string>();
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await delete(id);
+                return null;
+            }
+            catch (DataverseException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex.Message);
+                if (!await StillThereAsync(entitySet, id))
+                    return null;
+            }
+
+            if (attempt == DeleteRetryDelays.Length)
+                return $"still there after {errors.Count} deletes. {string.Join(" | ", errors.Distinct())}";
+
+            await Task.Delay(DeleteRetryDelays[attempt]);
+        }
     }
 
     // Whether the record is still in the environment. A read that fails for any other reason counts as still there,
