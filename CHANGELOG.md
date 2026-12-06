@@ -47,6 +47,11 @@ built, with a message saying what to do. Every package has breaking changes; **[
   `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
   work). The README showed such a query; it now shows a retrieve of one record, which accepts every option. The client
   leaves these rules to Dataverse, whose error (0x80060888) names them.
+- Fixed: `Set(x => ...)` rebuilt the record type's JSON metadata on every call until the process's first `SetFrom`,
+  bulk, batch or deep insert write ([#327](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/327)). The
+  library's serializer options are now read-only from the start, so System.Text.Json resolves each type once. Five
+  `Set` calls on a 10-property model took 135 µs and allocated 146 KB; they now take about 3 µs and 7 KB. Callers need
+  no change.
 - Fixed: `SetFromExcept` takes `Expression<Func<T, object?>>` selectors, so excluding a nullable reference property
   (`a => a.EmailAddress`) no longer gives a CS8603 nullable warning
   ([#302](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/302)). Callers need no change.

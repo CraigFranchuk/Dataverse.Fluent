@@ -130,6 +130,30 @@ public class EntityBuilderSetFromTests
         Assert.Null(cleared["closedon"]);
     }
 
+    [EntitySet("testaccounts")]
+    private class PlainDateAccount
+    {
+        [JsonPropertyName("closedon")]
+        public DateTime? ClosedOn { get; set; }
+    }
+
+    [Fact]
+    public void Set_WithAnExpression_UsesTheConverterOfItsOwnRecordType()
+    {
+        // A property's converter is looked up once per record type and property name (#327): a property of the same
+        // name on another type is written its own way, and a second Set finds the converter again.
+        var client = new DataverseClient(new NoTransport());
+        var date = new DateTime(2026, 3, 15, 23, 30, 0, DateTimeKind.Utc);
+
+        var converted = client.Entity<ConverterAccount>().Set(x => x.ClosedOn, date).ToCreateRequest().Payload!;
+        var plain = client.Entity<PlainDateAccount>().Set(x => x.ClosedOn, date).ToCreateRequest().Payload!;
+        var convertedAgain = client.Entity<ConverterAccount>().Set(x => x.ClosedOn, date).ToCreateRequest().Payload!;
+
+        Assert.Equal("\"2026-03-15\"", converted["closedon"]!.ToJsonString());
+        Assert.Equal("\"2026-03-15T23:30:00Z\"", plain["closedon"]!.ToJsonString());
+        Assert.Equal("\"2026-03-15\"", convertedAgain["closedon"]!.ToJsonString());
+    }
+
     // Runs the operation and returns the names of the properties in the request body.
     private static Task<string[]> SentPropertiesAsync(Func<EntityBuilder<ReadOnlyRulesAccount>, Task> execute)
         => SentPropertiesAsync<ReadOnlyRulesAccount>(execute);
