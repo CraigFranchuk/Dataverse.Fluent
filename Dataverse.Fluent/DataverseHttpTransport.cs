@@ -183,7 +183,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Payload != null && request.Content != null)
+        if (request.HasPayload && request.Content != null)
             throw new ArgumentException("A request has either a JSON Payload or a raw Content, not both.", nameof(request));
 
         using var message = new HttpRequestMessage(request.Method, $"{_baseUrl}/{ToRelativeUrl(request.Url)}");
@@ -198,7 +198,9 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
         if (message.Headers.Accept.Count == 0)
             message.Headers.Accept.Add(JsonMediaType);
 
-        if (request.Payload != null)
+        if (request.PayloadUtf8 is { } utf8)
+            message.Content = JsonContent(utf8);
+        else if (request.Payload != null)
             message.Content = JsonContent(request.Payload);
         else if (request.Content != null)
             message.Content = request.Content;
@@ -221,8 +223,12 @@ public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
     // ByteArrayContent: that is a body DataverseAuthenticationHandler.IsReplayable accepts, so it can be sent again
     // after a 401 and by a retry.
     private static ByteArrayContent JsonContent(JsonObject payload)
+        => JsonContent(JsonSerializer.SerializeToUtf8Bytes(payload, JsonDefaults.PayloadSerialization));
+
+    // A body that is already UTF-8 JSON is sent as it is (#336).
+    private static ByteArrayContent JsonContent(byte[] utf8Json)
     {
-        var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(payload, JsonDefaults.PayloadSerialization));
+        var content = new ByteArrayContent(utf8Json);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
         return content;
     }

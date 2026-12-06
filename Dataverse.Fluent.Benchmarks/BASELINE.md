@@ -47,9 +47,11 @@ the machine, while the times do. See [CONTRIBUTING.md](../CONTRIBUTING.md#benchm
 
 | Method                          | Mean     | Error    | StdDev   | Gen0       | Gen1      | Gen2      | Allocated |
 |-------------------------------- |---------:|---------:|---------:|-----------:|----------:|----------:|----------:|
-| Bulk create of 10,000 records | 51.42 ms | 22.45 ms | 1.231 ms | 15777.7778 | 2444.4444 | 2111.1111 |  82.45 MB |
+| Bulk create of 10,000 records | 35.42 ms | 1.184 ms | 3.474 ms | 14400.0000 | 1400.0000 |  800.0000 |  63.91 MB |
+
+Recorded 2026-12-06 with the default job, after #336.
 
 ## Heap held by a bulk create
 
-`dotnet run -c Release -- bulk-heap`: a bulk create of 50,000 records in requests of 1000 holds **40.1 MB** while the
+`dotnet run -c Release -- bulk-heap`: a bulk create of 50,000 records in requests of 1000 holds **36.3 MB** while the
 first request is on its way.
