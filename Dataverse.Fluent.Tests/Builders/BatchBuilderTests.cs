@@ -1426,6 +1426,38 @@ public class BatchBuilderTests
         Assert.DoesNotContain("Content-Type: application/json", body);
     }
 
+    [Fact]
+    public async Task PartsOfDifferentSizes_EachHoldOnlyTheirOwnText()
+    {
+        // The parts are written one after another in the same buffers (#337): a short part after a long one, and one
+        // without a payload after one with, must not carry anything over.
+        var longName = new string('x', 5000);
+
+        var body = await CaptureBatchBodyAsync(b => b
+            .AddCreate(new TestAccount { Name = longName })
+            .AddCreate(new TestAccount { Name = "short" })
+            .AddDelete("accounts", Guid.Empty)
+            .AddCreate(new TestAccount { Name = "last" })
+            .AddGet("WhoAmI"));
+
+        var parts = System.Text.RegularExpressions.Regex.Matches(
+            body,
+            @"\r\n\r\n(?<request>(?:POST|DELETE|GET) [^\r]+ HTTP/1\.1)\r\n(?<rest>.*?)\r\n--(?:changeset|batch)_",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.Equal(5, parts.Count);
+
+        static string? Name(System.Text.RegularExpressions.Match part)
+            => System.Text.Json.Nodes.JsonNode.Parse(part.Groups["rest"].Value.Split("\r\n\r\n", 2)[1])!["name"]!.GetValue<string>();
+
+        Assert.Equal(longName, Name(parts[0]));
+        Assert.Equal("short", Name(parts[1]));
+        Assert.StartsWith("DELETE ", parts[2].Groups["request"].Value);
+        Assert.Equal(string.Empty, parts[2].Groups["rest"].Value.Trim());
+        Assert.Equal("last", Name(parts[3]));
+        Assert.Equal($"GET {BaseUrl}/WhoAmI HTTP/1.1", parts[4].Groups["request"].Value);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(body, "xxxxx+"));
+    }
+
     // ────────── Smaller defects (#165) ──────────
 
     [Fact]
