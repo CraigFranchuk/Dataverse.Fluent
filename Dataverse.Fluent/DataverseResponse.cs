@@ -165,6 +165,24 @@ public sealed class DataverseResponse : IDisposable
     }
 
     /// <summary>
+    /// Parses the body into a <see cref="JsonDocument"/>, which the caller disposes. Returns <see langword="null"/> when
+    /// the response has no body.
+    /// </summary>
+    /// <remarks>
+    /// Its elements are read with <see cref="JsonSerializer.Deserialize{TValue}(JsonElement, JsonSerializerOptions?)"/>
+    /// straight from the body's bytes. A <see cref="JsonNode"/> is serialized again first: a page read that way was
+    /// parsed three times (#328).
+    /// </remarks>
+    internal async Task<JsonDocument?> ReadJsonDocumentAsync(CancellationToken ct = default)
+    {
+        if (!HasBody)
+            return null;
+
+        var stream = await OpenBodyAsync(ct).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Deserializes the body to <typeparamref name="TResult"/>, directly from the content stream, using the
     /// library's naming rules. Returns <c>default</c> when the response has no body.
     /// </summary>
@@ -195,8 +213,8 @@ public sealed class DataverseResponse : IDisposable
     /// </summary>
     internal async Task<TResult?> ReadEntityAsync<TResult>(CancellationToken ct = default)
     {
-        var json = await ReadJsonObjectAsync(ct).ConfigureAwait(false);
-        return DataverseClient.DeserializeEntity<TResult>(json);
+        using var document = await ReadJsonDocumentAsync(ct).ConfigureAwait(false);
+        return document is null ? default : DataverseClient.DeserializeEntity<TResult>(document.RootElement);
     }
 
     /// <summary>

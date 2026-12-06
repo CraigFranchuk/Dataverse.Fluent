@@ -1,7 +1,6 @@
 ﻿using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.Builders.Expressions;
 using Dataverse.Fluent.Models;
@@ -683,11 +682,15 @@ public sealed class QueryBuilder<T>
                 ?? new ODataCollectionResponse<T>();
         }
 
-        // With an expand the page is read as JSON first, to see whether Dataverse cut an expanded collection short: the
-        // link to the rest has nowhere to go in the model (see ExpandedCollections).
-        var json = await RequestSender.ExecuteJsonAsync(_client, HttpMethod.Get, url, null, headers, nextPage, ct).ConfigureAwait(false);
-        ExpandedCollections.WarnIfCutShortInQuery(_client.Logger, _entitySet, json);
-        return json.Deserialize<ODataCollectionResponse<T>>(JsonDefaults.CaseInsensitive) ?? new ODataCollectionResponse<T>();
+        // With an expand the page is parsed first, to see whether Dataverse cut an expanded collection short: the link to
+        // the rest has nowhere to go in the model (see ExpandedCollections). The records are then read from the parsed
+        // page's own bytes (#328).
+        using var page = await RequestSender.ExecuteJsonDocumentAsync(_client, url, headers, nextPage, ct).ConfigureAwait(false);
+        if (page?.RootElement is not { ValueKind: JsonValueKind.Object } root)
+            return new ODataCollectionResponse<T>();
+
+        ExpandedCollections.WarnIfCutShortInQuery(_client.Logger, _entitySet, root);
+        return root.Deserialize<ODataCollectionResponse<T>>(JsonDefaults.CaseInsensitive) ?? new ODataCollectionResponse<T>();
     }
 
     private static Dictionary<string, string>? BuildPreferHeaders(int? pageSize, bool formattedValues)

@@ -126,6 +126,35 @@ public class ExpandedCollectionTests
         Assert.Single(Warnings(logger));
     }
 
+    [Fact]
+    public async Task Query_ALinkWhoseNameIsEscaped_IsFound()
+    {
+        // Names are matched as UTF-8 without decoding them (#328); a name written with escape sequences, which Dataverse
+        // does not send, is decoded first. "\u0040" is "@".
+        var body = Page(Account("Big", 5000, link: false)).ToJsonString()
+            .Replace("\"name\":\"Big\"", $"\"name\":\"Big\",\"{Contacts}\\u0040odata.nextLink\":\"{BaseUrl}/next\"", StringComparison.Ordinal);
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        var logger = new TestLogger<DataverseClient>();
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler), logger);
+
+        await client.Query<NavAccount>().Expand(a => a.Contacts).GetListAsync(Ct);
+
+        Assert.Contains(Contacts, Assert.Single(Warnings(logger)).Message);
+    }
+
+    [Fact]
+    public async Task Query_ABodyThatIsNotAnObject_ReadsNoRecords()
+    {
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+
+        var accounts = await client.Query<NavAccount>().Expand(a => a.Contacts).GetListAsync(Ct);
+
+        Assert.Empty(accounts);
+    }
+
     // ────────── Retrieve ──────────
 
     [Fact]
