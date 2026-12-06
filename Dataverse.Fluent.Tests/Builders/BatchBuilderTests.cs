@@ -1405,6 +1405,19 @@ public class BatchBuilderTests
     }
 
     [Fact]
+    public async Task APayload_IsWrittenAsBefore_WithItsLengthAndItsTextEscaped()
+    {
+        // The part is written straight to UTF-8 (#329), with the same JSON as before: in a batch, text other than
+        // ASCII and HTML-sensitive characters are escaped.
+        var body = await CaptureBatchBodyAsync(b => b.AddCreate(new TestAccount { Name = "Café <b>", Revenue = 10.50m }));
+
+        var part = System.Text.RegularExpressions.Regex.Match(body, @"Content-Type: application/json\r\nContent-Length: (\d+)\r\n\r\n(\{.*?\})\r\n--changeset_");
+        Assert.True(part.Success, body);
+        Assert.Equal("""{"name":"Caf\u00E9 \u003Cb\u003E","revenue":10.50,"numberofemployees":0,"statecode":0}""", part.Groups[2].Value);
+        Assert.Equal(part.Groups[2].Value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), part.Groups[1].Value);
+    }
+
+    [Fact]
     public async Task AnOperationWithoutAPayload_DeclaresNoLengthOrContentType()
     {
         var body = await CaptureBatchBodyAsync(b => b.AddDelete("accounts", Guid.NewGuid()).AddGet("WhoAmI"));

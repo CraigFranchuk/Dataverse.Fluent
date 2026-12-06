@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders.Expressions;
 using Dataverse.Fluent.Models;
@@ -107,10 +108,10 @@ public sealed class BulkBuilder<T> where T : class
     {
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
-        var targets = BuildTargets(items, (item, _) => Target(item, DataverseOperation.Create));
+        var chunks = BuildChunks(items, (item, _) => Target(item, DataverseOperation.Create));
         _guard.Use();
 
-        return ExecuteAsync("CreateMultiple", targets, readIds: true, ct);
+        return ExecuteAsync("CreateMultiple", chunks, items.Count, readIds: true, ct);
     }
 
     /// <summary>
@@ -133,7 +134,7 @@ public sealed class BulkBuilder<T> where T : class
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
-        var targets = BuildTargets(items, (item, index) =>
+        var chunks = BuildChunks(items, (item, index) =>
         {
             // As for SetFrom on an update: create-only columns (e.g. statecode) never overwrite an existing record.
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
@@ -142,7 +143,7 @@ public sealed class BulkBuilder<T> where T : class
         });
         _guard.Use();
 
-        return ExecuteAsync("UpdateMultiple", targets, readIds: false, ct);
+        return ExecuteAsync("UpdateMultiple", chunks, items.Count, readIds: false, ct);
     }
 
     /// <summary>
@@ -162,7 +163,7 @@ public sealed class BulkBuilder<T> where T : class
         _guard.ThrowIfUsed();
         var items = Materialize(entities);
         var (column, ids) = ReadPrimaryKeys(items, primaryKey);
-        var targets = BuildTargets(items, (item, index) =>
+        var chunks = BuildChunks(items, (item, index) =>
         {
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
             target[column] = ids[index];
@@ -170,7 +171,7 @@ public sealed class BulkBuilder<T> where T : class
         });
         _guard.Use();
 
-        return ExecuteAsync("UpsertMultiple", targets, readIds: false, ct);
+        return ExecuteAsync("UpsertMultiple", chunks, items.Count, readIds: false, ct);
     }
 
     /// <summary>
@@ -220,7 +221,7 @@ public sealed class BulkBuilder<T> where T : class
         // requests whose keys differ only in case write the same record, and in one request they fail it with a
         // duplicate-value error, as two equal keys do.
         EnsureDistinct(references, StringComparer.OrdinalIgnoreCase, "alternate key");
-        var targets = BuildTargets(items, (item, index) =>
+        var chunks = BuildChunks(items, (item, index) =>
         {
             var target = Target(item, DataverseOperation.Create, DataverseOperation.Update);
 
@@ -235,7 +236,7 @@ public sealed class BulkBuilder<T> where T : class
         });
         _guard.Use();
 
-        return ExecuteAsync("UpsertMultiple", targets, readIds: false, ct);
+        return ExecuteAsync("UpsertMultiple", chunks, items.Count, readIds: false, ct);
     }
 
     // Serializes one record and marks its table, which every item of Targets must carry.
@@ -250,21 +251,33 @@ public sealed class BulkBuilder<T> where T : class
     // Serializes every record before the first request. Serialized chunk by chunk, a record that cannot be written
     // (a lookup that cannot be bound, a getter that throws) failed its own chunk after the chunks before it had been
     // applied (#162).
-    private static JsonObject?[] BuildTargets(List<T> items, Func<T, int, JsonObject> buildTarget)
+    //
+    // The trees of a chunk's records are written to the chunk's UTF-8 body, {"Targets":[...]}, and dropped: only the
+    // bodies are held until their chunk is sent. A tree takes several times the memory of its JSON (#329). The body is
+    // written with the options the HTTP transport writes a payload with, so it is the JSON that was sent before.
+    private byte[][] BuildChunks(List<T> items, Func<T, int, JsonObject> buildTarget)
     {
-        var targets = new JsonObject?[items.Count];
-        for (var i = 0; i < items.Count; i++)
+        var chunks = new byte[(items.Count + _chunkSize - 1) / _chunkSize][];
+        for (var chunk = 0; chunk < chunks.Length; chunk++)
         {
-            try
+            var targets = new JsonArray();
+            var end = Math.Min(items.Count, (chunk + 1) * _chunkSize);
+            for (var i = chunk * _chunkSize; i < end; i++)
             {
-                targets[i] = buildTarget(items[i], i);
+                try
+                {
+                    targets.Add(buildTarget(items[i], i));
+                }
+                catch (Exception ex)
+                {
+                    throw new ArgumentException($"The record at index {i} cannot be serialized: {ex.Message}", ex);
+                }
             }
-            catch (Exception ex)
-            {
-                throw new ArgumentException($"The record at index {i} cannot be serialized: {ex.Message}", ex);
-            }
+
+            chunks[chunk] = JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["Targets"] = targets }, JsonDefaults.PayloadSerialization);
         }
-        return targets;
+
+        return chunks;
     }
 
     private static List<T> Materialize(IEnumerable<T> entities)
@@ -321,10 +334,11 @@ public sealed class BulkBuilder<T> where T : class
         _ => throw new ArgumentException($"'{member.Name}' is not a property or field.")
     };
 
+    // Sends the bodies BuildChunks wrote, which hold recordCount records.
     private async Task<BulkResult> ExecuteAsync(
-        string message, JsonObject?[] records, bool readIds, CancellationToken ct)
+        string message, byte[]?[] chunks, int recordCount, bool readIds, CancellationToken ct)
     {
-        var chunkCount = (records.Length + _chunkSize - 1) / _chunkSize;
+        var chunkCount = chunks.Length;
         var results = new BulkChunkResult?[chunkCount];
         var url = $"{_entitySet}/Microsoft.Dynamics.CRM.{message}";
         var stop = 0;
@@ -377,15 +391,13 @@ public sealed class BulkBuilder<T> where T : class
             var (start, count) = Bounds(chunk);
             try
             {
-                var targets = new JsonArray();
-                for (var i = start; i < start + count; i++)
-                {
-                    // Moved, not copied: the array stops holding a chunk once it is on its way.
-                    targets.Add(records[i]);
-                    records[i] = null;
-                }
+                // The chunk's tree is built only now, from its body, and the array stops holding the body: the records
+                // are held as trees only while their chunk is in flight (#329). The tree reads the body as it is, so
+                // the request sends the same JSON, property order and number text included.
+                var payload = JsonNode.Parse(chunks[chunk]!)!.AsObject();
+                chunks[chunk] = null;
 
-                var request = new DataverseRequest(HttpMethod.Post, url) { Payload = new JsonObject { ["Targets"] = targets } };
+                var request = new DataverseRequest(HttpMethod.Post, url) { Payload = payload };
                 using var response = await _transport.SendAsync(request, ct).ConfigureAwait(false);
 
                 // Dataverse has applied the chunk, so its IDs are read even when the token is cancelled meanwhile:
@@ -424,7 +436,7 @@ public sealed class BulkBuilder<T> where T : class
         (int Start, int Count) Bounds(int chunk)
         {
             var start = chunk * _chunkSize;
-            return (start, Math.Min(_chunkSize, records.Length - start));
+            return (start, Math.Min(_chunkSize, recordCount - start));
         }
     }
 
