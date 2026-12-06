@@ -5,7 +5,6 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -66,9 +65,12 @@ internal static class EntityPayload
     // Options that write a value with one property's converter, built once per converter.
     private static readonly ConditionalWeakTable<JsonConverter, JsonSerializerOptions> ConverterOptions = new();
 
-    // The payload property of each record type and property name that has a converter of its own, or null: found once,
-    // not by a scan of the type's properties on every Set.
-    private static readonly ConcurrentDictionary<(Type EntityType, string Property), JsonPropertyInfo?> PropertiesWithConverters = new();
+    // How to write a property that has a converter of its own, for each record type and property name, or null for a
+    // property without one: found once, so a Set is one lookup and not a scan of the type's properties.
+    private static readonly ConcurrentDictionary<(Type EntityType, string Property), ConverterWrite?> ConverterWrites = new();
+
+    // The options that write with a property's converter, and the type the value is serialized as.
+    private sealed record ConverterWrite(JsonSerializerOptions Options, Type PropertyType);
 
     /// <summary>
     /// Serializes <paramref name="value"/> as the <c>[JsonConverter]</c> on <paramref name="property"/> writes it, so
@@ -81,20 +83,24 @@ internal static class EntityPayload
         if (value is null)
             return false;
 
-        var info = PropertiesWithConverters.GetOrAdd((entityType, property.Name), static key =>
-            JsonDefaults.EntityPayload.GetTypeInfo(key.EntityType).Properties
-                .FirstOrDefault(p => p.AttributeProvider is PropertyInfo candidate && candidate.Name == key.Property) is { CustomConverter: not null } found
-                ? found
-                : null);
-        if (info?.CustomConverter is not { } converter)
+        if (ConverterWrites.GetOrAdd((entityType, property.Name), static key => FindConverterWrite(key.EntityType, key.Property)) is not { } write)
             return false;
+
+        // Serialized as the property's type: a converter for DateTime? does not handle a boxed DateTime.
+        node = JsonSerializer.SerializeToNode(value, write.PropertyType, write.Options);
+        return true;
+    }
+
+    private static ConverterWrite? FindConverterWrite(Type entityType, string propertyName)
+    {
+        var info = JsonDefaults.EntityPayload.GetTypeInfo(entityType).Properties
+            .FirstOrDefault(p => p.AttributeProvider is PropertyInfo candidate && candidate.Name == propertyName);
+        if (info?.CustomConverter is not { } converter)
+            return null;
 
         var options = ConverterOptions.GetValue(converter,
             static c => new JsonSerializerOptions(JsonDefaults.PayloadSerialization) { Converters = { c } });
-
-        // Serialized as the property's type: a converter for DateTime? does not handle a boxed DateTime.
-        node = JsonSerializer.SerializeToNode(value, info.PropertyType, options);
-        return true;
+        return new ConverterWrite(options, info.PropertyType);
     }
 }
 

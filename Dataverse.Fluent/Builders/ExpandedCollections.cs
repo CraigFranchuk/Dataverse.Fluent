@@ -61,7 +61,10 @@ internal static class ExpandedCollections
     /// <summary>Logs a warning for each expanded collection of a retrieved record that Dataverse cut short.</summary>
     public static void WarnIfCutShortInRecord(ILogger logger, string path, JsonElement record)
     {
-        foreach (var (navigation, count) in Expanded(record, minRows: 0) ?? [])
+        if (Expanded(record, minRows: 0) is not { } cutShort)
+            return;
+
+        foreach (var (navigation, count) in cutShort)
         {
             logger.LogWarning(
                 "The retrieve of {Path} expanded {Navigation}, and Dataverse returned {RowCount} related rows and left the rest " +

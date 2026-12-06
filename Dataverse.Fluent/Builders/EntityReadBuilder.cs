@@ -304,9 +304,18 @@ public sealed class EntityReadBuilder<T>
     private async Task<JsonDocument?> ReadRecordAsync(string url, CancellationToken ct)
     {
         var document = await RequestSender.ExecuteJsonDocumentAsync(_request.Client, url, BuildHeaders(), nextPage: false, ct).ConfigureAwait(false);
-        if (_expandClauses.Count > 0 && document is not null)
-            ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, document.RootElement);
-        return document;
+        try
+        {
+            if (_expandClauses.Count > 0 && document is not null)
+                ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, document.RootElement);
+            return document;
+        }
+        catch
+        {
+            // The caller never gets the document, so it is released here (a logger that throws).
+            document?.Dispose();
+            throw;
+        }
     }
 
     private string BuildUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);
