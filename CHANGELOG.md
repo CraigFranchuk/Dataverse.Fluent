@@ -47,6 +47,12 @@ built, with a message saying what to do. Every package has breaking changes; **[
   `OrderBy` or `Top`, and the query sends no `$top` or `$count` (`PageSize()`, `StreamAsync()` and `CountAsync()`
   work). The README showed such a query; it now shows a retrieve of one record, which accepts every option. The client
   leaves these rules to Dataverse, whose error (0x80060888) names them.
+- Faster reads of a query with an expand, a delta page and `RetrieveWithMetadataAsync`
+  ([#328](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/328)). Each response was parsed into a `JsonObject`,
+  then written back to UTF-8 and parsed again to read the records. It is now parsed once, and the records are read from
+  its own bytes. A page of 5,000 records with an expand took 23 ms and allocated 16 MB; it now takes 5 ms and 2.2 MB, as
+  much as the same query without an expand. A delta page of 5,000 records went from 25 ms and 17 MB to 5 ms and 2.3 MB.
+  The warning for an expanded collection that Dataverse cut short is unchanged.
 - Fixed: `Set(x => ...)` rebuilt the record type's JSON metadata on every call until the process's first `SetFrom`,
   bulk, batch or deep insert write ([#327](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/327)). The
   library's serializer options are now read-only from the start, so System.Text.Json resolves each type once. Five

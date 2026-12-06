@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent.Models;
 
@@ -87,6 +88,18 @@ internal static class RequestSender
     {
         using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), nextPage, ct).ConfigureAwait(false);
         return await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a GET and parses its body into a <see cref="JsonDocument"/>, which the caller disposes, or returns
+    /// <see langword="null"/> when there is no body. With <c>nextPage</c>, it fetches a page after a query's first (see
+    /// <see cref="SendAsync(IDataverseTransport, DataverseRequest, bool, CancellationToken)"/>).
+    /// </summary>
+    public static async Task<JsonDocument?> ExecuteJsonDocumentAsync(IDataverseTransport transport, string url,
+        IDictionary<string, string>? headers, bool nextPage, CancellationToken ct)
+    {
+        using var response = await SendAsync(transport, CreateRequest(HttpMethod.Get, url, null, headers), nextPage, ct).ConfigureAwait(false);
+        return await response.ReadJsonDocumentAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Sends a request and deserializes its body to <typeparamref name="TResult"/>.</summary>
