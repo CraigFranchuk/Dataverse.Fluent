@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Dataverse.Fluent;
@@ -268,7 +269,8 @@ public static class ServiceCollectionExtensions
         // Resilience is added first so it is the outer handler; authentication is inside it, so every
         // retry attempt is sent with a currently valid token.
         builder.AddResilienceHandler(DataverseResiliencePipeline.PipelineName, (pipeline, context) =>
-            DataverseResiliencePipeline.Configure(pipeline, GetOptions(context.ServiceProvider, name).Resilience));
+            DataverseResiliencePipeline.Configure(pipeline, GetOptions(context.ServiceProvider, name).Resilience,
+                context.ServiceProvider.GetService<ILogger<DataverseClient>>()));
 
         builder.AddHttpMessageHandler(sp =>
             new DataverseAuthenticationHandler(sp.GetRequiredService<DataverseTokenProviderRegistry>().Get(name)));

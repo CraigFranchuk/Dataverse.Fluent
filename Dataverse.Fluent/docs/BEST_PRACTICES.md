@@ -133,6 +133,9 @@ environment's web servers, as Microsoft recommends. An `HttpClient` you supply, 
 - The client logs each request through `ILogger` and emits OpenTelemetry traces and metrics under the name in
   `DataverseTelemetry.ActivitySourceName` / `MeterName`. Request URLs are logged without their query string, because
   `$filter` values can be personal data; set `DataverseClientOptions.IncludeQueryInTelemetry` for local debugging.
+- Watch `dataverse.client.retries`. A request that Dataverse throttles is retried after the `Retry-After` wait and
+  then succeeds, so it shows up only as a slow request. Each retry is counted there, by status code, and logged as a
+  warning with the wait. A rising count of 429 retries means the workload is at the service-protection limits.
 
 ```csharp
 builder.Services.AddOpenTelemetry()

@@ -23,6 +23,14 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- Retries are visible ([#339](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/339)). The `Dataverse.Fluent`
+  meter has a new counter, `dataverse.client.retries`: one for each attempt the resilience pipeline sent again,
+  tagged with `http.request.method` and either `http.response.status_code` or `error.type`. Each retry is also logged
+  as a warning with the attempt number and the wait before the next attempt, which is the `Retry-After` of a
+  throttled response. Until now a request that was throttled and waited looked like one slow request:
+  `dataverse.client.duration` times the whole send, the waits included. This applies to the pipeline the client
+  builds for itself, to `AddDataverseClient`, and to `AddDataverseResilience`; the last two log through
+  `ILogger<DataverseClient>`. The logged URL has no query string.
 - Paging across requests: `PagedResult<T>.ContinuationToken` and `GetPagedAsync(continuationToken)`
   ([#317](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/317)). A web endpoint builds the same query for
   every page and carries one string between requests: `null` fetches the first page, and a `null` token on a page

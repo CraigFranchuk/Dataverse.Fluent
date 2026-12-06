@@ -67,6 +67,16 @@ public static class DataverseTelemetry
             unit: "{request}",
             description: "Total number of failed Dataverse HTTP requests");
 
+    /// <summary>
+    /// Total number of retries: attempts that failed and were sent again by the resilience pipeline. A request that
+    /// is retried is still one request in <see cref="RequestCount"/>, and its duration includes the waits.
+    /// </summary>
+    internal static readonly Counter<long> RetryCount =
+        MeterInstance.CreateCounter<long>(
+            "dataverse.client.retries",
+            unit: "{retry}",
+            description: "Total number of Dataverse HTTP attempts that were retried");
+
     private static string GetVersion()
         => typeof(DataverseTelemetry).Assembly.GetName().Version?.ToString() ?? "0.0.0";
 }

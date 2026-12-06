@@ -164,6 +164,14 @@ Nothing is deleted if a run is killed before the fixture is disposed, or if the 
 privilege. Remove such leftovers by name (for example `FDC-IT-<guid>` or `Test Account ... <guid>`), never by
 creator: the application user may also create real records.
 
+### Request totals
+
+When the run ends, the fixture prints one line with the number of requests, the time they took in total, the number
+of retries, and the time the shared client spent waiting before a retry. Each retry of the shared client is also
+printed as it happens, with its status code and wait. Compare the line between two runs before concluding that a
+change made the client slower: a run that Dataverse throttled shows retries and waiting time. The counts cover every
+client in the process; the waiting time covers the fixture's client only.
+
 ## Environment-specific tests
 
 The tests use only standard tables, so they run against any Dataverse environment. Two groups need something an

@@ -285,4 +285,7 @@ those rolled back or not executed. See [Error Handling](ERROR_HANDLING.md).
 ## Telemetry
 
 `DataverseTelemetry.ActivitySourceName` and `DataverseTelemetry.MeterName` name the OpenTelemetry source and meter.
-The meter records `dataverse.client.requests`, `dataverse.client.duration` and `dataverse.client.errors`.
+The meter records `dataverse.client.requests`, `dataverse.client.duration`, `dataverse.client.errors` and
+`dataverse.client.retries`. A request that is retried is one request, and its duration includes the waits before its
+retries; `dataverse.client.retries` counts each attempt that was sent again, tagged with `http.request.method` and
+either `http.response.status_code` or `error.type`.
