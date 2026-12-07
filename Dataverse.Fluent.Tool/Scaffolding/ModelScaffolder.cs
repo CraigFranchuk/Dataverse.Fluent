@@ -31,18 +31,20 @@ internal sealed record ScaffoldResult(
 
 /// <summary>
 /// Fills in the models of a project from the environment's metadata. A model is a class with
-/// <c>[DataverseEntity]</c> or <c>[EntitySet]</c>; it does not have to compile yet. Each property without a mapping
+/// <c>[DataverseEntity]</c> or <c>[EntitySet]</c>; it does not have to compile yet. Its properties are read as the
+/// library reads them: from every part of a partial class and from its base classes in the source, each edited in the
+/// file that declares it. Each property without a mapping
 /// is matched to a column by name and gets its mapping attribute, its read-only marker and, when its type cannot hold
 /// the column, the type that can. A property that is already mapped only has its type and read-only marker checked.
 /// </summary>
 /// <param name="transport">The environment to read metadata from.</param>
-/// <param name="nullableEnabled">Whether the project has nullable reference types on.</param>
+/// <param name="nullable">The project's nullable context; a file can change it with <c>#nullable</c>, which is read at each property.</param>
 /// <param name="enums">Whether to write an enum for each choice column.</param>
 /// <param name="globalUsings">The project's global usings that are not in its source, such as its implicit usings.</param>
 /// <param name="skip">Properties to leave alone, as <c>Model.Property</c> (the model's simple or full name).</param>
 internal sealed class ModelScaffolder(
     IDataverseTransport transport,
-    bool nullableEnabled,
+    NullableContextOptions nullable,
     bool enums,
     IReadOnlyList<string>? globalUsings = null,
     IReadOnlyCollection<string>? skip = null)
@@ -55,18 +57,47 @@ internal sealed class ModelScaffolder(
     // The full names of the enums this run writes: a second one must not take the same name.
     private readonly HashSet<string> _newEnums = new(StringComparer.Ordinal);
 
+    // The file of each syntax tree: a property is edited in the file that declares it.
+    private readonly Dictionary<SyntaxTree, SourceFile> _files = [];
+
+    // The tables of the models that have each class in their hierarchy. A base class with more than one is shared
+    // by models that can need different mappings.
+    private readonly Dictionary<ISymbol, SortedSet<string>> _tables = new(SymbolEqualityComparer.Default);
+
+    // The properties already taken, by where they are: one inherited by several models of a table is scaffolded once.
+    private readonly HashSet<(SyntaxTree Tree, int Start)> _taken = [];
+
     private ModelSemantics _semantics = null!;
     private PropertyClassifier _classifier = null!;
 
     public async Task<ScaffoldResult> ScaffoldAsync(IReadOnlyList<SourceFile> files, IReadOnlyList<string> typeNames, CancellationToken ct)
     {
-        _semantics = ModelSemantics.Create(files, globalUsings ?? [], nullableEnabled);
+        _semantics = ModelSemantics.Create(files, globalUsings ?? [], nullable);
         _classifier = new PropertyClassifier(_semantics);
 
+        foreach (var file in files)
+            _files.TryAdd(file.Tree, file);
+
+        // A model is a type, not a declaration: the declaration with the attribute stands for every part of it.
+        var types = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         var models = files
             .SelectMany(f => f.Tree.GetRoot(ct).DescendantNodes().OfType<TypeDeclarationSyntax>().Select(t => (File: f, Type: t)))
             .Where(m => Table(m.Type) is not null)
+            .Select(m => (m.File, m.Type, Symbol: _semantics.Symbol(m.Type)))
+            .Where(m => types.Add(m.Symbol))
             .ToList();
+
+        // Of every model, not only the ones named: a base class is shared whether or not this run reads its models.
+        foreach (var (_, type, symbol) in models)
+        {
+            var (_, logicalName, entitySet) = Table(type)!.Value;
+            foreach (var (declared, _) in ModelSemantics.Hierarchy(symbol))
+            {
+                if (!_tables.TryGetValue(declared, out var tables))
+                    _tables[declared] = tables = new SortedSet<string>(StringComparer.Ordinal);
+                tables.Add(logicalName ?? entitySet!);
+            }
+        }
 
         foreach (var name in typeNames)
         {
@@ -77,8 +108,8 @@ internal sealed class ModelScaffolder(
         if (typeNames.Count > 0)
             models = [.. models.Where(m => typeNames.Any(n => Matches(m.Type, n)))];
 
-        foreach (var (file, type) in models)
-            await ScaffoldModelAsync(file, type, ct).ConfigureAwait(false);
+        foreach (var (file, type, symbol) in models)
+            await ScaffoldModelAsync(file, type, symbol, ct).ConfigureAwait(false);
 
         // A mistyped name would skip nothing, and the property it was meant for would fail the run.
         var unknown = (skip ?? []).Where(s => !_skipUsed.Contains(s)).ToList();
@@ -105,30 +136,80 @@ internal sealed class ModelScaffolder(
         return null;
     }
 
-    private async Task ScaffoldModelAsync(SourceFile file, TypeDeclarationSyntax type, CancellationToken ct)
+    private async Task ScaffoldModelAsync(SourceFile file, TypeDeclarationSyntax type, INamedTypeSymbol symbol, CancellationToken ct)
     {
         var (attribute, logicalName, entitySet) = Table(type)!.Value;
         var className = type.Identifier.ValueText;
 
-        var candidates = new List<ClassifiedProperty>();
+        var candidates = new List<(ModelProperty Declared, ClassifiedProperty Classified)>();
         var left = new List<ScaffoldSkip>();
-        foreach (var property in type.Members.OfType<PropertyDeclarationSyntax>())
+        var shared = new List<(INamedTypeSymbol Base, List<string> Properties)>();
+        var notEditable = new List<(TypeDeclarationSyntax Declaring, string Reason, List<string> Properties)>();
+        foreach (var declared in ModelSemantics.Properties(symbol))
         {
-            if (IsSkipped(type, property))
+            var property = declared.Property;
+            var name = property.Identifier.ValueText;
+            if (IsSkipped(type, declared.Declaring, name))
                 continue;
 
             var classified = _classifier.Classify(property);
             if (classified.Role is PropertyRole.Unmapped or PropertyRole.Mapped)
-                candidates.Add(classified);
+            {
+                // Models of different tables inherit it: the column, the type and the read-only marker one of them
+                // needs can be wrong for another, so it is left and listed, as fix leaves such a property.
+                if (declared.Base is { } @base && _tables[@base].Count > 1)
+                {
+                    if (shared.Count == 0 || !SymbolEqualityComparer.Default.Equals(shared[^1].Base, @base))
+                        shared.Add((@base, []));
+                    shared[^1].Properties.Add(name);
+                }
+                else if (_files[property.SyntaxTree].NotEditableBecause is { } reason)
+                {
+                    // A generated file, or a package's: listed, not filled in (#273).
+                    if (notEditable.Count == 0 || notEditable[^1].Declaring != declared.Declaring)
+                        notEditable.Add((declared.Declaring, reason, []));
+                    notEditable[^1].Properties.Add(name);
+                }
+                else if (_taken.Add((property.SyntaxTree, property.SpanStart)))
+                {
+                    candidates.Add((declared, classified));
+                }
+            }
             else if (classified.Reason is { } reason)
-                left.Add(new ScaffoldSkip($"{className}.{property.Identifier.ValueText}", reason));
+            {
+                left.Add(new ScaffoldSkip($"{declared.Declaring.Identifier.ValueText}.{name}", reason));
+            }
+        }
+
+        foreach (var (@base, properties) in shared)
+        {
+            left.Add(new ScaffoldSkip(@base.Name,
+                $"{string.Join(", ", properties)}: inherited by models of different tables ({string.Join(", ", _tables[@base])}), which can need different mappings"));
+        }
+
+        foreach (var (declaring, reason, properties) in notEditable)
+            left.Add(new ScaffoldSkip(declaring.Identifier.ValueText, $"{string.Join(", ", properties)}: {reason}"));
+
+        // The positional parameters of a record are properties to the library. Scaffold edits property declarations,
+        // so they are listed, not filled in.
+        foreach (var record in ModelSemantics.Hierarchy(symbol).SelectMany(h => h.Declarations).OfType<RecordDeclarationSyntax>())
+        {
+            var parameters = (record.ParameterList?.Parameters ?? default)
+                .Select(p => p.Identifier.ValueText)
+                .Where(p => !IsSkipped(type, record, p))
+                .ToList();
+            if (parameters.Count > 0)
+            {
+                left.Add(new ScaffoldSkip(record.Identifier.ValueText,
+                    $"{string.Join(", ", parameters)}: positional parameters of a record are not filled in; declare them as properties to have them scaffolded"));
+            }
         }
 
         var model = await DataverseModelScaffolder.ScaffoldAsync(transport, new ScaffoldRequest
         {
             LogicalName = logicalName,
             EntitySet = logicalName is null ? entitySet : null,
-            Properties = [.. candidates.Select(c => new ScaffoldProperty(c.Name!, c.Type))],
+            Properties = [.. candidates.Select(c => new ScaffoldProperty(c.Classified.Name!, c.Classified.Type))],
             IncludeChoiceOptions = enums
         }, ct).ConfigureAwait(false);
 
@@ -139,27 +220,46 @@ internal sealed class ModelScaffolder(
         }
 
         if (logicalName is not null && !string.Equals(entitySet, model.EntitySet, StringComparison.Ordinal))
-            SetEntitySet(file, attribute, className, entitySet, model.EntitySet!);
+        {
+            if (file.NotEditableBecause is { } reason)
+                left.Add(new ScaffoldSkip(className, $"its entity set \"{model.EntitySet}\" was not written: {reason}"));
+            else
+                SetEntitySet(file, attribute, className, entitySet, model.EntitySet!);
+        }
 
-        _skipped.AddRange(left);
+        // A line about a base class is the same for each model that inherits from it: once is enough.
+        _skipped.AddRange(left.Where(l => !_skipped.Contains(l)));
 
+        // Written as the model's attribute is, in its declaration; elsewhere (another file may not import the
+        // namespace) as the names resolve there.
         var qualifier = SourceFixer.Qualifier(attribute);
-        var newEnums = new StringBuilder();
+        var newEnums = new List<(TypeDeclarationSyntax Declaring, StringBuilder Text)>();
         for (var i = 0; i < candidates.Count; i++)
-            ScaffoldProperty(file, type, candidates[i], model.Properties[i], qualifier, newEnums);
+        {
+            var (declared, classified) = candidates[i];
+            var declaring = declared.Declaring;
+            var written = newEnums.FirstOrDefault(e => e.Declaring.SyntaxTree == declaring.SyntaxTree && e.Declaring.Span == declaring.Span).Text;
+            if (written is null)
+                newEnums.Add((declaring, written = new StringBuilder()));
 
-        if (newEnums.Length > 0)
-            SourceFixer.Change(file, new TextSpan(type.Span.End, 0), newEnums.ToString());
+            var inModel = declaring.SyntaxTree == type.SyntaxTree && declaring.Span == type.Span;
+            ScaffoldProperty(_files[declaring.SyntaxTree], declaring, classified, model.Properties[i],
+                inModel ? qualifier : _semantics.DataverseQualifier(declared.Property), written);
+        }
+
+        // An enum is written after the declaration that holds its property.
+        foreach (var (declaring, text) in newEnums.Where(e => e.Text.Length > 0))
+            SourceFixer.Change(_files[declaring.SyntaxTree], new TextSpan(declaring.Span.End, 0), text.ToString());
     }
 
-    // Whether --skip names the property, by the model's simple or full name.
-    private bool IsSkipped(TypeDeclarationSyntax type, PropertyDeclarationSyntax property)
+    // Whether --skip names the property, by the simple or full name of the model or of the class that declares it.
+    private bool IsSkipped(TypeDeclarationSyntax model, TypeDeclarationSyntax declaring, string name)
     {
         if (skip is null || skip.Count == 0)
             return false;
 
-        var name = property.Identifier.ValueText;
-        var matched = skip.Where(s => s == $"{type.Identifier.ValueText}.{name}" || s == $"{SourceFixer.FullName(type)}.{name}").ToList();
+        string[] owners = [model.Identifier.ValueText, SourceFixer.FullName(model), declaring.Identifier.ValueText, SourceFixer.FullName(declaring)];
+        var matched = skip.Where(s => owners.Any(o => s == $"{o}.{name}")).ToList();
         _skipUsed.UnionWith(matched);
         return matched.Count > 0;
     }
@@ -235,7 +335,18 @@ internal sealed class ModelScaffolder(
                 : $"mapped to the lookup '{scaffolded.LogicalName}' ({string.Join(", ", scaffolded.Targets.Select(t => t.LogicalName))})");
         }
 
+        var enumsBefore = newEnums.Length;
         var newType = NewType(file, type, candidate, scaffolded, qualifier, newEnums);
+
+        // An initializer that gives a value of the old type would not compile with the new one: the type is kept,
+        // with the reason, and the rest of the property is still filled in. validate reports the type (#260).
+        if (newType is not null && SourceFixer.InitializerProblem(property, newType) is { } initializer)
+        {
+            _skipped.Add(new ScaffoldSkip(location, $"its type was not changed to {newType}: {initializer}"));
+            newEnums.Length = enumsBefore;
+            newType = null;
+        }
+
         if (lines.Count == 0 && newType is null)
             return;
 
@@ -247,8 +358,8 @@ internal sealed class ModelScaffolder(
 
         if (problem is null && newType is not null)
         {
-            problem = SourceFixer.Change(file, property.Type.Span, newType);
-            notes.Add($"type {property.Type} -> {newType}");
+            problem = SourceFixer.ChangeType(file, property, newType, out var initializerRemoved);
+            notes.Add($"type {property.Type} -> {newType}{(initializerRemoved ? $" (initializer {property.Initializer!.ToString().Trim()} removed)" : "")}");
         }
 
         if (problem is not null)
@@ -270,11 +381,20 @@ internal sealed class ModelScaffolder(
         StringBuilder newEnums)
     {
         // A type the tool does not know (an enum, a strongly typed ID) is the model's choice.
-        if (candidate.Type is null || scaffolded.ClrType is null)
+        if (candidate.Type is null)
             return null;
 
         var property = candidate.Property;
-        if (enums && scaffolded.IsChoice && scaffolded.Options.Count > 0)
+
+        // A column the rules do not know keeps its type, made nullable when the column can be empty.
+        if (scaffolded.ClrType is null)
+            return scaffolded.TypeFits == false ? property.Type + "?" : null;
+        // A multi-select choice is a list, of the enum or of int.
+        var list = scaffolded.IsMultiSelectChoice ? _semantics.ListQualifier(property.Type) + "List" : null;
+        var annotated = _semantics.AnnotationsEnabled(property);
+        string Declared(string enumName) => list is null ? enumName + "?" : $"{list}<{enumName}>{(annotated ? "?" : "")}";
+
+        if (enums && (scaffolded.IsChoice || scaffolded.IsMultiSelectChoice) && scaffolded.Options.Count > 0)
         {
             // The enum is written next to the model, so its name must be free there: in the source, and in what the
             // source imports.
@@ -285,21 +405,29 @@ internal sealed class ModelScaffolder(
             if (state == TypeNameState.Free)
             {
                 _newEnums.Add(fullName);
-                newEnums.Append(ModelText.Enum(name, scaffolded.Options, SourceFixer.Indentation(file, type), SourceFixer.NewLine(file, file.Text.Lines[0]), leadingBlankLine: true));
-                return name + "?";
+                // Indented as the file is: its members by what the property is indented by inside the class. Four
+                // spaces in a file indented with tabs mixed the two (#276).
+                var indentation = SourceFixer.Indentation(file, type);
+                var inner = SourceFixer.Indentation(file, property);
+                var step = inner.Length > indentation.Length && inner.StartsWith(indentation, StringComparison.Ordinal) ? inner[indentation.Length..] : "    ";
+                newEnums.Append(ModelText.Enum(name, scaffolded.Options, indentation, step, SourceFixer.NewLine(file, file.Text.Lines[0]), leadingBlankLine: true));
+                return Declared(name);
             }
 
             // An enum of that name is there already (an earlier run wrote it): the property takes it. Something else
             // has the name, so the property keeps a plain type.
             if (state == TypeNameState.Enum)
-                return name + "?";
+                return Declared(name);
         }
 
         if (scaffolded.TypeFits != false)
             return null;
 
+        if (list is not null)
+            return Declared("int");
+
         var system = scaffolded.ClrType is nameof(Guid) or nameof(DateTime) or nameof(DateOnly) ? _semantics.SystemQualifier(property.Type, scaffolded.ClrType) : "";
-        return ModelText.TypeName(scaffolded, qualifier, nullableEnabled, system);
+        return ModelText.TypeName(scaffolded, qualifier, annotated, system);
     }
 
     /// <summary>
@@ -308,6 +436,7 @@ internal sealed class ModelScaffolder(
     /// </summary>
     internal static Type? KnownType(TypeSyntax syntax)
     {
+        var isNullable = syntax is NullableTypeSyntax;
         if (syntax is NullableTypeSyntax nullable)
             syntax = nullable.ElementType;
 
@@ -322,7 +451,7 @@ internal sealed class ModelScaffolder(
             _ => null
         };
 
-        return name switch
+        var known = name switch
         {
             "string" or "String" => typeof(string),
             "bool" or "Boolean" => typeof(bool),
@@ -340,6 +469,8 @@ internal sealed class ModelScaffolder(
             "DataverseReference" => typeof(DataverseReference),
             _ => null
         };
+
+        return isNullable && known is { IsValueType: true } ? typeof(Nullable<>).MakeGenericType(known) : known;
     }
 }
 
@@ -382,25 +513,29 @@ internal static class ModelText
         return property.ClrTypeIsValueType || nullableEnabled ? name + "?" : name;
     }
 
-    /// <summary>An enum with a member per option, named from the option's label.</summary>
-    public static string Enum(string name, IReadOnlyList<ScaffoldedOption> options, string indentation, string newline, bool leadingBlankLine)
+    /// <summary>
+    /// An enum with a member per option, named from the option's label, at <paramref name="indentation"/>; its members
+    /// are indented one <paramref name="step"/> further.
+    /// </summary>
+    public static string Enum(string name, IReadOnlyList<ScaffoldedOption> options, string indentation, string step, string newline, bool leadingBlankLine)
     {
         var text = new StringBuilder();
         if (leadingBlankLine)
             text.Append(newline).Append(newline);
 
         text.Append(indentation).Append("public enum ").Append(name).Append(newline).Append(indentation).Append('{').Append(newline);
+        // Two labels can give the same name. A repeated label takes its option's value; a name that is still taken (a
+        // label that reads "ActiveOption2") takes "Value" until it is free, as a property name does (#270).
         var used = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < options.Count; i++)
         {
             var member = Identifier(options[i].Label) ?? Fallback(options[i].Value);
-            if (!used.Add(member))
-            {
+            if (used.Contains(member))
                 member += Fallback(options[i].Value);
-                used.Add(member);
-            }
+            while (!used.Add(member))
+                member += "Value";
 
-            text.Append(indentation).Append("    ").Append(member).Append(" = ").Append(options[i].Value.ToString(CultureInfo.InvariantCulture))
+            text.Append(indentation).Append(step).Append(member).Append(" = ").Append(options[i].Value.ToString(CultureInfo.InvariantCulture))
                 .Append(i < options.Count - 1 ? "," : "").Append(newline);
         }
 
@@ -437,10 +572,32 @@ internal static class ModelText
         return char.IsDigit(name[0]) ? "_" + name : name.ToString();
     }
 
+    /// <summary>
+    /// Why <paramref name="name"/>, given for a class or for one part of a namespace, cannot be written into C# as it
+    /// is, or <see langword="null"/>: it must be an identifier, and a keyword must be written with <c>@</c> (#270).
+    /// </summary>
+    public static string? NameProblem(string name)
+    {
+        var identifier = name.StartsWith('@') ? name[1..] : name;
+        if (!SyntaxFacts.IsValidIdentifier(identifier))
+            return $"'{name}' is not a C# name";
+        if (identifier.Length == name.Length && SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+            return $"'{name}' is a C# keyword: write @{name} to use it as a name";
+        return null;
+    }
+
     /// <summary>A new model file for a table and the columns asked for.</summary>
+    /// <param name="model">The table.</param>
+    /// <param name="className">The class's name as it is written, which may start with <c>@</c>.</param>
+    /// <param name="namespace">The namespace, or <see langword="null"/>.</param>
+    /// <param name="properties">The columns and their property names.</param>
+    /// <param name="enums">Whether a choice gets an enum, named from the class and the property.</param>
     public static string NewModel(ScaffoldedModel model, string className, string? @namespace, IReadOnlyList<(ScaffoldedProperty Property, string Name)> properties, bool enums)
     {
-        var lines = new List<string> { "#nullable enable", "using System;", "using Dataverse.Fluent;", "" };
+        var lines = new List<string> { "#nullable enable", "using System;" };
+        if (properties.Any(p => p.Property.IsMultiSelectChoice))
+            lines.Add("using System.Collections.Generic;");
+        lines.AddRange(["using Dataverse.Fluent;", ""]);
         if (@namespace is not null)
             lines.AddRange([$"namespace {@namespace};", ""]);
 
@@ -464,10 +621,12 @@ internal static class ModelText
             lines.AddRange(MappingAttributes(property, "").Select(a => "    " + a));
 
             string type;
-            if (enums && property.IsChoice && property.Options.Count > 0)
+            if (enums && (property.IsChoice || property.IsMultiSelectChoice) && property.Options.Count > 0)
             {
-                type = className + name + "?";
-                newEnums.Add(Enum(className + name, property.Options, "", "\n", leadingBlankLine: false));
+                // Named without the class's @: "@class" and "StatusCode" make classStatusCode.
+                var @enum = className.TrimStart('@') + name;
+                type = property.IsMultiSelectChoice ? $"List<{@enum}>?" : @enum + "?";
+                newEnums.Add(Enum(@enum, property.Options, "", "    ", "\n", leadingBlankLine: false));
             }
             else
             {

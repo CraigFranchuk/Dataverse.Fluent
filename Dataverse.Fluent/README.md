@@ -28,6 +28,9 @@ dotnet add package Dataverse.Fluent
 The client authenticates with any Azure `TokenCredential` or with a delegate that returns a bearer token. To use
 `DefaultAzureCredential` or managed identity, also add `Azure.Identity`.
 
+Upgrading from 1.x? [Migrating to 2.0](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/MIGRATING_TO_2.0.md)
+lists every breaking change, with the code before and after.
+
 ## Quick start
 
 ### Create a client
@@ -52,9 +55,10 @@ var client = new DataverseClient(
 
 A client created without an `HttpClient` sends requests through this pipeline:
 
-- **Write-safe retries.** GET requests are retried on transient failures. POST, PATCH, PUT, DELETE and `$batch`
+- **Write-safe retries.** GET and DELETE requests are retried on transient failures. POST, PATCH, PUT and `$batch`
   requests are retried only on HTTP 429, honouring `Retry-After`, or when the connection could not be established.
-  A write that times out or fails with a 5xx is never sent twice.
+  A create or an update that times out or fails with a 5xx is never sent twice. A delete can be: a record that is
+  already gone is a success. A `$batch` that holds only GET operations is retried like a GET.
 - **A circuit breaker** that throttling (429) does not trip.
 - **Timeouts sized for Dataverse:** 150 seconds per attempt, above Dataverse's 2-minute execution limit, and
   10 minutes in total.
@@ -95,7 +99,8 @@ properties marked `[DataverseReadOnly]` are left out of the operations named.
 Map a date-only column (a Date Only column with the Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`.
 Dataverse rejects a date and time for such a column with HTTP 400, so a `DateTime` property cannot be written to it
 unless it has a `[JsonConverter]` that writes the date alone. `Set`, `SetFrom`, batches and bulk operations all use a
-property's own converter.
+property's own converter. Any other date column is a date and time in the Web API, whose date depends on a time zone:
+map it as `DateTime?`. Reading one into a `DateOnly` fails with an error that names the property.
 
 ### Query
 
@@ -179,7 +184,19 @@ var accounts = await client.Query<Account>()
     .GetListAsync();
 
 var raw = await client.Query<Account>().Where("revenue gt 1000000").GetListAsync(); // raw OData
+
+// A list known only at run time, joined with "or": (statecode eq 0) and (startswith(name, 'Con') or startswith(...))
+var prefixes = new[] { "Con", "Fab", "Nor" };
+var named = await client.Query<Account>()
+    .Where(a => a.StateCode == 0)
+    .WhereAny(prefixes.Select(p => (Expression<Func<Account, bool>>)(a => a.Name!.StartsWith(p))))
+    .GetListAsync();
 ```
+
+`WhereAny` takes a list (a short one can be written inline, `WhereAny([a => ..., a => ...])`), and is on queries, expands
+and aggregates; FetchXML has `AddFilterAny`.
+A member that is always true makes the group add no filter, and one that is always false drops out; an empty list
+throws.
 
 | C# | OData |
 |----|-------|
@@ -190,19 +207,40 @@ var raw = await client.Query<Account>().Where("revenue gt 1000000").GetListAsync
 | `list.Contains(a.Column)` | `Microsoft.Dynamics.CRM.In(...)` |
 | `a.Nullable.HasValue` | `column ne null` |
 | `a.Flag`, `!a.Flag` (a boolean column as the condition) | `flag eq true`, `not (flag eq true)` |
+| `a.Revenue > a.CreditLimit` (two columns) | `revenue gt creditlimit`; in FetchXML, `valueof="creditlimit"` |
 | `a.Related.Column` | `related/column` |
 | `DataverseFunctions.Under(a.ParentAccountId, id)`, `EqualUserId`, `LastXDays`, ... | `Microsoft.Dynamics.CRM.*` query functions |
 
+A condition that does not depend on the record is evaluated and removed, so an optional filter can be written in one
+expression: `Where(a => name == null || a.Name == name)` sends no filter when `name` is null. Dataverse ignores a
+constant in a filter instead of applying it, so a filter that is always false (`Where(a => enabled && ...)` with
+`enabled` false) has no translation and throws `NotSupportedException`; skip the query in that case. A condition
+compared with a constant is the condition or its negation: `a.Name.Contains("x") == false` is sent as
+`!a.Name.Contains("x")`.
+
 Dataverse treats `%`, `_` and `[` as wildcards in string functions; the library escapes them, so
-`Name.Contains("50%")` matches the text `50%` only. Use a raw `Where("...")` filter for wildcard patterns.
+`Name.Contains("50%")` matches the text `50%` only. Use a raw `Where("...")` filter for wildcard patterns. The text
+must be a value: Dataverse cannot match one column against another's text, so `a.Name.Contains(a.Other)` throws
+`NotSupportedException`.
+
+A record whose column is empty matches `a.Column != value`, `!(a.Column == value)`, `!a.Name.Contains("x")` and
+`!list.Contains(a.Column)`, as it does in C#. It does not match an ordering comparison or its negation: `a.Revenue > 5`
+and `!(a.Revenue > 5)` both leave it out, where C# would include it in the second. Add `|| a.Revenue == null` when
+those records are wanted. `!list.Contains(a.Column)` is sent as `NotIn`, because Dataverse rejects `not` around a query
+function; a negated `DataverseFunctions` call is sent as its opposite where one exists.
+
+When two columns are compared with `==`, `!=`, `>`, `>=`, `<` or `<=`, a record where either column is empty matches
+none of them, `!=` included.
 
 Dataverse does not support arithmetic or the other OData string functions (`tolower`, `toupper`, `trim`, `length`,
 `substring`, `indexof`, `concat`) in `$filter`, so a lambda that needs them throws `NotSupportedException`. String
 comparisons are already case-insensitive, so `ToLower()` is not needed.
 
 A long query, such as an `In` filter with hundreds of IDs, can pass the URL length Dataverse accepts for a direct
-request (about 29,700 characters). The library then sends it, and its later pages, inside `$batch`, which accepts about
-64,000. Beyond that it throws `InvalidOperationException`; split the IDs into several queries.
+request (about 29,700 characters). The library then sends it, and its later pages, inside `$batch`, up to 64,000
+characters. Beyond that it throws `InvalidOperationException` before sending anything; split the IDs into several
+queries. The link to a later page is longer than the query, so it may run to 65,000, just under what Dataverse accepts.
+Ordering by a long text column can still push it over, since Dataverse puts the ordering values in the link.
 
 ### Selecting, ordering and expanding
 
@@ -233,8 +271,41 @@ var accounts = await client.Query<Account>()
     .GetListAsync();
 ```
 
-`DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().Via<Account>(a => a.Contacts)` take a
+An expand can expand the related record's own navigation properties, to any depth. A collection expanded directly from
+the query or retrieve takes `Select`, `Where`, `OrderBy` and `Top`; a single related record, and anything expanded inside
+an expand, takes only `Select`, `Where` and `Expand`, which is all Dataverse accepts there. A `Where` on a single related
+record returns it as `null` when it does not match.
+
+```csharp
+var accounts = await client.Query<Account>()
+    .SelectAll()
+    .Expand(a => a.Contacts, e => e
+        .Select(c => c.FullName)
+        .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
+    .Expand(a => a.PrimaryContact, e => e.Select(c => c.FullName))
+    .GetListAsync();
+```
+
+In a query, an expand that nests a one-to-many relationship (a collection with an expand of its own, or a collection
+expanded inside another expand) narrows what Dataverse accepts further: that collection takes no `OrderBy` or `Top`, and
+the query sends no `$top` or `$count`. `PageSize()`, `StreamAsync()` with `Top()`, and a separate `CountAsync()` still
+work. A retrieve of one record has no such limit:
+
+```csharp
+var account = await client.Entity<Account>(accountId)
+    .Expand(a => a.Contacts, e => e
+        .OrderBy(c => c.FullName)
+        .Top(5)
+        .Expand(c => c.Owner, o => o.Select(u => u.FullName)))
+    .RetrieveAsync();
+```
+
+`DeepInsert(...).WithRelated(a => a.Contacts, contacts)` and `Associate().From<Account>(id).Via(a => a.Contacts)` take a
 navigation property in the same way.
+
+An expanded collection holds at most 5,000 related rows per record (in a retrieve, at most the page size, if one is
+set). When Dataverse leaves related rows out, the client logs a warning, because the collection does not say so. To read
+every related row, query the related table filtered by the record, which pages.
 
 ### Paging
 
@@ -247,7 +318,7 @@ var query = client.Query<Account>().OrderBy(a => a.Name).PageSize(50).Count();
 var page = await query.GetPagedAsync();
 Console.WriteLine($"{page.Items.Count} of {page.TotalCount}");
 while (page.HasMorePages)
-    page = await query.GetNextPageAsync(page);
+    page = await query.GetNextPageAsync(page);   // re-sends the page size and formatted values the page was requested with
 
 // Every row, one page at a time; Top() caps the total
 await foreach (var account in client.Query<Account>().StreamAsync(pageSize: 2000))
@@ -257,6 +328,27 @@ await foreach (var account in client.Query<Account>().StreamAsync(pageSize: 2000
 var all = await client.Query<Account>().GetAllAsync();
 ```
 
+To page across requests, as a web endpoint does, run the same query for every page and carry one value between
+them: the page's `ContinuationToken`.
+
+```csharp
+app.MapGet("/accounts", async (string? page, IDataverseClient client, CancellationToken ct) =>
+{
+    var result = await client.Query<Account>()
+        .Where(a => a.StateCode == 0)
+        .OrderBy(a => a.Name)
+        .PageSize(50)
+        .GetPagedAsync(page, ct);                                   // null: the first page
+
+    return new { result.Items, next = result.ContinuationToken };   // null: no more pages
+});
+```
+
+The token is a position in the query, not the query, and is safe in a URL as it is. The filter, columns and page size
+are the ones in the code for every page, so a token that comes back from a browser cannot change what is read; a
+whole `NextLink` could. It does show the sort values and IDs of the first and last rows of the page it came from.
+`PageSize()` is required with a token, and Dataverse refuses a token used with a different `OrderBy`.
+
 `GetListAsync()` and `GetListWithCountAsync()` do not page: they return the first page only. When they are called
 with neither `Top()` nor `PageSize()` and Dataverse has more rows than the page holds, the client logs a warning,
 because the list is incomplete without the call having asked for a limit. The warning needs a logger: one is supplied
@@ -264,8 +356,8 @@ by dependency injection, or pass an `ILogger<DataverseClient>` to the `Dataverse
 
 ### Counts
 
-`GetListWithCountAsync()` returns a page together with `@odata.count`. `CountAsync()` returns just the number of
-matching records. Dataverse caps both counts at 5,000; count larger sets with an aggregate:
+`GetListWithCountAsync()` returns a page together with `@odata.count`, the number of records that match, which it
+always requests. `CountAsync()` returns just the number of matching records. Dataverse caps both counts at 5,000; count larger sets with an aggregate:
 
 ```csharp
 var (items, total) = await client.Query<Account>().Where(a => a.Revenue > 0).GetListWithCountAsync();
@@ -309,6 +401,10 @@ await client.Entity<Account>(id).WithETag(result.ETag!).Set(a => a.Name, "Rename
 
 // Clear a column
 await client.Entity<Account>(id).Set("description", null).UpdateAsync();
+
+// Delete only if the record has not changed since it was read (412 otherwise)
+var current = await client.Entity<Account>(id).RetrieveWithMetadataAsync();
+await client.Entity<Account>(id).DeleteAsync(current.ETag!);
 ```
 
 ### Upsert
@@ -322,8 +418,8 @@ var upserted = await client.Entity<Account>()
 Guid? recordId = upserted.Id;
 ```
 
-`UpsertAsync(UpsertConflictResolution.PreventUpdate)` only creates, `PreventCreate` only updates, and
-`IfUnmodifiedSince` updates only when the ETag still matches. See
+`UpsertAsync(UpsertConflictResolution.PreventUpdate)` only creates. To only update, use `UpdateAsync`, which never
+creates a record; with `WithETag`, it updates only when the ETag still matches. See
 [Upsert Conflict Resolution](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md).
 
 ### Lookups
@@ -363,16 +459,40 @@ var result = await client.Batch()
         new Dictionary<string, BatchReference> { ["parentcustomerid_account"] = parent }) // binds to the new parent
     .NewChangeset()                                                                       // an independent transaction
     .AddUpdate(existingId, new Account { Revenue = 3_000_000 })
-    .AddRetrieve<Account>(otherId, select: ["name", "revenue"])
+    .AddRetrieve<Account>(otherId, "name", "revenue")
     .ExecuteAsync();
 
 foreach (var op in result.Results)
-    Console.WriteLine($"{op.ContentId}: {(int)op.StatusCode} {(op.WasRolledBack ? "(rolled back)" : "")}");
+    Console.WriteLine($"{op.ContentId}: {op.Outcome} {(int)op.StatusCode}");
 
-result.ThrowIfAnyFailed();
+result.ThrowIfAnyFailed(); // BatchOperationException when any operation did not succeed
 ```
 
-When one operation in a changeset fails, the others report HTTP 424 with `WasRolledBack = true`.
+Each result has an `Outcome`:
+
+| `Outcome` | Meaning |
+|-----------|---------|
+| `Succeeded` | Dataverse applied the operation. |
+| `Failed` | Dataverse rejected the operation. `StatusCode` and `Body` are its response. |
+| `RolledBack` | Another operation in the same changeset failed, so this one was undone. It has no response of its own and reports HTTP 424. |
+| `NotExecuted` | The batch stopped at an earlier failure (without `ContinueOnError()`), so this one never ran. It reports HTTP 424. |
+| `ChangesetFailed` | The operation's changeset failed and the response does not say which operation caused it. Each operation of the changeset carries the changeset's error. Dataverse names the failing operation, so expect this only from a test double or another service. |
+
+`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold one `DataverseException` for each
+error Dataverse returned, so the first is the cause; `FailedOperations` also lists the operations rolled back or
+not executed as a consequence.
+
+```csharp
+try
+{
+    result.ThrowIfAnyFailed();
+}
+catch (BatchOperationException ex)
+{
+    foreach (DataverseException error in ex.InnerExceptions)
+        Console.WriteLine($"{error.StatusCode} {error.ErrorCode}: {error.Message}");
+}
+```
 
 Any write builder can produce its request without sending it, so a batch supports alternate keys, ETags, lookups and
 actions as well:
@@ -462,15 +582,15 @@ var raw = await client.Fetch<Account>("""
 Change tracking must be enabled on the table.
 
 ```csharp
-var initial = await client.Delta<Account>().Select("name", "revenue").ExecuteAsync();
-var token = initial.DeltaToken; // persist this
+var initial = await client.Delta<Account>().Select(a => new { a.Name, a.Revenue }).ExecuteAsync();
+var deltaLink = initial.DeltaLink; // persist this: the whole URL
 
-var changes = await client.Delta<Account>().Since(token!).ExecuteAsync();
+var changes = await client.Delta<Account>().Since(deltaLink!).ExecuteAsync();
 foreach (var account in changes.Value) Console.WriteLine($"Changed: {account.Name}");
 foreach (var deleted in changes.Deleted) Console.WriteLine($"Deleted: {deleted.GetEntityId()}");
 ```
 
-An expired token returns HTTP 410; restart with an initial query. See
+A delta link that has expired or is invalid fails with a 4xx; restart with an initial query. See
 [Delta Queries](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/DELTA_QUERIES.md).
 
 ## Actions, functions and notes
@@ -535,10 +655,11 @@ be sent through `client.Transport`.
 | Guide | Covers |
 |-------|--------|
 | [Getting Started](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/GETTING_STARTED.md) | App registration, authentication, a first program |
+| [Migrating to 2.0](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/MIGRATING_TO_2.0.md) | Every breaking change from 1.x, with the code before and after |
 | [API Reference](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/API_REFERENCE.md) | Entry points and builders |
 | [Best Practices](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/BEST_PRACTICES.md) | Production guidance |
 | [Design Philosophy](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/DESIGN_PHILOSOPHY.md) | Why there is no metadata dependency |
-| [Custom Type Mapping](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/CUSTOM_TYPE_MAPPING.md) | Using generated types |
+| [Mapping Your Own Types](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/CUSTOM_TYPE_MAPPING.md) | How a class maps to a table |
 | [Schema Validation](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/SCHEMA_VALIDATION.md) | Checking models against an environment, and fixing them |
 | [Error Handling](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/ERROR_HANDLING.md) | `DataverseException` and what is retried |
 | [Actions and Functions](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/ACTIONS_AND_FUNCTIONS.md) | Bound and unbound actions and functions |

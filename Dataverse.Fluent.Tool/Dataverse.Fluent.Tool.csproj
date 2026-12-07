@@ -11,7 +11,7 @@
     <AssemblyName>dataverse-fluent</AssemblyName>
     <RootNamespace>Dataverse.Fluent.Tool</RootNamespace>
     <Description>The dataverse-fluent command: checks a project's Dataverse.Fluent models against an environment's metadata, and fixes the mechanical mistakes (lookup navigation properties and target entity sets, polymorphic targets, read-only markers) in the source.</Description>
-    <PackageTags>dataverse;dynamics;crm;fluent;schema;validation;cli;tool</PackageTags>
+    <PackageTags>dataverse;dynamics;crm;fluent;schema;validation;cli;tool;scaffolding;powerplatform;dynamics365</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>

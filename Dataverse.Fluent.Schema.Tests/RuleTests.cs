@@ -21,6 +21,13 @@ public class RuleTests
         { "EntityName", null, typeof(string) },
         { "Boolean", null, typeof(bool?) },
         { "Uniqueidentifier", null, typeof(Guid) },
+        // Text holds whatever the Web API sends as a JSON string: an ID, a lookup's value, a date (#227).
+        { "Uniqueidentifier", null, typeof(string) },
+        { "Lookup", null, typeof(string) },
+        { "Owner", null, typeof(string) },
+        { "DateTime", "DateOnly", typeof(string) },
+        { "DateTime", "UserLocal", typeof(string) },
+        { "DateTime", "TimeZoneIndependent", typeof(string) },
         { "Integer", null, typeof(int?) },
         { "Integer", null, typeof(long) },
         { "Picklist", null, typeof(int?) },
@@ -50,7 +57,8 @@ public class RuleTests
     {
         { "String", null, typeof(int?), SchemaCodes.IncompatibleType, "Use string." },
         { "Boolean", null, typeof(string), SchemaCodes.IncompatibleType, "Use bool?." },
-        { "Uniqueidentifier", null, typeof(string), SchemaCodes.LossyType, "Use Guid?." },
+        { "Uniqueidentifier", null, typeof(int), SchemaCodes.IncompatibleType, "Use Guid?." },
+        { "DateTime", "UserLocal", typeof(int?), SchemaCodes.IncompatibleType, "Use DateTime?." },
         { "Integer", null, typeof(short?), SchemaCodes.LossyType, "Use int?." },
         { "Picklist", null, typeof(string), SchemaCodes.IncompatibleType, "Use int? or an enum." },
         { "Picklist", null, typeof(ByteEnum), SchemaCodes.LossyType, "Use an enum based on int." },
@@ -61,7 +69,7 @@ public class RuleTests
         { "DateTime", "DateOnly", typeof(DateTime?), SchemaCodes.IncompatibleType, "Use DateOnly?." },
         { "DateTime", "DateOnly", typeof(DateTimeOffset), SchemaCodes.IncompatibleType, "Use DateOnly?." },
         { "DateTime", "UserLocal", typeof(DateOnly?), SchemaCodes.IncompatibleType, "Use DateTime?." },
-        { "Lookup", null, typeof(string), SchemaCodes.IncompatibleType, "Use Guid?." }
+        { "Lookup", null, typeof(int), SchemaCodes.IncompatibleType, "Use Guid?." }
     };
 
     [Theory]
@@ -76,12 +84,16 @@ public class RuleTests
     }
 
     [Fact]
-    public void MultiSelectChoices_AreText()
+    public void MultiSelectChoices_AreACollectionOfValues_OrText()
     {
         var column = Column("Virtual", typeName: "MultiSelectPicklistType");
 
         Assert.Null(ClrTypeRules.Check(column, typeof(string)));
-        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(List<int>))!.Code);
+        Assert.Null(ClrTypeRules.Check(column, typeof(List<int>)));
+        Assert.Null(ClrTypeRules.Check(column, typeof(int[])));
+        Assert.Null(ClrTypeRules.Check(column, typeof(IReadOnlyList<DayOfWeek>)));
+        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(List<string>))!.Code);
+        Assert.Equal(SchemaCodes.IncompatibleType, ClrTypeRules.Check(column, typeof(int?))!.Code);
     }
 
     [Theory]
@@ -157,8 +169,22 @@ public class RuleTests
         Assert.False(schema.IsCompanion(schema.Column("title")!));
         Assert.Equal("customerid_contact", schema.NavigationPropertyFor("customerid", "contact"));
         Assert.Equal("ownerid", schema.NavigationPropertyFor("ownerid", "team"));
-        // A relationship of a table with itself is read from both sides.
-        Assert.Equal(2, schema.ManyToMany.Count);
+        // A relationship of a table with itself is read from both sides, each through its own navigation property.
+        Assert.Equal([new ManyToManySchema("incident", "self_association"), new ManyToManySchema("incident", "self_association_from_incident")], schema.ManyToMany);
+    }
+
+    // A table is Entity1 of some many-to-many relationships and Entity2 of others, and each side has its own
+    // navigation property name: the table's own is the one a model can expand.
+    [Fact]
+    public void AManyToManyRelationship_IsReadThroughTheTablesOwnSide()
+    {
+        var table = new FakeTable("incident", "incidents")
+            .ManyToMany("incident_articles", "knowledgearticle", otherNavigation: "article_incidents")
+            .ManyToMany("incident_queues", "queue", otherNavigation: "queue_incidents", asSecond: true);
+
+        var schema = SchemaReader.Parse(table.Definition(), table.Lookups(), table.Dates());
+
+        Assert.Equal([new ManyToManySchema("knowledgearticle", "incident_articles"), new ManyToManySchema("queue", "incident_queues")], schema.ManyToMany);
     }
 
     [Fact]
@@ -247,8 +273,8 @@ public class RuleTests
     [Fact]
     public void FindModels_ReturnsAMappedClass_WhoseMappingIsInvalid()
     {
-        Assert.True(DataverseTypeMapping.IsMapped(typeof(MappedWithBareReference)));
-        Assert.False(DataverseTypeMapping.IsMapped(typeof(AssignRequest)));
+        Assert.True(DataverseEntityMapping.IsMappedToTable(typeof(MappedWithBareReference)));
+        Assert.False(DataverseEntityMapping.IsMappedToTable(typeof(AssignRequest)));
         Assert.Contains(typeof(MappedWithBareReference), DataverseSchemaValidator.FindModels(typeof(RuleTests).Assembly));
         Assert.Contains(typeof(ValidatorTests.RejectedAttributeArgument), DataverseSchemaValidator.FindModels(typeof(RuleTests).Assembly));
     }
@@ -295,7 +321,11 @@ public class RuleTests
     {
         Assert.Equal("set the entity set to \"accounts\"", SchemaFix.SetEntitySet("accounts").ToString());
         Assert.Equal("add [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")]",
-            SchemaFix.AddLookupTarget("contact", "contacts", "customerid_contact").Description);
+            SchemaFix.AddLookupTargets(new SchemaLookupTarget("contact", "contacts", "customerid_contact")).Description);
+        Assert.Equal("add [DataverseLookupTarget(\"contact\", \"contacts\", \"customerid_contact\")], [DataverseLookupTarget(\"lead\", \"leads\", \"customerid_lead\")]",
+            SchemaFix.AddLookupTargets(
+                new SchemaLookupTarget("contact", "contacts", "customerid_contact"),
+                new SchemaLookupTarget("lead", "leads", "customerid_lead")).Description);
         Assert.Equal("map it with [DataverseLookup(\"primarycontactid\", \"contacts\")]",
             SchemaFix.MapAsLookup("primarycontactid", "contacts", "primarycontactid").Description);
     }

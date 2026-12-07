@@ -131,7 +131,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account", Revenue = 100000m };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.True(response.AllSucceeded);
@@ -191,7 +191,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -223,7 +223,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -260,7 +260,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -285,7 +285,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -308,7 +308,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -319,7 +319,7 @@ public class BatchBuilderTests
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
 
-        var response = await client.Batch().ExecuteAsync();
+        var response = await client.Batch().ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(handler.Requests);
         Assert.Empty(response.Results);
@@ -390,7 +390,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        await Assert.ThrowsAsync<DataverseException>(() => batch.ExecuteAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => batch.ExecuteAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -412,7 +412,7 @@ public class BatchBuilderTests
         var account = new TestAccount { Name = "Test Account" };
         batch.AddCreate(account);
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Single(result.Results);
@@ -498,7 +498,7 @@ public class BatchBuilderTests
              .NewChangeset()
              .AddCreate(new TestAccount { Name = "Account 2" });
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -530,9 +530,9 @@ public class BatchBuilderTests
         );
 
         var batch = client.Batch();
-        batch.AddRetrieve<TestAccount>(Guid.NewGuid(), select: "name");
+        batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name");
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -568,7 +568,7 @@ public class BatchBuilderTests
              .AddUpdate(Guid.NewGuid(), new TestAccount { Name = "Account 2" })
              .AddRetrieve<TestAccount>(Guid.NewGuid());
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -595,7 +595,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddGet("accounts?$select=name&$top=2");
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains("GET", capturedBody);
         Assert.Contains("accounts?$select=name&$top=2", capturedBody);
@@ -629,7 +629,7 @@ public class BatchBuilderTests
              .AddCreate(new TestAccount { Name = "Account 1" })
              .NewChangeset(); // trailing empty changeset must be ignored
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
     }
@@ -643,7 +643,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.NewChangeset().NewChangeset();
 
-        var response = await batch.ExecuteAsync();
+        var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.True(response.AllSucceeded);
@@ -692,7 +692,7 @@ public class BatchBuilderTests
         batch.AddCreate(new TestAccount { Name = "New" })
              .AddRetrieve<TestAccount>(Guid.NewGuid());
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, result.Results.Count);
         Assert.True(result.AllSucceeded);
@@ -729,7 +729,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "Test Account" });
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(capturedPart);
         // Every line break in the part must be CRLF, never a bare LF.
@@ -769,7 +769,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "New" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Equal(newId, result.Results[0].EntityId);
@@ -808,7 +808,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddCreate(new TestAccount { Name = "New" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Equal(newId, result.Results[0].EntityId);
@@ -842,7 +842,7 @@ public class BatchBuilderTests
         var batch = client.Batch();
         batch.AddGet("accounts?$top=1");
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(result.Results);
         Assert.Null(result.Results[0].EntityId);
@@ -861,7 +861,7 @@ public class BatchBuilderTests
     }
 
     [Fact]
-    public void ThrowIfAnyFailed_WithSingleFailure_ThrowsDataverseException()
+    public void ThrowIfAnyFailed_WithSingleFailure_ThrowsBatchOperationExceptionWithThatError()
     {
         var result = new BatchResult(
         [
@@ -869,8 +869,14 @@ public class BatchBuilderTests
             new BatchOperationResult(2, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"bad\"}}")
         ]);
 
-        var ex = Assert.Throws<DataverseException>(result.ThrowIfAnyFailed);
-        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        // The same exception type whatever the number of failures (#158).
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal("0x1", error.ErrorCode);
+        Assert.Equal(2, Assert.Single(ex.FailedOperations).ContentId);
+        Assert.Equal("1 of 2 batch operation(s) did not succeed. Content-ID 2 failed with 400 BadRequest: bad (ErrorCode: 0x1).", ex.Message);
     }
 
     [Fact]
@@ -892,6 +898,76 @@ public class BatchBuilderTests
         Assert.Contains("Content-ID 3", ex.Message);
         Assert.Equal(1, ex.FailedOperations[0].ContentId);
         Assert.Equal(3, ex.FailedOperations[1].ContentId);
+    }
+
+    [Fact]
+    public void ThrowIfAnyFailed_ListsTheRejectedOperationFirst_AheadOfItsConsequences()
+    {
+        // A changeset of two whose second operation Dataverse rejected, then an operation the batch never reached.
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.FailedDependency, "", outcome: BatchOperationOutcome.RolledBack),
+            new BatchOperationResult(2, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"the real cause\"}}"),
+            new BatchOperationResult(3, HttpStatusCode.FailedDependency, "No response", outcome: BatchOperationOutcome.NotExecuted)
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        // Only the operation Dataverse rejected is an error; the others are its consequences.
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
+        Assert.Equal("0x1", error.ErrorCode);
+        Assert.Equal([2, 1, 3], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.Equal(
+            "3 of 3 batch operation(s) did not succeed. Content-ID 2 failed with 400 BadRequest: the real cause (ErrorCode: 0x1). " +
+            "1 operation(s) in the same changeset were rolled back. 1 operation(s) have no response: the batch stopped at the failure.",
+            ex.Message);
+    }
+
+    [Fact]
+    public void ThrowIfAnyFailed_WhenNoOperationHasAResponse_HasNoInnerExceptions()
+    {
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.FailedDependency, "No response", outcome: BatchOperationOutcome.NotExecuted)
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        Assert.Empty(ex.InnerExceptions);
+        Assert.Equal("1 of 1 batch operation(s) did not succeed. 1 operation(s) have no response: the batch response could not be read.", ex.Message);
+    }
+
+    [Fact]
+    public void ThrowIfAnyFailed_TwoChangesetsThatFailedWithoutNamingAnOperation_AreTwoErrors()
+    {
+        const string first = "{\"error\":{\"code\":\"0x1\",\"message\":\"first\"}}";
+        const string second = "{\"error\":{\"code\":\"0x2\",\"message\":\"second\"}}";
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.BadRequest, first, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(2, HttpStatusCode.BadRequest, first, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(3, HttpStatusCode.BadRequest, second, outcome: BatchOperationOutcome.ChangesetFailed),
+            new BatchOperationResult(4, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x3\",\"message\":\"missing\"}}")
+        ]);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        Assert.Equal(["0x1", "0x2", "0x3"], ex.InnerExceptions.Cast<DataverseException>().Select(e => e.ErrorCode));
+        Assert.Equal([1, 2, 3, 4], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.False(result.Results[0].IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, BatchOperationOutcome.Succeeded)]
+    [InlineData(HttpStatusCode.NoContent, BatchOperationOutcome.Succeeded)]
+    [InlineData(HttpStatusCode.NotFound, BatchOperationOutcome.Failed)]
+    [InlineData(HttpStatusCode.FailedDependency, BatchOperationOutcome.Failed)] // a 424 Dataverse itself returned
+    public void AResultBuiltWithoutAnOutcome_TakesItFromTheStatus(HttpStatusCode status, BatchOperationOutcome expected)
+    {
+        var result = new BatchOperationResult(1, status, "");
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(expected == BatchOperationOutcome.Succeeded, result.IsSuccess);
     }
 
     // ───────────────────────── Transactional changeset failure correlation (#3) ─────────────────────────
@@ -929,7 +1005,7 @@ public class BatchBuilderTests
              .AddCreate(new TestAccount { Name = "Second" })
              .AddCreate(new TestAccount { Name = "Third" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         // One result per queued operation, in order.
         Assert.Equal(3, result.Results.Count);
@@ -937,13 +1013,13 @@ public class BatchBuilderTests
         // The failing operation carries the actual error.
         Assert.Equal(2, result.Results[1].ContentId);
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[1].StatusCode);
-        Assert.False(result.Results[1].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[1].Outcome);
 
         // The siblings are reported as rolled back (HTTP 424 Failed Dependency).
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[0].StatusCode);
-        Assert.True(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[2].StatusCode);
-        Assert.True(result.Results[2].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[2].Outcome);
 
         Assert.False(result.AllSucceeded);
     }
@@ -975,10 +1051,11 @@ public class BatchBuilderTests
         var result = await client.Batch()
             .AddCreate(new TestAccount { Name = "First" })
             .AddCreate(new TestAccount { Name = "Second" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
-        var failed = ex.InnerExceptions.Cast<DataverseException>().Single(e => e.StatusCode == HttpStatusCode.BadRequest);
+        // The rolled-back sibling is not an error of its own.
+        var failed = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
         Assert.Equal("7d1a2f8e-0000-4000-8000-000000000002", failed.ActivityId);
         Assert.Equal("0x80040265", failed.ErrorCode);
     }
@@ -1018,7 +1095,7 @@ public class BatchBuilderTests
 
         var result = await client.Batch()
             .AddUpdate(Guid.NewGuid(), new TestAccount { Name = "Missing" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(result.Results);
         Assert.False(operation.IsSuccess);
@@ -1072,20 +1149,20 @@ public class BatchBuilderTests
              .NewChangeset()
              .AddCreate(new TestAccount { Name = "B1" });
 
-        var result = await batch.ExecuteAsync();
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(3, result.Results.Count);
 
         // First changeset: op 1 failed, op 2 rolled back.
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
-        Assert.False(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.FailedDependency, result.Results[1].StatusCode);
-        Assert.True(result.Results[1].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[1].Outcome);
 
         // Second, independent changeset succeeded.
         Assert.Equal(3, result.Results[2].ContentId);
         Assert.Equal(HttpStatusCode.NoContent, result.Results[2].StatusCode);
-        Assert.False(result.Results[2].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.Succeeded, result.Results[2].Outcome);
     }
 
     // ───────────────────────── Intra-changeset content-id references (#7) ─────────────────────────
@@ -1139,7 +1216,7 @@ public class BatchBuilderTests
                  new TestAccount { Name = "Child" },
                  new Dictionary<string, BatchReference> { ["parentaccountid"] = parentRef });
 
-        await batch.ExecuteAsync();
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(childPart);
         // The child create must bind its lookup to the parent's Content-ID reference.
@@ -1257,10 +1334,251 @@ public class BatchBuilderTests
     }
 
     [Fact]
-    public async Task AddRetrieve_EscapesSelect()
+    public async Task AddRetrieve_ColumnsGivenPositionally_AreSelectedFromTheTypesEntitySet()
     {
-        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(Guid.NewGuid(), null, "name", "revenue"));
+        // The first column was read as the entity set: GET name(<id>)?$select=revenue (#160).
+        var id = Guid.NewGuid();
 
-        Assert.Contains("?$select=name%2Crevenue HTTP/1.1", body);
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(id, "name", "revenue"));
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts({id})?$select=name%2Crevenue HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public async Task AddRetrieve_WithoutColumns_HasNoSelect()
+    {
+        var id = Guid.NewGuid();
+
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>(id));
+
+        Assert.Contains($"GET {BaseUrl}/testaccounts({id}) HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public async Task AddRetrieve_WithAnEntitySet_ReadsFromIt()
+    {
+        var id = Guid.NewGuid();
+
+        var body = await CaptureBatchBodyAsync(b => b.AddRetrieve<TestAccount>("custom_accounts", id, "name"));
+
+        Assert.Contains($"GET {BaseUrl}/custom_accounts({id})?$select=name HTTP/1.1\r\n", body);
+    }
+
+    [Fact]
+    public void AddRetrieve_ABlankEntitySetOrColumn_IsRejected()
+    {
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(" ", Guid.NewGuid()));
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name", " "));
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), "name", null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid(), null!));
+    }
+
+    [Fact]
+    public async Task AddGet_WritesTheUrlAsGiven_NeitherEncodingNorDoubleEncodingIt()
+    {
+        // Dataverse reads raw spaces and non-ASCII text in a batch request line (checked live, #161), so the URL
+        // is passed through: encoding it would double-encode one the caller had already encoded.
+        var body = await CaptureBatchBodyAsync(b => b
+            .AddGet("accounts?$filter=name eq 'Café'")
+            .AddGet("accounts?$filter=name%20eq%20'Caf%C3%A9'"));
+
+        Assert.Contains($"GET {BaseUrl}/accounts?$filter=name eq 'Café' HTTP/1.1\r\n", body);
+        Assert.Contains($"GET {BaseUrl}/accounts?$filter=name%20eq%20'Caf%C3%A9' HTTP/1.1\r\n", body);
+    }
+
+    // ────────── Batch body (#166) ──────────
+
+    [Fact]
+    public async Task APayloadWithNonAsciiText_DeclaresItsLengthInBytes_AndRoundTrips()
+    {
+        const string name = "Café 日本 ✓";
+
+        var body = await CaptureBatchBodyAsync(b => b.AddCreate(new TestAccount { Name = name }));
+
+        var part = System.Text.RegularExpressions.Regex.Match(body, @"Content-Length: (\d+)\r\n\r\n(\{.*?\})\r\n--changeset_");
+        Assert.True(part.Success, body);
+        var json = part.Groups[2].Value;
+        Assert.Equal(Encoding.UTF8.GetByteCount(json), int.Parse(part.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(name, System.Text.Json.Nodes.JsonNode.Parse(json)!["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task APayload_IsWrittenAsBefore_WithItsLengthAndItsTextEscaped()
+    {
+        // The part is written straight to UTF-8 (#329), with the same JSON as before: in a batch, text other than
+        // ASCII and HTML-sensitive characters are escaped.
+        var body = await CaptureBatchBodyAsync(b => b.AddCreate(new TestAccount { Name = "Café <b>", Revenue = 10.50m }));
+
+        var part = System.Text.RegularExpressions.Regex.Match(body, @"Content-Type: application/json\r\nContent-Length: (\d+)\r\n\r\n(\{.*?\})\r\n--changeset_");
+        Assert.True(part.Success, body);
+        Assert.Equal("""{"name":"Caf\u00E9 \u003Cb\u003E","revenue":10.50,"numberofemployees":0,"statecode":0}""", part.Groups[2].Value);
+        Assert.Equal(part.Groups[2].Value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), part.Groups[1].Value);
+    }
+
+    [Fact]
+    public async Task AnOperationWithoutAPayload_DeclaresNoLengthOrContentType()
+    {
+        var body = await CaptureBatchBodyAsync(b => b.AddDelete("accounts", Guid.NewGuid()).AddGet("WhoAmI"));
+
+        Assert.DoesNotContain("Content-Length:", body);
+        Assert.DoesNotContain("Content-Type: application/json", body);
+    }
+
+    [Fact]
+    public async Task PartsOfDifferentSizes_EachHoldOnlyTheirOwnText()
+    {
+        // The parts are written one after another in the same buffers (#337): a short part after a long one, and one
+        // without a payload after one with, must not carry anything over.
+        var longName = new string('x', 5000);
+
+        var body = await CaptureBatchBodyAsync(b => b
+            .AddCreate(new TestAccount { Name = longName })
+            .AddCreate(new TestAccount { Name = "short" })
+            .AddDelete("accounts", Guid.Empty)
+            .AddCreate(new TestAccount { Name = "last" })
+            .AddGet("WhoAmI"));
+
+        var parts = System.Text.RegularExpressions.Regex.Matches(
+            body,
+            @"\r\n\r\n(?<request>(?:POST|DELETE|GET) [^\r]+ HTTP/1\.1)\r\n(?<rest>.*?)\r\n--(?:changeset|batch)_",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.Equal(5, parts.Count);
+
+        static string? Name(System.Text.RegularExpressions.Match part)
+            => System.Text.Json.Nodes.JsonNode.Parse(part.Groups["rest"].Value.Split("\r\n\r\n", 2)[1])!["name"]!.GetValue<string>();
+
+        Assert.Equal(longName, Name(parts[0]));
+        Assert.Equal("short", Name(parts[1]));
+        Assert.StartsWith("DELETE ", parts[2].Groups["request"].Value);
+        Assert.Equal(string.Empty, parts[2].Groups["rest"].Value.Trim());
+        Assert.Equal("last", Name(parts[3]));
+        Assert.Equal($"GET {BaseUrl}/WhoAmI HTTP/1.1", parts[4].Groups["request"].Value);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(body, "xxxxx+"));
+    }
+
+    // ────────── Smaller defects (#165) ──────────
+
+    [Fact]
+    public void ANullEntity_IsRejected_NotSentAsABlankRecord()
+    {
+        // null serialized to {}, so AddCreate posted an empty record.
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.Throws<ArgumentNullException>(() => batch.AddCreate<TestAccount>(null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddCreate<TestAccount>(null!, out _));
+        Assert.Throws<ArgumentNullException>(() => batch.AddUpdate<TestAccount>(Guid.NewGuid(), null!));
+        Assert.Throws<ArgumentNullException>(() => batch.AddUpsert<TestAccount>(Guid.NewGuid(), null!));
+    }
+
+    [Theory]
+    [InlineData(null, "nav", "contacts")]
+    [InlineData(" ", "nav", "contacts")]
+    [InlineData("accounts", null, "contacts")]
+    [InlineData("accounts", "", "contacts")]
+    [InlineData("accounts", "nav", null)]
+    [InlineData("accounts", "nav", " ")]
+    public void AddAssociate_ABlankEntitySetOrNavigationProperty_IsRejected(string? entitySet1, string? navigationProperty, string? entitySet2)
+    {
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+
+        Assert.ThrowsAny<ArgumentException>(() => batch.AddAssociate(entitySet1!, Guid.NewGuid(), navigationProperty!, entitySet2!, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task ABatchOverTheOperationLimit_IsRejectedBeforeSending_AndTheLimitItselfIsSent()
+    {
+        // Dataverse answers 400 for the whole batch (checked live, #165), counting operations inside changesets.
+        var handler = new TestHttpMessageHandler();
+        var over = CreateTestClient(handler).Batch();
+        for (var i = 0; i < 600; i++)
+            over.AddDelete("accounts", Guid.NewGuid());
+        over.NewChangeset();
+        for (var i = 0; i < 400; i++)
+            over.AddDelete("accounts", Guid.NewGuid());
+        over.AddGet("WhoAmI");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => over.ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("holds 1001 operations", ex.Message);
+        Assert.Contains("at most 1000", ex.Message);
+        Assert.Empty(handler.Requests);
+
+        var atLimit = CreateTestClient(handler).Batch();
+        for (var i = 0; i < 1000; i++)
+            atLimit.AddGet("WhoAmI");
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        await atLimit.ExecuteAsync(TestContext.Current.CancellationToken);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task AnOperationAddedAfterExecute_IsRejected()
+    {
+        // It was accepted silently, and could never be sent.
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        var batch = CreateTestClient(handler).Batch().AddGet("WhoAmI");
+        await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Throws<InvalidOperationException>(() => batch.AddGet("WhoAmI"));
+        Assert.Throws<InvalidOperationException>(() => batch.AddCreate(new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddUpdate(Guid.NewGuid(), new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddUpsert(Guid.NewGuid(), new TestAccount()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDelete("accounts", Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDelete<TestAccount>(Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddRetrieve<TestAccount>(Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddAssociate("accounts", Guid.NewGuid(), "nav", "contacts", Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => batch.AddDeepInsert(new TestAccount(), "nav"));
+        Assert.Throws<InvalidOperationException>(() => batch.Add(new DataverseRequest(HttpMethod.Get, "WhoAmI")));
+    }
+
+    [Fact]
+    public async Task AFunction_IsQueuedFromItsBuilder_AsATopLevelGet()
+    {
+        var client = CreateTestClient(new TestHttpMessageHandler());
+        var function = client.Function<object>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" });
+        var request = await function.ToRequestAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("RetrieveTotalRecordCount(EntityNames=@p1)?@p1=" + Uri.EscapeDataString("[\"account\"]"), request.Url);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => function.ToRequestAsync(TestContext.Current.CancellationToken));
+
+        var body = await CaptureBatchBodyAsync(b => b.Add(request));
+        Assert.Contains($"GET {BaseUrl}/{request.Url} HTTP/1.1", body);
+        Assert.DoesNotContain("changeset_", body);
+    }
+
+    // ────────── Impersonation inside a batch (#86) ──────────
+
+    [Theory]
+    [InlineData("CallerObjectId")]
+    [InlineData("MSCRMCallerID")]
+    [InlineData("mscrmcallerid")]
+    public void Add_AnOperationThatImpersonates_IsRejected(string header)
+    {
+        // Checked live on 2026-12-02: Dataverse ignores impersonation in an operation inside $batch, even a user that
+        // does not exist, and applies the batch request's to every operation.
+        var batch = CreateTestClient(new TestHttpMessageHandler()).Batch();
+        var request = new DataverseRequest(HttpMethod.Post, "testaccounts") { Payload = new() { ["name"] = "x" } };
+        request.Headers[header] = Guid.NewGuid().ToString();
+
+        var ex = Assert.Throws<ArgumentException>(() => batch.Add(request));
+
+        Assert.Contains(header, ex.Message);
+        Assert.Contains("WithOptions", ex.Message);
+    }
+
+    [Fact]
+    public async Task Add_AnOperationWithAnotherOptionHeader_KeepsItInItsPart()
+    {
+        // MSCRM.SolutionUniqueName applies in a part, and is ignored on the batch request.
+        var request = new DataverseRequest(HttpMethod.Post, "testaccounts") { Payload = new() { ["name"] = "x" } };
+        request.Headers["MSCRM.SolutionUniqueName"] = "Other";
+
+        var body = await CaptureBatchBodyAsync(b => b.Add(request));
+
+        Assert.Contains("MSCRM.SolutionUniqueName: Other", body);
     }
 }

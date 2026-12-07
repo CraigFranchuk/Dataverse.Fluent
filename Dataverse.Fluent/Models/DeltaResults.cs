@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Dataverse.Fluent.Models;
 
 /// <summary>
-/// Represents the result of a delta (change tracking) query.
-/// Contains changed entities, deleted entity references, and the next delta token.
+/// Represents the result of a delta (change tracking) query: the records created or changed, the records deleted, and
+/// the delta link to read the next changes with.
 /// </summary>
 /// <typeparam name="T">The POCO type for the entities.</typeparam>
 public class DeltaResults<T>
@@ -16,18 +16,22 @@ public class DeltaResults<T>
     public List<T> Value { get; set; } = [];
 
     /// <summary>
-    /// References to entities that have been deleted since the last delta query.
+    /// The <c>@odata.deltaLink</c>: the whole URL of the query that reads the changes made after this one. Keep it, and
+    /// pass it to <see cref="Builders.DeltaBuilder{T}.Since"/> for the next query. Dataverse returns it only with the last
+    /// page of a change set, so it is <see langword="null"/> on a page from
+    /// <see cref="Builders.DeltaBuilder{T}.StreamAsync"/> that more pages follow.
     /// </summary>
     [JsonPropertyName("@odata.deltaLink")]
-    public string? DeltaToken { get; set; }
+    public string? DeltaLink { get; set; }
 
     /// <summary>
-    /// List of entity references that have been deleted.
+    /// References to the records deleted since the last delta query.
     /// </summary>
     public List<EntityReference> Deleted { get; set; } = [];
 
     /// <summary>
-    /// Indicates whether there are more records available in the current page.
+    /// The <c>@odata.nextLink</c> to the next page of the change set, on a page from
+    /// <see cref="Builders.DeltaBuilder{T}.StreamAsync"/> that more pages follow; otherwise <see langword="null"/>.
     /// </summary>
     [JsonPropertyName("@odata.nextLink")]
     public string? NextLink { get; set; }
@@ -39,7 +43,7 @@ public class DeltaResults<T>
 public class EntityReference
 {
     /// <summary>
-    /// The ID of the deleted entity.
+    /// Why the record is in the change set as removed, such as <c>deleted</c>.
     /// </summary>
     [JsonPropertyName("@removed")]
     public DeletedReference? Removed { get; set; }

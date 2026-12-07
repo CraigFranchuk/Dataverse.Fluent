@@ -23,8 +23,8 @@ public async Task Models_MatchTheEnvironment()
 }
 ```
 
-`ValidateAsync` checks every model in the assembly: each class mapped to a table with `[DataverseEntity]`,
-`[EntitySet]` or a registered `IDataverseNameResolver`. Pass a list of types to check only some of them. The test fails
+`ValidateAsync` checks every model in the assembly: each class mapped to a table with `[DataverseEntity]` or
+`[EntitySet]`. Pass a list of types to check only some of them. The test fails
 with every finding in its message:
 
 ```text
@@ -45,7 +45,8 @@ Columns that exist in Dataverse but are not on a model are never reported. A mod
 - **Tables:** the table exists, and the model's entity set is the table's.
 - **Columns:** each column exists (with a suggestion for a misspelled name), is not the display value of another column
   (`createdbyname`), and fits the property's type. For example, a date-only column must be `DateOnly`, and money must
-  be `decimal`. An enum mapped to a choice column is compared with its options.
+  be `decimal`. A column that can be empty needs a nullable type (`int?`, `Guid?`): Dataverse returns it as `null`.
+  An enum mapped to a choice column is compared with its options.
 - **Lookups:** the column is a lookup, the target entity set and navigation property are the ones Dataverse uses, and a
   polymorphic lookup maps exactly the tables the column can point at. A lookup mapped as a plain column, or by its
   `_x_value` name, is reported because it is never filled or cannot be written.
@@ -70,7 +71,8 @@ var options = new SchemaValidationOptions
     CheckSelect = false,        // skip the live $select retrieve
     CheckChoiceEnums = false,   // skip comparing enums with choice options
 };
-options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);   // leave a code out everywhere
+options.Ignore(SchemaCodes.MissingLookupTarget, typeof(Incident), nameof(Incident.RegardingObjectId));   // or for one property
 
 var report = await DataverseSchemaValidator.ValidateAsync(client.Transport, [typeof(Account)], options);
 ```

@@ -44,7 +44,8 @@ public class ErrorModelTests : IClassFixture<DataverseTestFixture>
     {
         var result = await _fixture.Client.Batch().AddDelete<Account>(Guid.NewGuid()).ExecuteAsync(TestContext.Current.CancellationToken);
 
-        var ex = Assert.Throws<DataverseException>(result.ThrowIfAnyFailed);
+        var batchError = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        var ex = Assert.IsType<DataverseException>(Assert.Single(batchError.InnerExceptions));
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, ex.StatusCode);
         Assert.Equal("0x80040217", ex.ErrorCode);

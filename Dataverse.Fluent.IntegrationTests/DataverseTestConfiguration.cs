@@ -17,6 +17,12 @@ public class DataverseTestConfiguration
     /// </summary>
     public string? AccountAlternateKeyColumn { get; set; }
 
+    /// <summary>
+    /// A multi-select choice column on Incident (Case). No standard table has one out of the box, so the multi-select
+    /// tests are skipped when this is not set.
+    /// </summary>
+    public string? IncidentMultiSelectColumn { get; set; }
+
     public string BaseUrl => $"{EnvironmentUrl.TrimEnd('/')}/api/data/{ApiVersion}";
 
     public static DataverseTestConfiguration Load()

@@ -40,6 +40,22 @@ and [Impersonate another user](https://learn.microsoft.com/power-apps/developer/
 The `tag` and `partitionid` optional parameters go in the query string, not a header, so these options do not cover
 them.
 
+## Preferences
+
+`Prefer` is a list of preferences, and most builders send some of their own: a page size, annotations,
+`return=representation`. A `Prefer` value in `Headers` is joined with them, not replaced by them:
+
+```csharp
+var annotated = client.WithOptions(o => o.Headers["Prefer"] = "odata.include-annotations=\"*\"");
+
+await annotated.Query<Account>().GetAllAsync(pageSize: 100);
+// Prefer: odata.include-annotations="*",odata.maxpagesize=100
+```
+
+When the request and the options name the same preference, the request's value is sent. The exception is
+`odata.include-annotations`, where the two lists are united, so a builder that asks for the annotations it reads does
+not take away the ones you asked for.
+
 ## Impersonation
 
 ```csharp
@@ -53,10 +69,20 @@ impersonated user's security as well, so they return only the records that user 
 
 ## Batches
 
-Dataverse does not apply the headers of a `$batch` request to the operations inside it. A batch built from a client
-returned by `WithOptions` therefore carries the headers in every operation, and on the batch request itself.
+A batch built from a client returned by `WithOptions` carries the headers on the batch request itself and in every
+operation, because Dataverse reads them from different places:
 
-A header that an operation sets itself takes precedence over the same header from the options:
+| Option | Read from |
+|---|---|
+| `CallerObjectId`, `CallerSystemUserId` | The batch request only, and then applied to every operation. Ignored in an operation. |
+| `DetectDuplicates`, `SolutionUniqueName` | Each operation only. Ignored on the batch request. |
+| `BypassBusinessLogic`, `BypassPowerAutomateFlows` | Sent in both places. Dataverse reads the flows option in an operation; which copy takes effect has not been observed. |
+
+A batch therefore acts for one user. An operation you add with `Batch().Add(request)` cannot set `CallerObjectId` or
+`MSCRMCallerID` itself: `Add` throws `ArgumentException`, since Dataverse would ignore it. Send that operation on its
+own, or in a batch from a client that impersonates its user.
+
+Any other header that an operation sets itself takes precedence over the same header from the options:
 
 ```csharp
 var request = loader.Entity<WebResource>().SetFrom(resource).ToCreateRequest();
@@ -65,23 +91,57 @@ request.Headers["MSCRM.SolutionUniqueName"] = "OtherSolution"; // only this oper
 await loader.Batch().Add(request).ExecuteAsync();
 ```
 
+The same holds for a request the client sends inside `$batch` on its own: a query whose URL is too long for a direct
+request, or a record addressed by a key containing `&`, `?` or `+`.
+
+### With a transport of your own
+
+The options still reach every operation when you wrap the client's transport in one of your own, such as an auditing
+decorator, on either side of `WithOptions`:
+
+```csharp
+var asUser = client.WithOptions(o => o.CallerObjectId = userObjectId);
+var audited = new DataverseClient(new AuditingTransport(asUser.Transport));
+
+await audited.Batch().AddCreate(account).ExecuteAsync(); // created as the impersonated user
+```
+
+For this to work, your transport must pass the `Content` of a request on as it received it. If it replaces the body of
+a `$batch` request, for example with the text it read from it, the options are sent on the batch request only.
+
 ## Combining options
 
-Calling `WithOptions` on a client returned by `WithOptions` adds to its options. When both calls set an option, the
-newer value wins. Setting either impersonation ID replaces the earlier impersonated user.
+On a client returned by `WithOptions`, the delegate of `WithOptions(o => ...)` receives a copy of that client's
+options. Add to them, change them, or turn them off:
 
 ```csharp
 var importer = client.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.CustomSync);
-var importAsUser = importer.WithOptions(o => o.CallerObjectId = userObjectId); // bypass and impersonate
+var importAsUser = importer.WithOptions(o => o.CallerObjectId = userObjectId);          // bypass and impersonate
+var asUser = importAsUser.WithOptions(o => o.BypassBusinessLogic = BusinessLogicBypass.None); // impersonate only
+var plain = asUser.WithOptions(o => o.CallerObjectId = null);                            // no options
 ```
+
+To turn an option off, set it back to its default: `BusinessLogicBypass.None`, `false`, `null`,
+`BypassPluginStepIds.Clear()`, or `Headers.Remove(name)`. A request acts for one user, so setting either impersonation
+ID clears the other. The client the delegate's options came from is not changed.
+
+`WithOptions(DataverseRequestOptions)` is different: the returned client sends exactly the options you pass, and an
+option you leave unset is not sent, impersonation included.
+
+If you wrap a client's transport in one of your own, the options set beneath it cannot be seen, so a later
+`WithOptions` starts from empty options and cannot turn them off; its headers are sent over them, the newer value
+winning where both set one.
 
 The options are read once, so changing a `DataverseRequestOptions` instance after the call does not affect the
 client. The options are validated when `WithOptions` is called. It throws `ArgumentException` in these cases:
 
-- Both impersonation IDs are set.
 - An ID is `Guid.Empty`.
-- A header name is not a valid HTTP token, or a value contains a line break.
-- A header in `Headers` is one that a property already sets.
+- A header name is not a valid HTTP token, or a value is not printable ASCII (a line break, another control
+  character, or a character such as `é`). This applies to `SolutionUniqueName` too.
+- A header in `Headers` is one that a property sets, such as `CallerObjectId`, whether or not the property is set.
+- A header in `Headers` is one the client sets for each request itself: `Authorization`, `Accept`, `If-Match`,
+  `If-None-Match`, `Content-ID`, a content header such as `Content-Type` or `Content-Length`, or a connection header
+  such as `Host` or `Transfer-Encoding`. The message says what to use instead, such as `WithETag` for `If-Match`.
 
 ## Dependency injection
 

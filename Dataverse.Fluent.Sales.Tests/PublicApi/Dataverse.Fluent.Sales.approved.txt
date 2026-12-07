@@ -1,49 +1,36 @@
 namespace Dataverse.Fluent.Sales.Actions
 {
-    public static class ActionRecord
-    {
-        public static System.Text.Json.Nodes.JsonObject Reference(string logicalName, System.Guid id) { }
-        public static System.Text.Json.Nodes.JsonObject Reference<T>(System.Guid id) { }
-    }
     public class CalculatePriceRequest
     {
         public CalculatePriceRequest() { }
+        [System.Text.Json.Serialization.JsonPropertyName("ParentId")]
+        public System.Guid? ParentId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Target")]
-        public Dataverse.Fluent.Sales.Actions.CalculatePriceTarget? Target { get; set; }
-    }
-    public class CalculatePriceTarget
-    {
-        public CalculatePriceTarget() { }
-        [System.Text.Json.Serialization.JsonPropertyName("@odata.type")]
-        public string ODataType { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("opportunityid")]
-        public System.Guid? OpportunityId { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("quoteid")]
-        public System.Guid? QuoteId { get; set; }
+        public required Dataverse.Fluent.DataverseReference Target { get; set; }
     }
     public class CancelSalesOrderRequest
     {
         public CancelSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OrderClose")]
-        public Dataverse.Fluent.Sales.Actions.OrderCloseRecord? OrderClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OrderCloseRecord OrderClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class CloseIncidentRequest
     {
         public CloseIncidentRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("IncidentResolution")]
-        public Dataverse.Fluent.Sales.Actions.IncidentResolutionRecord? IncidentResolution { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.IncidentResolutionRecord IncidentResolution { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class CloseQuoteRequest
     {
         public CloseQuoteRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteClose")]
-        public Dataverse.Fluent.Sales.Actions.QuoteCloseRecord? QuoteClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.QuoteCloseRecord QuoteClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class ColumnSetPayload
     {
@@ -58,6 +45,8 @@ namespace Dataverse.Fluent.Sales.Actions
         public ConvertQuoteToSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("ColumnSet")]
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseDate")]
         public System.DateTimeOffset? QuoteCloseDate { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseDescription")]
@@ -67,30 +56,25 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("QuoteCloseSubject")]
         public string? QuoteCloseSubject { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteId")]
-        public System.Guid QuoteId { get; set; }
+        public required System.Guid QuoteId { get; set; }
     }
     public class ConvertSalesOrderToInvoiceRequest
     {
         public ConvertSalesOrderToInvoiceRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("ColumnSet")]
         public Dataverse.Fluent.Sales.Actions.ColumnSetPayload? ColumnSet { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SalesOrderId")]
-        public System.Guid SalesOrderId { get; set; }
-    }
-    public class CreatedEntityReference
-    {
-        public CreatedEntityReference() { }
-        public System.Guid Id { get; set; }
-        public string? LogicalName { get; set; }
-        public string? ODataType { get; set; }
+        public required System.Guid SalesOrderId { get; set; }
     }
     public class FulfillSalesOrderRequest
     {
         public FulfillSalesOrderRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OrderClose")]
-        public Dataverse.Fluent.Sales.Actions.OrderCloseRecord? OrderClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OrderCloseRecord OrderClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class IncidentResolutionRecord
     {
@@ -98,7 +82,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("incidentid@odata.bind")]
-        public string? IncidentODataBind { get; set; }
+        public required System.Guid IncidentId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string Subject { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("timespent")]
@@ -108,9 +92,9 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public LoseOpportunityRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityClose")]
-        public Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord? OpportunityClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord OpportunityClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class OpportunityCloseRecord
     {
@@ -122,7 +106,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("opportunityid@odata.bind")]
-        public string? OpportunityODataBind { get; set; }
+        public required System.Guid OpportunityId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -133,10 +117,8 @@ namespace Dataverse.Fluent.Sales.Actions
         public System.DateTime? ActualEnd { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
-        [System.Text.Json.Serialization.JsonPropertyName("@odata.type")]
-        public string ODataType { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("salesorderid@odata.bind")]
-        public string? SalesOrderODataBind { get; set; }
+        public required System.Guid SalesOrderId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -150,18 +132,20 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("CreateOpportunity")]
         public bool CreateOpportunity { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityCurrencyId")]
-        public System.Text.Json.Nodes.JsonObject? OpportunityCurrencyId { get; set; }
+        public Dataverse.Fluent.DataverseReference? OpportunityCurrencyId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityCustomerId")]
-        public System.Text.Json.Nodes.JsonObject? OpportunityCustomerId { get; set; }
+        public Dataverse.Fluent.DataverseReference? OpportunityCustomerId { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ProcessInstanceId")]
+        public Dataverse.Fluent.DataverseReference? ProcessInstanceId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("SourceCampaignId")]
-        public System.Text.Json.Nodes.JsonObject? SourceCampaignId { get; set; }
+        public Dataverse.Fluent.DataverseReference? SourceCampaignId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class QualifyLeadResponse
     {
         public QualifyLeadResponse() { }
-        public System.Collections.Generic.List<Dataverse.Fluent.Sales.Actions.CreatedEntityReference>? CreatedEntities { get; set; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseReference> CreatedEntities { get; init; }
     }
     public class QuoteCloseRecord
     {
@@ -171,7 +155,7 @@ namespace Dataverse.Fluent.Sales.Actions
         [System.Text.Json.Serialization.JsonPropertyName("description")]
         public string? Description { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("quoteid@odata.bind")]
-        public string? QuoteODataBind { get; set; }
+        public required System.Guid QuoteId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
         public string? Subject { get; set; }
     }
@@ -179,17 +163,17 @@ namespace Dataverse.Fluent.Sales.Actions
     {
         public WinOpportunityRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("OpportunityClose")]
-        public Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord? OpportunityClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.OpportunityCloseRecord OpportunityClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
     public class WinQuoteRequest
     {
         public WinQuoteRequest() { }
         [System.Text.Json.Serialization.JsonPropertyName("QuoteClose")]
-        public Dataverse.Fluent.Sales.Actions.QuoteCloseRecord? QuoteClose { get; set; }
+        public required Dataverse.Fluent.Sales.Actions.QuoteCloseRecord QuoteClose { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("Status")]
-        public int Status { get; set; }
+        public required int Status { get; set; }
     }
 }
 namespace Dataverse.Fluent.Sales.Entities
@@ -232,7 +216,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("numberofemployees")]
         public virtual int? NumberOfEmployees { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("opportunity_customer_accounts")]
@@ -252,12 +236,11 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual System.Guid? PrimaryContactId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("revenue")]
         public virtual decimal? Revenue { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.AccountState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.AccountState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.AccountStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.AccountStatus? StatusCode { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -318,7 +301,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("fax")]
         public virtual string? Fax { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("firstname")]
-        public virtual string FirstName { get; set; }
+        public virtual string? FirstName { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("fullname")]
         public virtual string? FullName { get; set; }
@@ -327,7 +310,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("jobtitle")]
         public virtual string? JobTitle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("lastname")]
-        public virtual string LastName { get; set; }
+        public virtual string? LastName { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("mobilephone")]
         public virtual string? MobilePhone { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
@@ -342,12 +325,11 @@ namespace Dataverse.Fluent.Sales.Entities
         [Dataverse.Fluent.DataverseLookupTarget("account", "accounts", "parentcustomerid_account")]
         [Dataverse.Fluent.DataverseLookupTarget("contact", "contacts", "parentcustomerid_contact")]
         public virtual Dataverse.Fluent.DataverseReference? ParentCustomerId { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.ContactState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.ContactState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.ContactStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.ContactStatus? StatusCode { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -426,19 +408,18 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual Dataverse.Fluent.Sales.Entities.CustomerSatisfaction? SatisfactionCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("severitycode")]
         public virtual int? SeverityCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.IncidentState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.IncidentState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.IncidentStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.IncidentStatus? StatusCode { get; set; }
         [Dataverse.Fluent.DataverseLookup("subjectid", "subjects")]
         public virtual System.Guid? SubjectId { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
         [System.Text.Json.Serialization.JsonPropertyName("ticketnumber")]
         public virtual string? TicketNumber { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("title")]
-        public virtual string Title { get; set; }
+        public virtual string? Title { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -539,7 +520,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseLookup("ownerid")]
@@ -555,12 +536,11 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual System.Guid? SalesOrderId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("shippingmethodcode")]
         public virtual Dataverse.Fluent.Sales.Entities.ShippingMethod? ShippingMethodCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.InvoiceState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.InvoiceState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.InvoiceStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.InvoiceStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totalamount")]
         public virtual decimal? TotalAmount { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totaldiscountamount")]
@@ -697,7 +677,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("jobtitle")]
         public virtual string? JobTitle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("lastname")]
-        public virtual string LastName { get; set; }
+        public virtual string? LastName { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("leadid")]
         public virtual System.Guid LeadId { get; set; }
@@ -719,14 +699,13 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual System.Guid? ParentContactId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("purchasetimeframe")]
         public virtual Dataverse.Fluent.Sales.Entities.PurchaseTimeFrame? PurchaseTimeFrame { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.LeadState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.LeadState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.LeadStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.LeadStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("subject")]
-        public virtual string Subject { get; set; }
+        public virtual string? Subject { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("versionnumber")]
         public virtual long? VersionNumber { get; set; }
@@ -799,7 +778,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("opportunityid")]
         public virtual System.Guid OpportunityId { get; set; }
@@ -826,12 +805,11 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual Dataverse.Fluent.Sales.Entities.OpportunityRating? RatingCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("salesstagecode")]
         public virtual int? SalesStageCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.OpportunityState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.OpportunityState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.OpportunityStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.OpportunityStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("stepname")]
         public virtual string? StepName { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totalamount")]
@@ -930,16 +908,15 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
         [System.Text.Json.Serialization.JsonPropertyName("pricelevelid")]
         public virtual System.Guid PriceLevelId { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.PriceLevelState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.PriceLevelState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.PriceLevelStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.PriceLevelStatus? StatusCode { get; set; }
         [Dataverse.Fluent.DataverseLookup("transactioncurrencyid", "transactioncurrencies")]
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
         public virtual System.Guid? TransactionCurrencyId { get; set; }
@@ -976,7 +953,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("parentproductid", "products")]
         public virtual System.Guid? ParentProductId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("price")]
@@ -988,7 +965,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("productid")]
         public virtual System.Guid ProductId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("productnumber")]
-        public virtual string ProductNumber { get; set; }
+        public virtual string? ProductNumber { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
         [System.Text.Json.Serialization.JsonPropertyName("productstructure")]
         public virtual Dataverse.Fluent.Sales.Entities.ProductStructure? ProductStructure { get; set; }
@@ -1002,12 +979,11 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual string? Size { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("standardcost")]
         public virtual decimal? StandardCost { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.ProductState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.ProductState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.ProductStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.ProductStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("suppliername")]
         public virtual string? SupplierName { get; set; }
         [Dataverse.Fluent.DataverseLookup("transactioncurrencyid", "transactioncurrencies")]
@@ -1090,7 +1066,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseLookup("ownerid")]
@@ -1109,12 +1085,11 @@ namespace Dataverse.Fluent.Sales.Entities
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("revisionnumber")]
         public virtual int? RevisionNumber { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.QuoteState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.QuoteState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.QuoteStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.QuoteStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totalamount")]
         public virtual decimal? TotalAmount { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totaldiscountamount")]
@@ -1219,7 +1194,7 @@ namespace Dataverse.Fluent.Sales.Entities
         [System.Text.Json.Serialization.JsonPropertyName("modifiedon")]
         public virtual System.DateTime ModifiedOn { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("name")]
-        public virtual string Name { get; set; }
+        public virtual string? Name { get; set; }
         [Dataverse.Fluent.DataverseLookup("opportunityid", "opportunities")]
         public virtual System.Guid? OpportunityId { get; set; }
         [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Update)]
@@ -1243,12 +1218,11 @@ namespace Dataverse.Fluent.Sales.Entities
         public virtual System.Guid SalesOrderId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("shippingmethodcode")]
         public virtual Dataverse.Fluent.Sales.Entities.ShippingMethod? ShippingMethodCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.CreateAndUpdate)]
         [System.Text.Json.Serialization.JsonPropertyName("statecode")]
-        public virtual Dataverse.Fluent.Sales.Entities.SalesOrderState StateCode { get; set; }
-        [Dataverse.Fluent.DataverseReadOnly(Dataverse.Fluent.DataverseOperation.Create)]
+        public virtual Dataverse.Fluent.Sales.Entities.SalesOrderState? StateCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("statuscode")]
-        public virtual Dataverse.Fluent.Sales.Entities.SalesOrderStatus StatusCode { get; set; }
+        public virtual Dataverse.Fluent.Sales.Entities.SalesOrderStatus? StatusCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("submitdate")]
         public virtual System.DateTime? SubmitDate { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("totalamount")]
@@ -1373,18 +1347,13 @@ namespace Dataverse.Fluent.Sales
         public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, Dataverse.Fluent.Sales.Actions.QualifyLeadRequest request, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, bool createAccount = true, bool createContact = true, bool createOpportunity = true, Dataverse.Fluent.Sales.Entities.LeadStatus status = 3, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinOpportunityAsync(Dataverse.Fluent.Sales.Actions.WinOpportunityRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinOpportunityAsync(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, System.Threading.CancellationToken ct = default) { }
+        public virtual System.Threading.Tasks.Task WinOpportunityAsync(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 3, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinQuoteAsync(Dataverse.Fluent.Sales.Actions.WinQuoteRequest request, System.Threading.CancellationToken ct = default) { }
         public virtual System.Threading.Tasks.Task WinQuoteAsync(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 4, System.Threading.CancellationToken ct = default) { }
     }
     public static class SalesServiceCollectionExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, Azure.Core.TokenCredential credential, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string baseUrl, System.Func<System.IServiceProvider, System.Func<System.Threading.Tasks.Task<string>>> tokenProviderFactory, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddKeyedDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name) { }
-        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder AddKeyedDynamicsSalesClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, System.Action<Dataverse.Fluent.DataverseClientOptions> configure, System.Action<System.Net.Http.HttpClient>? configureClient = null) { }
     }
 }

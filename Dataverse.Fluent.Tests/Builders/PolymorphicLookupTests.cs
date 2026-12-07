@@ -43,6 +43,46 @@ public class PolymorphicLookupTests
 
     // ────────── Writing ──────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Set_AndSetFrom_InEitherOrder_SendOnlyTheExplicitTarget(bool setFirst)
+    {
+        // The explicit reference points at a contact and the copied one at an account: one column, so only the
+        // explicit binding is sent (#142).
+        var transport = new FakeTransport();
+        var contact = Guid.NewGuid();
+        var copied = new PolyContact { LastName = "Smith", ParentCustomerId = DataverseReference.To<PolyAccount>(AccountId) };
+        var explicitTarget = new DataverseReference("contact", contact);
+        var builder = new DataverseClient(transport).Entity<PolyContact>();
+
+        var write = setFirst
+            ? builder.Set(c => c.ParentCustomerId, explicitTarget).SetFrom(copied)
+            : builder.SetFrom(copied).Set(c => c.ParentCustomerId, explicitTarget);
+        await write.CreateAsync(TestContext.Current.CancellationToken);
+
+        var payload = Assert.Single(transport.Requests).Payload!;
+        Assert.Equal($"/contacts({contact})", (string?)payload["parentcustomerid_contact@odata.bind"]);
+        Assert.False(payload.ContainsKey("parentcustomerid_account@odata.bind"));
+        Assert.Equal("Smith", (string?)payload["lastname"]);
+    }
+
+    [Fact]
+    public async Task SetByName_AfterSetFrom_ReplacesTheCopiedBindOfAnotherTarget()
+    {
+        var transport = new FakeTransport();
+        var contact = Guid.NewGuid();
+
+        await new DataverseClient(transport).Entity<PolyContact>()
+            .SetFrom(new PolyContact { LastName = "Smith", ParentCustomerId = DataverseReference.To<PolyAccount>(AccountId) })
+            .SetLookup("parentcustomerid_contact", "contacts", contact)
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        var payload = Assert.Single(transport.Requests).Payload!;
+        Assert.Equal($"/contacts({contact})", (string?)payload["parentcustomerid_contact@odata.bind"]);
+        Assert.False(payload.ContainsKey("parentcustomerid_account@odata.bind"));
+    }
+
     [Fact]
     public async Task SetFrom_WritesTheBindOfTheTargetTheReferencePointsAt()
     {
@@ -210,6 +250,131 @@ public class PolymorphicLookupTests
         Assert.Contains($"\"parentcustomerid_account@odata.bind\":\"/accounts({AccountId})\"", batchBody);
         var target = transport.Requests[1].Payload!["Targets"]![0]!;
         Assert.Equal($"/accounts({AccountId})", (string?)target["parentcustomerid_account@odata.bind"]);
+    }
+
+    // ────────── A lookup that is not sent, holding a reference that cannot be written (issue #22) ──────────
+
+    // Read from a response: a team owner (not a target of OwnedContact.OwnerId) and, with ownerTable null, an owner
+    // read without the lookuplogicalname annotation.
+    private static OwnedContact ReadOwnedContact(string? ownerTable, string parentTable = "account")
+    {
+        var owner = ownerTable is null ? "" : $$""", "_ownerid_value@{{LookupAnnotation}}": "{{ownerTable}}" """;
+        return Deserialize<OwnedContact>($$"""
+            { "contactid": "{{Guid.NewGuid()}}", "lastname": "Smith", "_ownerid_value": "{{TeamId}}"{{owner}},
+              "_parentcustomerid_value": "{{AccountId}}", "_parentcustomerid_value@{{LookupAnnotation}}": "{{parentTable}}" }
+            """);
+    }
+
+    [Theory]
+    [InlineData("team")]
+    [InlineData(null)]
+    public async Task SetFrom_OnUpdate_AReadOnlyLookupThatCannotBeWritten_IsLeftOut(string? ownerTable)
+    {
+        var transport = new FakeTransport();
+        var contact = ReadOwnedContact(ownerTable);
+
+        await new DataverseClient(transport).Entity<OwnedContact>(contact.ContactId).SetFrom(contact)
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var payload = Assert.Single(transport.Requests).Payload!;
+        Assert.False(payload.ContainsKey("ownerid@odata.bind"));
+        Assert.Equal("Smith", (string?)payload["lastname"]);
+    }
+
+    [Fact]
+    public async Task SetFrom_ExcludingALookupThatCannotBeWritten_LeavesItOut()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var contact = new PolyContact { LastName = "Smith", OwnerId = new DataverseReference("queue", TeamId) };
+
+        await client.Entity<PolyContact>(Guid.NewGuid()).SetFromExcept(contact, c => c.OwnerId!).UpdateAsync(TestContext.Current.CancellationToken);
+        await client.Entity<PolyContact>(Guid.NewGuid()).SetFrom(contact, "ownerid").UpdateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, transport.Requests.Count);
+        Assert.All(transport.Requests, r => Assert.False(r.Payload!.ContainsKey("ownerid@odata.bind")));
+    }
+
+    [Fact]
+    public async Task SetFrom_ALookupReadOnlyForUpdateOnly_IsLeftOutOfAnUpdate_ButFailsACreate()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var contact = ReadOwnedContact("systemuser", parentTable: "lead");
+
+        await client.Entity<OwnedContact>(contact.ContactId).SetFrom(contact).UpdateAsync(TestContext.Current.CancellationToken);
+        var create = client.Entity<OwnedContact>().SetFrom(contact);
+
+        Assert.False(Assert.Single(transport.Requests).Payload!.ContainsKey("parentcustomerid_account@odata.bind"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => create.CreateAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("'lead'", ex.Message);
+        Assert.Single(transport.Requests); // the create was not sent
+    }
+
+    [Fact]
+    public async Task SetFrom_ALookupReadOnlyForCreate_IsLeftOutOfACreateAndAnUpdate()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var opportunity = new ReadOnlyCustomer { Name = "x", CustomerId = new DataverseReference("lead", AccountId) };
+
+        await client.Entity<ReadOnlyCustomer>().SetFrom(opportunity).CreateAsync(TestContext.Current.CancellationToken);
+        await client.Entity<ReadOnlyCustomer>(Guid.NewGuid()).SetFrom(opportunity).UpdateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, transport.Requests.Count);
+        Assert.All(transport.Requests, r => Assert.DoesNotContain(r.Payload!, p => p.Key.Contains("@odata.bind", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void SetFrom_WithoutReadOnlyFiltering_FailsAtOnce()
+    {
+        var builder = new DataverseClient(new FakeTransport()).Entity<OwnedContact>();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => builder.SetFrom(ReadOwnedContact("team"), excludeReadOnly: false));
+
+        Assert.Contains("'team'", ex.Message);
+    }
+
+    [Fact]
+    public async Task Set_AfterSetFrom_ReplacesALookupThatCannotBeWritten()
+    {
+        var transport = new FakeTransport();
+
+        await new DataverseClient(transport).Entity<OwnedContact>()
+            .SetFrom(ReadOwnedContact("systemuser", parentTable: "lead"))
+            .Set(c => c.ParentCustomerId, new DataverseReference("account", AccountId))
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal($"/accounts({AccountId})", (string?)Assert.Single(transport.Requests).Payload!["parentcustomerid_account@odata.bind"]);
+    }
+
+    [Fact]
+    public async Task Batch_Bulk_AndDeepInsert_LeaveOutAReadOnlyLookupThatCannotBeWritten()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var contact = ReadOwnedContact("team");
+
+        await client.Batch().AddUpdate(contact.ContactId!.Value, contact).ExecuteAsync(ct);
+        await client.Bulk<OwnedContact>().UpdateAsync([contact], c => c.ContactId, ct);
+        await client.Batch().AddDeepInsert(new PolyAccount { Name = "a" }, "contact_customer_accounts", contact).ExecuteAsync(ct);
+        await client.DeepInsert(new PolyAccount { Name = "a" }).WithRelated([contact], "contact_customer_accounts").ExecuteAsync(ct);
+
+        Assert.Equal(4, transport.Requests.Count);
+        Assert.All(transport.Bodies, b => Assert.DoesNotContain("ownerid@odata.bind", b ?? ""));
+        Assert.All(transport.Requests, r => Assert.DoesNotContain("ownerid@odata.bind", r.Payload?.ToJsonString() ?? ""));
+        Assert.Contains("Smith", transport.Requests[3].Payload!.ToJsonString());
+    }
+
+    [Fact]
+    public void Batch_ALookupThatCannotBeWrittenAndIsSent_StillFails()
+    {
+        var contact = new PolyContact { LastName = "Smith", OwnerId = new DataverseReference("queue", TeamId) };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => new DataverseClient(new FakeTransport()).Batch().AddCreate(contact));
+
+        Assert.Contains("'queue'", ex.Message);
     }
 
     // ────────── Reading ──────────
@@ -449,6 +614,28 @@ public class PolymorphicLookupTests
         [DataverseLookupTarget("account", "accounts", "customerid_account")]
         [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
         public DataverseReference? CustomerId { get; set; }
+    }
+
+    [DataverseEntity("contact", "contacts")]
+    private sealed class OwnedContact
+    {
+        [DataverseReadOnly(DataverseOperation.Create)]
+        [JsonPropertyName("contactid")]
+        public Guid? ContactId { get; set; }
+
+        [JsonPropertyName("lastname")]
+        public string? LastName { get; set; }
+
+        // Only users are modelled: a team owner cannot be written back.
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [DataverseLookup("ownerid")]
+        [DataverseLookupTarget("systemuser", "systemusers", "ownerid")]
+        public DataverseReference? OwnerId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [DataverseLookup("parentcustomerid")]
+        [DataverseLookupTarget("account", "accounts", "parentcustomerid_account")]
+        public DataverseReference? ParentCustomerId { get; set; }
     }
 
     private sealed class Unmapped;

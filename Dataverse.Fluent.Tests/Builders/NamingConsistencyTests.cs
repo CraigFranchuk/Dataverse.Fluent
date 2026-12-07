@@ -15,10 +15,13 @@ public class NamingConsistencyTests
         public string? FullName { get; set; }
     }
 
-    // Stands in for a POCO produced by an external source generator: no library attributes.
+    // A class that cannot be edited, as from another generator: no library attribute. [JsonPropertyName] names a
+    // column whose name is not the property's, and the entity set is passed to the call.
     private class GeneratedEntity
     {
+        [System.Text.Json.Serialization.JsonPropertyName("new_generatedid")]
         public Guid Id { get; set; }
+
         public string? Title { get; set; }
     }
 
@@ -27,25 +30,6 @@ public class NamingConsistencyTests
     {
         public string? Target { get; set; }
     }
-
-    private sealed class GeneratedResolver : IDataverseNameResolver
-    {
-        public string? ResolvePropertyName(MemberInfo member)
-            => member.DeclaringType == typeof(GeneratedEntity)
-                ? member.Name == nameof(GeneratedEntity.Id) ? "new_generatedid" : "new_" + member.Name.ToLowerInvariant()
-                : null;
-
-        public string? ResolveEntitySetName(Type type)
-            => type == typeof(GeneratedEntity) ? "new_generateds" : null;
-    }
-
-    // The registry is process-wide; the resolver only answers for GeneratedEntity, so registering it
-    // once cannot affect other tests.
-    private static readonly Lazy<bool> ResolverRegistered = new(() =>
-    {
-        DataverseTypeMapping.RegisterResolver(new GeneratedResolver());
-        return true;
-    });
 
     private static (DataverseClient Client, List<(string Url, string Body)> Requests) CreateClient(params object[] responses)
     {
@@ -69,29 +53,40 @@ public class NamingConsistencyTests
     {
         var (client, requests) = CreateClient(new { value = Array.Empty<object>() }, new { });
 
-        await client.Query<PlainEntity>().Select(p => p.FullName).GetListAsync();
-        await client.Entity<PlainEntity>().SetFrom(new PlainEntity { FullName = "x" }).CreateAsync();
+        await client.Query<PlainEntity>().Select(p => p.FullName).GetListAsync(TestContext.Current.CancellationToken);
+        await client.Entity<PlainEntity>().SetFrom(new PlainEntity { FullName = "x" }).CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("plains?$select=fullname", requests[0].Url);
         Assert.Equal("{\"fullname\":\"x\"}", requests[1].Body);
     }
 
     [Fact]
-    public async Task CustomResolver_AppliesToUrlPayloadAndDeserialization()
+    public async Task AClassWithNoTableAttribute_IsReadAndWritten_WithTheEntitySetPassedToTheCall()
     {
-        _ = ResolverRegistered.Value;
         var id = Guid.NewGuid();
         var (client, requests) = CreateClient(
-            new { value = new[] { new Dictionary<string, object> { ["new_generatedid"] = id, ["new_title"] = "read" } } },
+            new { value = new[] { new Dictionary<string, object> { ["new_generatedid"] = id, ["title"] = "read" } } },
             new { });
 
-        var read = await client.Query<GeneratedEntity>().Select(g => new { g.Id, g.Title }).GetListAsync();
-        await client.Entity<GeneratedEntity>().SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync();
+        var read = await client.Query<GeneratedEntity>("new_generateds").Select(g => new { g.Id, g.Title }).GetListAsync(TestContext.Current.CancellationToken);
+        await client.Entity<GeneratedEntity>(entitySet: "new_generateds").SetFrom(new GeneratedEntity { Id = id, Title = "t" }).CreateAsync(TestContext.Current.CancellationToken);
 
-        Assert.EndsWith("new_generateds?$select=new_generatedid,new_title", requests[0].Url);
+        Assert.EndsWith("new_generateds?$select=new_generatedid,title", requests[0].Url);
         Assert.Equal(id, read[0].Id);
         Assert.Equal("read", read[0].Title);
-        Assert.Equal($"{{\"new_generatedid\":\"{id}\",\"new_title\":\"t\"}}", requests[1].Body);
+        Assert.Equal($"{{\"new_generatedid\":\"{id}\",\"title\":\"t\"}}", requests[1].Body);
+    }
+
+    [Fact]
+    public void AClassWithNoTableAttribute_NeedsTheEntitySet()
+    {
+        var (client, _) = CreateClient();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => client.Query<GeneratedEntity>());
+
+        Assert.Contains("[EntitySet(", ex.Message);
+        Assert.Contains("pass the entity set name explicitly", ex.Message);
+        Assert.DoesNotContain("Resolver", ex.Message);
     }
 
     [Fact]
@@ -99,7 +94,7 @@ public class NamingConsistencyTests
     {
         var (client, requests) = CreateClient(new { });
 
-        await client.Action<ActionRequest, object>("DoSomething").WithRequest(new ActionRequest { Target = "x" }).ExecuteAsync();
+        await client.Action<ActionRequest, object>("DoSomething").WithRequest(new ActionRequest { Target = "x" }).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("{\"Target\":\"x\"}", requests[0].Body);
     }

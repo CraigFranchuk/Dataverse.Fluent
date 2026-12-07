@@ -45,7 +45,11 @@ internal sealed class EntityRequest
         _alternateKey[keyName] = keyValue;
     }
 
-    public void ThrowIfAlreadyExecuted() => _guard.Use();
+    // A terminal method checks first, then builds its request, and marks the operation executed only when the request
+    // is ready: a call that fails validation sends nothing and leaves the builder usable (see SingleUseGuard).
+    public void ThrowIfAlreadyExecuted() => _guard.ThrowIfUsed();
+
+    public void MarkExecuted() => _guard.Use();
 
     // The record path: entityset(alternate key), entityset(id) or the bare entity set. An alternate key wins over an ID.
     public string BuildPath(bool requireKey = false)
@@ -99,7 +103,7 @@ internal sealed class EntityRequest
 
         if (preferValues.Count > 0)
         {
-            headers["Prefer"] = string.Join(",", preferValues);
+            headers["Prefer"] = PreferHeader.Join(preferValues);
         }
 
         // If-Match and If-None-Match carry optimistic concurrency and upsert conflict resolution
@@ -119,7 +123,7 @@ internal sealed class EntityRequest
     // Extracts the OData property names from a projection: e => e.Name, e => new { e.Name, e.Revenue }
     // or e => new Dto { Name = e.Name }.
     public static List<string> ExtractPropertyNames(LambdaExpression selector)
-        => MemberPathExtractor.GetPropertyNames(selector);
+        => MemberPathExtractor.GetColumnNames(selector);
 
     // Extracts the JSON property name from a simple property accessor on any type
     public static string GetJsonPropertyName(LambdaExpression propertyExpression)

@@ -20,7 +20,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         
         // Evaluate everything that does not depend on the lambda parameter first, so only columns,
         // literals and operators remain to be translated; then make a bare boolean column a comparison.
-        Visit(BooleanPredicateNormalizer.Normalize(PartialEvaluator.Evaluate(expression)));
+        // Conditions that turned out constant (a captured flag) are folded away: Dataverse ignores a constant.
+        var folded = ConstantConditionFolder.Fold(PartialEvaluator.Evaluate(expression));
+        if (ConstantConditionFolder.IsAlwaysTrue(folded))
+            return string.Empty;
+
+        // Dataverse rejects not() around a query function, so such a negation is moved in to the function.
+        Visit(QueryFunctions.PushNegationInwards(BooleanPredicateNormalizer.Normalize(ColumnComparisons.Rewrite(folded))));
         return _filter.ToString();
     }
 
@@ -53,6 +59,8 @@ internal class ODataExpressionVisitor : ExpressionVisitor
 
     protected override Expression VisitBinary(BinaryExpression node)
     {
+        MultiSelectColumn.ThrowIfCompared(node);
+
         // Dataverse rejects every OData arithmetic operator (HTTP 501), so an expression that needs one has no
         // translation. Values that do not depend on the record were already computed on the client.
         if (node.NodeType is ExpressionType.Add or ExpressionType.AddChecked or ExpressionType.Subtract
@@ -85,6 +93,16 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             nodeType = Mirror(nodeType);
         }
 
+        // A value that is null has no order: in C# the comparison is false for every record, and Dataverse rejects it.
+        if (nodeType is ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+            && (IsNullValue(node.Left) || IsNullValue(node.Right)))
+        {
+            throw new NotSupportedException(
+                $"'{node}' cannot be filtered: the value compared with the column is null, and null has no order. Compare " +
+                "with == or != to test for an empty column.");
+        }
+
         var odataOperator = nodeType switch
         {
             ExpressionType.Equal => "eq",
@@ -111,6 +129,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             expression = convert.Operand;
         return expression is ConstantExpression;
     }
+
+    private static bool IsNullValue(Expression expression)
+        => RecordMember.StripConversions(expression) is ConstantExpression { Value: null };
 
     // The comparison with its operands swapped: a < b is b > a.
     private static ExpressionType Mirror(ExpressionType nodeType) => nodeType switch
@@ -193,7 +214,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
 
         // A polymorphic lookup's Id (x.CustomerId.Id) filters on the lookup value, "_customerid_value".
         if (node.Member.DeclaringType == typeof(DataverseReference)
-            && node.Expression is MemberExpression { Expression.NodeType: ExpressionType.Parameter } reference)
+            && node.Expression is MemberExpression reference && RecordMember.IsParameter(reference.Expression))
         {
             if (node.Member.Name != nameof(DataverseReference.Id))
             {
@@ -202,13 +223,13 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                     "or on a column of the related table through $expand.");
             }
 
-            _operandStack.Push(GetODataPropertyName(reference.Member));
+            _operandStack.Push(GetODataPropertyName(reference));
             return node;
         }
 
-        if (node.Expression?.NodeType == ExpressionType.Parameter)
+        if (RecordMember.IsParameter(node.Expression))
         {
-            var propertyName = GetODataPropertyName(node.Member);
+            var propertyName = GetODataPropertyName(node);
             _operandStack.Push(propertyName);
         }
         else if (TryGetNavigationPath(node, out var navigationPath))
@@ -284,22 +305,15 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                 $"'{node}' cannot be filtered: Dataverse supports only Contains, StartsWith and EndsWith on strings in $filter."),
         };
 
+        // Dataverse matches these like SQL LIKE, so %, _ and [ in the text would act as wildcards; they are escaped so
+        // the text matches literally, as string.Contains does.
+        var text = ODataLiteral.Quote(ODataLiteral.EscapeLikeWildcards(StringPattern.Text(node)));
+
         Visit(node.Object!);
         var target = _operandStack.Pop();
 
-        _operandStack.Push($"{function}({target}, {FormatPattern(node.Arguments[0])})");
+        _operandStack.Push($"{function}({target}, {text})");
         return node;
-    }
-
-    // The text of contains/startswith/endswith. Dataverse matches these like SQL LIKE, so %, _ and [ in the text
-    // would act as wildcards; they are escaped so the text matches literally, as string.Contains does.
-    private string FormatPattern(Expression argument)
-    {
-        if (argument is ConstantExpression { Value: string text })
-            return ODataLiteral.Quote(ODataLiteral.EscapeLikeWildcards(text));
-
-        Visit(argument);
-        return _operandStack.Pop();
     }
 
     private MethodCallExpression VisitStaticStringMethod(MethodCallExpression node)
@@ -329,8 +343,10 @@ internal class ODataExpressionVisitor : ExpressionVisitor
     /// OData function syntax. The first argument is always the target column; remaining arguments
     /// supply the function's value(s).
     /// </summary>
-    private MethodCallExpression VisitDataverseFunction(MethodCallExpression node)
+    private MethodCallExpression VisitDataverseFunction(MethodCallExpression node, string? function = null)
     {
+        function ??= node.Method.Name;
+
         // First argument is the column the function operates on. Query functions take the column's logical
         // name: a lookup is "ownerid" here, not its "_ownerid_value" read name, which Dataverse rejects.
         var column = node.Arguments[0];
@@ -338,9 +354,20 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             column = convert.Operand;
 
         string propertyName;
-        if (column is MemberExpression { Expression: ParameterExpression } member)
+        if (column is MemberExpression member && RecordMember.IsParameter(member.Expression))
         {
-            propertyName = EntityTypeMetadata.GetLogicalName(member.Member);
+            propertyName = EntityTypeMetadata.GetLogicalName(RecordMember.Of(member));
+        }
+        else if (column is ConstantExpression { Value: string logicalName } && IsLogicalName(logicalName))
+        {
+            // A column that is not on the model, named by its logical name: EqualUserId("ownerid").
+            propertyName = logicalName;
+        }
+        else if (column is ConstantExpression)
+        {
+            throw new NotSupportedException(
+                $"'{node}' cannot be filtered: the first argument of {node.Method.Name} is the column, as a property of the " +
+                "record (x => DataverseFunctions.EqualUserId(x.OwnerId)) or as its logical name (\"ownerid\").");
         }
         else
         {
@@ -348,14 +375,26 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             propertyName = _operandStack.Pop();
         }
 
-        var builder = new StringBuilder($"Microsoft.Dynamics.CRM.{node.Method.Name}(PropertyName='{propertyName}'");
+        var builder = new StringBuilder($"Microsoft.Dynamics.CRM.{function}(PropertyName='{propertyName}'");
 
         if (node.Arguments.Count == 2 && node.Method.GetParameters()[1].ParameterType.IsArray)
         {
             // params object[] values → PropertyValues=["a","b",...]. An array variable is passed as is, and
             // a value-type array (not an object[]) arrives wrapped as the single element, so nested
             // collections are flattened.
-            var values = FlattenValues(PartialEvaluator.EvaluateValue(node.Arguments[1]));
+            var values = FlattenValues(PartialEvaluator.EvaluateValue(node.Arguments[1])).ToList();
+            if (values.Count == 0)
+            {
+                throw new ArgumentException(
+                    $"'{node}' cannot be filtered: {node.Method.Name} was given no values. Dataverse rejects an empty list.");
+            }
+
+            if (values.Contains(null))
+            {
+                throw new NotSupportedException(
+                    $"'{node}' cannot be filtered: the values of {node.Method.Name} cannot contain null; test the column for null separately.");
+            }
+
             builder.Append(CultureInfo.InvariantCulture, $",PropertyValues={FormatFunctionValues(values)}");
         }
         else if (node.Arguments.Count > 1)
@@ -388,7 +427,10 @@ internal class ODataExpressionVisitor : ExpressionVisitor
     // Keeps apostrophes and other characters literal; only quotes, backslashes and control characters are escaped.
     private static readonly JsonSerializerOptions FunctionValueJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private static string FunctionValueText(object? value) => value switch
+    private static bool IsLogicalName(string name)
+        => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    private static string FunctionValueText(object? value) => ODataLiteral.ThrowIfNotFinite(value) switch
     {
         null => string.Empty,
         string s => s,
@@ -397,8 +439,15 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         Enum e => Convert.ToString(
             Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture),
             CultureInfo.InvariantCulture)!,
+        // Dates and booleans are written as in a comparison. A date's general format carries no zone, so a Local
+        // DateTime was sent as local time and matched nothing. Checked 2026-12-01: In accepts "2026-12-02T01:01:20Z",
+        // "1990-05-17" for a date-only column, and "true"/"false".
+        DateTime dt => ODataLiteral.FormatDateTime(dt),
+        DateTimeOffset dto => ODataLiteral.FormatDateTime(dto),
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        bool b => b ? "true" : "false",
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-        _ => value.ToString() ?? string.Empty
+        var other => other.ToString() ?? string.Empty
     };
 
     private static IEnumerable<object?> FlattenValues(object? values)
@@ -423,8 +472,18 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         }
     }
 
-    private Expression VisitEnumerableContains(Expression source, Expression item)
+    // list.Contains(x.Column), or with negated its opposite: !list.Contains(x.Column).
+    private Expression VisitEnumerableContains(Expression source, Expression item, bool negated = false)
     {
+        // x.Colours.Contains(value) on a multi-select column: the ContainValues query function.
+        if (MultiSelectColumn.TryGet(source, out var multiSelect))
+        {
+            PushMultiSelect(negated ? "DoesNotContainValues" : "ContainValues", multiSelect, item);
+            return source;
+        }
+
+        ThrowIfListIsReadFromTheRecord(source, item);
+
         // On .NET 10+ the source may be wrapped in ReadOnlySpan<T>.op_Implicit, which EvaluateValue unwraps.
         var collection = PartialEvaluator.EvaluateValue(source);
         if (collection is not IEnumerable enumerable)
@@ -435,7 +494,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         var values = enumerable.Cast<object?>().ToList();
         if (values.Count == 0)
         {
-            throw new ArgumentException("The collection used in Contains() must have at least one element.");
+            throw new ArgumentException(
+                "The collection used in Contains() is empty. An empty list matches no record, which Dataverse cannot express: " +
+                "skip the query when the list is empty (or, for !list.Contains(...), leave the filter out).");
         }
 
         // Dataverse rejects the OData "in" operator (HTTP 501), so list.Contains(x.Column) is sent as the equivalent
@@ -447,7 +508,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         if (item is MemberExpression { Member.Name: "Value", Expression: { } nullable } && IsNullableType(nullable.Type))
             item = nullable;
 
-        if (item is not MemberExpression { Expression: ParameterExpression } column)
+        if (item is not MemberExpression column || !RecordMember.IsParameter(column.Expression))
         {
             throw new NotSupportedException(
                 $"'{item}' cannot be used with Contains(): the item must be a column of the record (e.g., ids.Contains(x.AccountId)).");
@@ -456,13 +517,54 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         if (values.Contains(null))
             throw new NotSupportedException("The collection used in Contains() cannot contain null; test the column for null separately.");
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(column.Member);
-        _operandStack.Push($"Microsoft.Dynamics.CRM.In(PropertyName='{propertyName}',PropertyValues={FormatFunctionValues(values)})");
+        var propertyName = EntityTypeMetadata.GetLogicalName(RecordMember.Of(column));
+        // NotIn matches a record whose column is empty, as !list.Contains(x.Column) does in C# (checked 2026-12-01).
+        var function = negated ? "NotIn" : "In";
+        _operandStack.Push($"Microsoft.Dynamics.CRM.{function}(PropertyName='{propertyName}',PropertyValues={FormatFunctionValues(values)})");
         return source;
+    }
+
+    /// <summary>
+    /// Throws when the list of <c>Contains</c> is read from the record (<c>x.Tags.Contains(5)</c> on a property that is
+    /// not a multi-select column, or a method of the caller's own named Contains). It has no value to send, and
+    /// evaluating it failed with "unbound variable: x".
+    /// </summary>
+    internal static void ThrowIfListIsReadFromTheRecord(Expression source, Expression item)
+    {
+        if (!PartialEvaluator.DependsOnRecord(source))
+            return;
+
+        throw new NotSupportedException(
+            $"'{source}' cannot be the list of Contains({item}): it is read from the record. Contains() takes a list of " +
+            "values and a column (ids.Contains(x.AccountId)), or a multi-select column, which is a list of an enum or an " +
+            "integer type, and a value (x.Colours.Contains(Colour.Red)).");
+    }
+
+    // A multi-select query function, with the value as text (a number is rejected; checked 2026-12-01).
+    private void PushMultiSelect(string function, MemberExpression column, Expression item)
+    {
+        var value = PartialEvaluator.EvaluateValue(item);
+        var name = EntityTypeMetadata.GetLogicalName(RecordMember.Of(column));
+        _operandStack.Push($"Microsoft.Dynamics.CRM.{function}(PropertyName='{name}',PropertyValues={FormatFunctionValues([value])})");
     }
 
     protected override Expression VisitUnary(UnaryExpression node)
     {
+        // Dataverse rejects not() around a query function ("Not operator along with the Custom Named Condition operators
+        // is not allowed", 0x80060888; checked 2026-12-01), so a negated function is sent as its opposite:
+        // !list.Contains(x.Column) is NotIn, and !x.Colours.Contains(value) is DoesNotContainValues. QueryFunctions has
+        // already moved a negation that covered more than the function in to it.
+        if (node.NodeType == ExpressionType.Not && QueryFunctions.IsCall(node.Operand, out var function))
+        {
+            if (function.Method.DeclaringType == typeof(DataverseFunctions))
+                VisitDataverseFunction(function, QueryFunctions.Opposite(function));
+            else if (function.Object is null)
+                VisitEnumerableContains(function.Arguments[0], function.Arguments[1], negated: true);
+            else
+                VisitEnumerableContains(function.Object, function.Arguments[0], negated: true);
+            return node;
+        }
+
         if (node.NodeType == ExpressionType.Not)
         {
             Visit(node.Operand);
@@ -489,10 +591,9 @@ internal class ODataExpressionVisitor : ExpressionVisitor
         return node;
     }
 
-    private static string GetODataPropertyName(MemberInfo member)
-    {
-        return ODataPropertyNameCache.GetODataPropertyName(member);
-    }
+    // The name of the record type's own property, which is the name payloads use.
+    private static string GetODataPropertyName(MemberExpression node)
+        => ODataPropertyNameCache.GetODataPropertyName(RecordMember.Of(node));
 
     /// <summary>
     /// Attempts to translate a member-access chain rooted at the lambda parameter
@@ -516,11 +617,12 @@ internal class ODataExpressionVisitor : ExpressionVisitor
             if (me != node && (me.Type.IsValueType || me.Type == typeof(string)))
                 return false;
 
-            segments.Push(GetODataPropertyName(me.Member));
-            current = me.Expression;
+            // Each segment is resolved against the type it is read from: the record, then each related record.
+            segments.Push(GetODataPropertyName(me));
+            current = me.Expression is null ? null : RecordMember.StripConversions(me.Expression);
         }
 
-        if (current?.NodeType != ExpressionType.Parameter || segments.Count < 2)
+        if (current is not ParameterExpression || segments.Count < 2)
         {
             // Either not rooted at the parameter, or a single-hop member (handled elsewhere).
             return false;

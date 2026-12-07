@@ -2,6 +2,7 @@ using Dataverse.Fluent.Tool.Fixing;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Dataverse.Fluent.Tool.Scaffolding;
 
@@ -17,6 +18,12 @@ internal enum TypeNameState
     /// <summary>Another kind of type has the name.</summary>
     Taken
 }
+
+/// <summary>A property of a model, where it is written.</summary>
+/// <param name="Property">The property.</param>
+/// <param name="Declaring">The declaration that holds it: the model's, another part of it, or a base class's.</param>
+/// <param name="Base">The base class that declares it, for an inherited property; otherwise <see langword="null"/>.</param>
+internal sealed record ModelProperty(PropertyDeclarationSyntax Property, TypeDeclarationSyntax Declaring, INamedTypeSymbol? Base);
 
 /// <summary>
 /// What the compiler knows about a project's source: which attribute a name stands for, the value of a constant, the
@@ -35,6 +42,7 @@ internal sealed class ModelSemantics
 
     private const string DataverseNamespace = "Dataverse.Fluent";
     private const string JsonNamespace = "System.Text.Json.Serialization";
+    private const string NameNotFound = "CS0246";
 
     private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(LoadReferences);
 
@@ -44,14 +52,15 @@ internal sealed class ModelSemantics
     private ModelSemantics(CSharpCompilation compilation) => _compilation = compilation;
 
     /// <summary>Compiles the files, with the project's global usings (<c>System</c>, <c>static System.Math</c>, <c>Json = System.Text.Json</c>).</summary>
-    public static ModelSemantics Create(IReadOnlyList<SourceFile> files, IReadOnlyList<string> globalUsings, bool nullableEnabled)
+    public static ModelSemantics Create(IReadOnlyList<SourceFile> files, IReadOnlyList<string> globalUsings, NullableContextOptions nullable)
     {
         var trees = files.Select(f => f.Tree).Distinct().ToList();
+        // Parsed as the files are: a compilation takes one language version.
         if (globalUsings.Count > 0)
-            trees.Add(CSharpSyntaxTree.ParseText(string.Concat(globalUsings.Select(u => $"global using {u};\n"))));
+            trees.Add(CSharpSyntaxTree.ParseText(string.Concat(globalUsings.Select(u => $"global using {u};\n")), (CSharpParseOptions?)trees.FirstOrDefault()?.Options));
 
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-            nullableContextOptions: nullableEnabled ? NullableContextOptions.Enable : NullableContextOptions.Disable);
+            nullableContextOptions: nullable);
         return new ModelSemantics(CSharpCompilation.Create("scaffold", trees, References.Value, options));
     }
 
@@ -77,6 +86,79 @@ internal sealed class ModelSemantics
         return model;
     }
 
+    // ───────── The edits, compiled ─────────
+
+    /// <summary>
+    /// What the planned edits of <paramref name="file"/> add that does not compile, or <see langword="null"/>: a
+    /// second attribute where one is allowed (CS0579), an initializer of the type the property had (CS0029), a
+    /// qualified name that does not bind where it was written (CS0234). The check that the edited file parses
+    /// accepted all three (#265).
+    /// </summary>
+    /// <remarks>
+    /// The project's packages are not referenced, so the file may have errors as it is: an error counts when the file
+    /// did not have it before, and when it is in the code the edits wrote (a property they changed, the attributes of
+    /// a class, a new enum). An error elsewhere is in code that uses a property whose type changed, which the
+    /// user is told to build for.
+    /// </remarks>
+    public string? CompileProblem(SourceFile file)
+    {
+        if (file.Changes.Count == 0 || !_compilation.ContainsSyntaxTree(file.Tree))
+            return null;
+
+        var edited = file.EditedTree();
+        var root = edited.GetRoot();
+        var written = file.EditedSpans().Select(s => Written(root, s)).ToList();
+
+        var before = Errors(_compilation, file.Tree).ToList();
+        var had = before.Select(Identity).ToHashSet();
+
+        // A name that is not found at all (CS0246) is what a file has when it uses something this compilation does
+        // not see: a package's type, or an import the project makes in a way that was not read. Where the file has
+        // such names already, one more in the same code says nothing new, and the file is not held back for it.
+        var unseen = before.Any(e => e.Id == NameNotFound);
+        var added = Errors(_compilation.ReplaceSyntaxTree(file.Tree, edited), edited)
+            .FirstOrDefault(e => !had.Contains(Identity(e)) && !(unseen && e.Id == NameNotFound) && written.Any(w => w.IntersectsWith(e.Location.SourceSpan)));
+        return added is null
+            ? null
+            : $"it would not compile (line {added.Location.GetLineSpan().StartLinePosition.Line + 1}: {added.Id}: {added.GetMessage(System.Globalization.CultureInfo.InvariantCulture)})";
+
+        static IEnumerable<Diagnostic> Errors(CSharpCompilation compilation, SyntaxTree tree)
+            => compilation.GetSemanticModel(tree).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+
+        // The same error, wherever the edits moved it to.
+        static (string, string) Identity(Diagnostic error) => (error.Id, error.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+
+        // The code an edit is part of: the property it is in, the attributes of the class it is in, or the type it adds.
+        static TextSpan Written(SyntaxNode root, TextSpan edit)
+        {
+            var node = root.FindNode(edit.Length == 0 ? new TextSpan(Math.Min(edit.Start, root.FullSpan.End), 0) : edit, getInnermostNodeForTie: true);
+            return node.AncestorsAndSelf().FirstOrDefault(n => n is PropertyDeclarationSyntax or BaseTypeDeclarationSyntax) switch
+            {
+                PropertyDeclarationSyntax property => property.Span,
+                EnumDeclarationSyntax @enum => @enum.Span,
+                BaseTypeDeclarationSyntax { AttributeLists.Count: > 0 } type => type.AttributeLists.Span,
+                _ => edit
+            };
+        }
+    }
+
+    /// <summary>
+    /// The first error in a new file the tool writes whole, compiled on its own, or <see langword="null"/>. Nothing in
+    /// it comes from the project, so every error in it is in what the tool wrote (#270).
+    /// </summary>
+    public static string? NewFileProblem(string text)
+    {
+        var tree = CSharpSyntaxTree.ParseText(text);
+        var error = CSharpCompilation.Create("scaffold", [tree], References.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .OrderBy(d => d.Location.SourceSpan.Start)
+            .FirstOrDefault();
+        return error is null
+            ? null
+            : $"line {error.Location.GetLineSpan().StartLinePosition.Line + 1}: {error.Id}: {error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
+    }
+
     // ───────── Attributes and constants ─────────
 
     /// <summary>
@@ -93,6 +175,27 @@ internal sealed class ModelSemantics
 
         var @namespace = name.StartsWith("Json", StringComparison.Ordinal) ? JsonNamespace : DataverseNamespace;
         return type.Name == name + "Attribute" && type.ContainingNamespace.ToDisplayString() == @namespace;
+    }
+
+    /// <summary>
+    /// Whether the attribute gives a property its own converter: <c>[JsonConverter]</c> or an attribute derived from it,
+    /// which the validator counts too (<c>ModelChecker.HasConverter</c>). By its name as written when it does not resolve.
+    /// </summary>
+    public bool IsConverterAttribute(AttributeSyntax attribute)
+    {
+        var model = Model(attribute);
+        var symbol = model.GetSymbolInfo(attribute);
+        var type = (symbol.Symbol ?? symbol.CandidateSymbols.FirstOrDefault())?.ContainingType ?? model.GetTypeInfo(attribute).Type as INamedTypeSymbol;
+        if (type is null || type.TypeKind == TypeKind.Error)
+            return SourceFixer.IsNamed(attribute, "JsonConverter");
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "JsonConverterAttribute" && current.ContainingNamespace.ToDisplayString() == JsonNamespace)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>The first attribute that <see cref="IsAttribute"/> called <paramref name="name"/>.</summary>
@@ -118,12 +221,20 @@ internal sealed class ModelSemantics
 
     // ───────── Types ─────────
 
-    /// <summary>The CLR type a property is declared with, when it is one the type rules know; otherwise <see langword="null"/>.</summary>
+    /// <summary>
+    /// The CLR type a property is declared with, when it is one the type rules know; otherwise <see langword="null"/>.
+    /// A nullable value type is given as declared (<c>int?</c> as <c>typeof(int?)</c>): whether a column that can be
+    /// empty fits depends on it.
+    /// </summary>
     public Type? KnownType(TypeSyntax syntax)
     {
         var symbol = Model(syntax).GetTypeInfo(syntax).Type;
+        var isNullable = false;
         if (symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
             symbol = nullable.TypeArguments[0];
+            isNullable = true;
+        }
 
         if (symbol is IArrayTypeSymbol array)
             return array is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte } ? typeof(byte[]) : null;
@@ -132,7 +243,7 @@ internal sealed class ModelSemantics
         if (symbol is null || symbol.TypeKind == TypeKind.Error)
             return ModelScaffolder.KnownType(syntax);
 
-        return symbol.SpecialType switch
+        var known = symbol.SpecialType switch
         {
             SpecialType.System_String => typeof(string),
             SpecialType.System_Boolean => typeof(bool),
@@ -153,11 +264,13 @@ internal sealed class ModelSemantics
                 _ => null
             }
         };
+
+        return isNullable && known is { IsValueType: true } ? typeof(Nullable<>).MakeGenericType(known) : known;
     }
 
     /// <summary>
     /// Whether a property holds related records: its type, or the element type of its collection, is a class mapped
-    /// with <c>[DataverseEntity]</c> or <c>[EntitySet]</c>. A type mapped by a resolver cannot be told from here.
+    /// with <c>[DataverseEntity]</c> or <c>[EntitySet]</c>.
     /// </summary>
     public bool IsNavigation(TypeSyntax syntax)
     {
@@ -175,12 +288,95 @@ internal sealed class ModelSemantics
             && record.GetAttributes().Any(a => a.AttributeClass?.Name is "DataverseEntityAttribute" or "DataverseEntity" or "EntitySetAttribute" or "EntitySet");
     }
 
+    // ───────── The declarations of a model ─────────
+
+    /// <summary>The type a declaration declares: one type for every part of a partial class.</summary>
+    public INamedTypeSymbol Symbol(TypeDeclarationSyntax type)
+        => Model(type).GetDeclaredSymbol(type) ?? throw new InvalidOperationException($"'{type.Identifier.ValueText}' declares no type.");
+
+    /// <summary>
+    /// The type and the base classes it has in the source, the type first, each with its declarations (several for a
+    /// partial class). A base class from a package or the framework is not in the source, and is passed over.
+    /// </summary>
+    public static IEnumerable<(INamedTypeSymbol Type, IReadOnlyList<TypeDeclarationSyntax> Declarations)> Hierarchy(INamedTypeSymbol model)
+    {
+        for (var type = model; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType?.OriginalDefinition)
+        {
+            var declarations = type.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<TypeDeclarationSyntax>().ToList();
+            if (declarations.Count > 0)
+                yield return (type, declarations);
+        }
+    }
+
+    /// <summary>
+    /// The properties the library reads from the type, wherever they are written: in each part of a partial class and
+    /// in its base classes. A public property that a derived class declares again (an override, a <c>new</c>) is given
+    /// once, as the derived class has it.
+    /// </summary>
+    public static IReadOnlyList<ModelProperty> Properties(INamedTypeSymbol model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<ModelProperty>();
+        foreach (var (type, declarations) in Hierarchy(model))
+        {
+            var inherited = !SymbolEqualityComparer.Default.Equals(type, model);
+            foreach (var declaration in declarations)
+            {
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    if (property.Modifiers.Any(SyntaxKind.PublicKeyword) && !names.Add(property.Identifier.ValueText))
+                        continue;
+
+                    properties.Add(new ModelProperty(property, declaration, inherited ? type : null));
+                }
+            }
+        }
+
+        return properties;
+    }
+
     // ───────── Names where a model is declared ─────────
 
-    /// <summary>"System." when a type of the System namespace does not resolve by its name alone at <paramref name="at"/>; otherwise "".</summary>
-    public string SystemQualifier(SyntaxNode at, string typeName)
-        => Model(at).LookupNamespacesAndTypes(at.SpanStart, name: typeName)
-            .Any(s => s is INamedTypeSymbol && s.ContainingNamespace?.ToDisplayString() == "System") ? "" : "System.";
+    /// <summary>
+    /// Whether a reference type written at <paramref name="at"/> takes <c>?</c>: nullable annotations are on there, by
+    /// the project's setting or by a <c>#nullable</c> directive before it. Where they are off, <c>string?</c> is
+    /// warning CS8632; where they are on, <c>string</c> on a column that can be empty is a promise the data breaks (#266).
+    /// </summary>
+    public bool AnnotationsEnabled(SyntaxNode at) => Model(at).GetNullableContext(at.SpanStart).AnnotationsEnabled();
+
+    /// <summary>What to write in front of a Dataverse.Fluent type at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string DataverseQualifier(SyntaxNode at) => Qualifier(at, DataverseNamespace, "DataverseColumnAttribute", arity: 0);
+
+    /// <summary>What to write in front of a type of the System namespace at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string SystemQualifier(SyntaxNode at, string typeName) => Qualifier(at, "System", typeName, arity: 0);
+
+    /// <summary>What to write in front of <c>List&lt;T&gt;</c> at <paramref name="at"/>; see <see cref="Qualifier"/>.</summary>
+    public string ListQualifier(SyntaxNode at) => Qualifier(at, "System.Collections.Generic", "List", arity: 1);
+
+    /// <summary>Whether the attribute is one of Dataverse.Fluent's own, whatever its name is written with.</summary>
+    public bool IsDataverseAttribute(AttributeSyntax attribute)
+    {
+        var model = Model(attribute);
+        var symbol = model.GetSymbolInfo(attribute);
+        var type = (symbol.Symbol ?? symbol.CandidateSymbols.FirstOrDefault())?.ContainingType ?? model.GetTypeInfo(attribute).Type as INamedTypeSymbol;
+        return type is { TypeKind: not TypeKind.Error } && type.ContainingNamespace?.ToDisplayString() == DataverseNamespace;
+    }
+
+    // The least that makes a type of the namespace bind at the node, as the compiler looks names up there:
+    // nothing when its name alone is that type; the namespace when its first part is the namespace it looks like;
+    // and global:: in front when something nearer has that name. Inside namespace Contoso.Dataverse.Models,
+    // "Dataverse.Fluent.X" is looked for in Contoso.Dataverse and does not compile (#261).
+    private string Qualifier(SyntaxNode at, string @namespace, string typeName, int arity)
+    {
+        var model = Model(at);
+        var named = model.LookupNamespacesAndTypes(at.SpanStart, name: typeName);
+        if (named.Length > 0 && named.All(s => s is INamedTypeSymbol type && type.Arity == arity && s.ContainingNamespace?.ToDisplayString() == @namespace))
+            return "";
+
+        var root = @namespace[..(@namespace.IndexOf('.') is var dot and >= 0 ? dot : @namespace.Length)];
+        var roots = model.LookupNamespacesAndTypes(at.SpanStart, name: root);
+        return roots is [INamespaceSymbol { ContainingNamespace.IsGlobalNamespace: true }] ? @namespace + "." : $"global::{@namespace}.";
+    }
 
     /// <summary>What <paramref name="name"/> resolves to at <paramref name="at"/>, in the source or in what it imports.</summary>
     public TypeNameState TypeNameState(SyntaxNode at, string name)
@@ -198,7 +394,7 @@ internal enum PropertyRole
     /// <summary>Not part of the model: not public, static, or without a getter.</summary>
     None,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>.</summary>
+    /// <summary>Excluded with <c>[JsonIgnore]</c>, or a <c>[JsonExtensionData]</c> property: filled on read, never selected or written.</summary>
     Ignored,
 
     /// <summary>Mapped with <c>[DataverseLookup]</c>: the <c>fix</c> command corrects those.</summary>
@@ -218,7 +414,7 @@ internal enum PropertyRole
 /// <param name="Property">The property.</param>
 /// <param name="Role">What scaffolding does with it.</param>
 /// <param name="Name">The name to look up, for <see cref="PropertyRole.Unmapped"/> and <see cref="PropertyRole.Mapped"/>.</param>
-/// <param name="Type">The property's type when the type rules know it.</param>
+/// <param name="Type">The property's type when the type rules know it and the property has no converter of its own.</param>
 /// <param name="Reason">Why a <see cref="PropertyRole.Left"/> property is worth telling the user about; <see langword="null"/>
 /// when leaving it is the ordinary case (a navigation property, an annotation).</param>
 internal sealed record ClassifiedProperty(PropertyDeclarationSyntax Property, PropertyRole Role, string? Name = null, Type? Type = null, string? Reason = null);
@@ -248,20 +444,32 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
             }
         }
 
+        // Captures what the other properties do not map; the library never selects or writes it.
+        if (attributes.Any(a => semantics.IsAttribute(a, "JsonExtensionData")))
+            return new ClassifiedProperty(property, PropertyRole.Ignored);
+
         if (attributes.Any(a => semantics.IsAttribute(a, "DataverseLookup") || semantics.IsAttribute(a, "DataverseLookupTarget")))
             return new ClassifiedProperty(property, PropertyRole.Lookup);
 
-        // An expression body, or a getter with a body and nothing to set the value: there is no column behind it.
-        var computed = property.AccessorList is null
-            || accessors.All(a => a.IsKind(SyntaxKind.GetAccessorDeclaration) && (a.Body is not null || a.ExpressionBody is not null));
-        if (computed)
-            return new ClassifiedProperty(property, PropertyRole.Left, Reason: "it is computed, and the client still sends it as a column unless it has [JsonIgnore]");
+        // No set or init accessor: a computed value the library neither selects nor writes, unless it is mapped
+        // explicitly or the constructor fills it.
+        var hasSetter = accessors.Any(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
+        var mappedExplicitly = attributes.Any(a => semantics.IsAttribute(a, "JsonPropertyName") || semantics.IsAttribute(a, "DataverseColumn")
+            || semantics.IsAttribute(a, "JsonInclude"));
+        if (!hasSetter && !mappedExplicitly && !IsFilledByConstructor(property))
+            return new ClassifiedProperty(property, PropertyRole.Ignored);
 
         if (semantics.IsNavigation(property.Type))
             return new ClassifiedProperty(property, PropertyRole.Left);
 
-        var type = semantics.KnownType(property.Type);
-        var mapping = attributes.FirstOrDefault(a => semantics.IsAttribute(a, "JsonPropertyName") || semantics.IsAttribute(a, "DataverseColumn"));
+        // A converter on the property decides what it holds, so the validator does not judge its type
+        // (ModelChecker.HasConverter) and scaffold keeps it, like a type of the model's own. Retyped, the converter
+        // would no longer match the property (#258).
+        var type = attributes.Any(semantics.IsConverterAttribute) ? null : semantics.KnownType(property.Type);
+        // In the library's order (AttributeNameResolver): [DataverseColumn] names the column when both are there,
+        // whichever is written first. Read the other way, the property was checked against the wrong column (#257).
+        var mapping = attributes.FirstOrDefault(a => semantics.IsAttribute(a, "DataverseColumn"))
+            ?? attributes.FirstOrDefault(a => semantics.IsAttribute(a, "JsonPropertyName"));
         if (mapping is null)
             return new ClassifiedProperty(property, PropertyRole.Unmapped, property.Identifier.ValueText, type);
 
@@ -272,6 +480,30 @@ internal sealed class PropertyClassifier(ModelSemantics semantics)
         return name.Contains('@', StringComparison.Ordinal) || name.StartsWith('_')
             ? new ClassifiedProperty(property, PropertyRole.Left)
             : new ClassifiedProperty(property, PropertyRole.Mapped, name, type);
+    }
+
+    // The constructor System.Text.Json uses takes the property: the one marked [JsonConstructor], or the only public one
+    // (a primary constructor counts) when it has parameters. As the library reads it, from the declaration at hand.
+    private bool IsFilledByConstructor(PropertyDeclarationSyntax property)
+    {
+        if (property.Parent is not TypeDeclarationSyntax type)
+            return false;
+
+        var constructors = type.Members.OfType<ConstructorDeclarationSyntax>().Where(c => !c.Modifiers.Any(SyntaxKind.StaticKeyword)).ToList();
+        var parameters = constructors
+            .FirstOrDefault(c => c.AttributeLists.SelectMany(l => l.Attributes).Any(a => semantics.IsAttribute(a, "JsonConstructor")))
+            ?.ParameterList;
+        if (parameters is null)
+        {
+            var visible = constructors.Where(c => c.Modifiers.Any(SyntaxKind.PublicKeyword)).Select(c => c.ParameterList).ToList();
+            if (type.ParameterList is { } primary)
+                visible.Add(primary);
+            if (visible.Count == 1 && visible[0].Parameters.Count > 0)
+                parameters = visible[0];
+        }
+
+        var name = property.Identifier.ValueText;
+        return parameters?.Parameters.Any(p => string.Equals(p.Identifier.ValueText, name, StringComparison.OrdinalIgnoreCase)) == true;
     }
 
     // [JsonIgnore] takes the property out of the model only when it always applies, as the library reads it: a

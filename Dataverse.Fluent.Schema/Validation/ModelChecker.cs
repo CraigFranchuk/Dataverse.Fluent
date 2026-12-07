@@ -47,7 +47,7 @@ internal sealed class ModelChecker
         if (!mapping.IsMapped)
         {
             Add(SchemaCodes.InvalidMapping, SchemaSeverity.Error, null,
-                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute, and no registered resolver maps it.");
+                $"{_model.Name} is not mapped to a table: it has no [DataverseEntity] or [EntitySet] attribute.");
             return _findings;
         }
 
@@ -74,7 +74,8 @@ internal sealed class ModelChecker
             }
         }
 
-        if (_options.CheckSelect)
+        // Nothing to request when both of the check's findings are left out for the model.
+        if (_options.CheckSelect && !_options.IgnoresAll(_model, null, SchemaCodes.RejectedBySelect, SchemaCodes.SelectCheckSkipped))
             await new SelectCheck(_reader, this).RunAsync(table, mapping, _knownBad, ct).ConfigureAwait(false);
 
         return _findings;
@@ -95,10 +96,20 @@ internal sealed class ModelChecker
                 return null;
             }
 
+            // The table was found under the model's name, which the metadata lookup and the reader's cache may match
+            // without case. The client sends the name as the model writes it (in @odata.type, FetchXML and a
+            // DataverseReference), so it must be the table's own (#228).
+            if (!string.Equals(table.LogicalName, logicalName, StringComparison.Ordinal))
+            {
+                Add(SchemaCodes.LogicalNameCaseMismatch, SchemaSeverity.Error, null,
+                    $"The table's logical name is '{table.LogicalName}', not '{logicalName}': names are compared with their case.",
+                    fix: SchemaFix.SetLogicalName(table.LogicalName));
+            }
+
             if (!string.Equals(table.EntitySetName, mapping.EntitySet, StringComparison.Ordinal))
             {
                 Add(SchemaCodes.EntitySetMismatch, SchemaSeverity.Error, null,
-                    $"The entity set of '{logicalName}' is '{table.EntitySetName}', not '{mapping.EntitySet}'.",
+                    $"The entity set of '{table.LogicalName}' is '{table.EntitySetName}', not '{mapping.EntitySet}'.",
                     fix: SchemaFix.SetEntitySet(table.EntitySetName));
             }
 
@@ -159,22 +170,52 @@ internal sealed class ModelChecker
             // The live check would report it again only when no navigation property has the same name (see
             // SchemaContractTests; checked 2026-11-20).
             _knownBad.Add(name);
-            var single = column.Targets.Count == 1 ? (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] : null;
+
+            // A lookup to one table is mapped with its entity set and the navigation property it is bound through,
+            // which a custom lookup names by its schema name: the same mapping DVS028 gives (#229). A lookup that
+            // cannot be written by an operation is kept out of it, unless the property is marked already.
+            SchemaFix? map = null;
+            if (column.Targets.Count == 1
+                && table.NavigationPropertyFor(name, column.Targets[0]) is { } navigation
+                && (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] is { } entitySet)
+            {
+                var readOnly = !column.IsValidForCreate && !column.IsValidForUpdate ? DataverseOperation.CreateAndUpdate
+                    : !column.IsValidForUpdate ? DataverseOperation.Update
+                    : DataverseOperation.None;
+                map = SchemaFix.MapAsLookup(name, entitySet, navigation, member.ReadOnlyFor.HasFlag(readOnly) ? DataverseOperation.None : readOnly);
+            }
+
+            // [DataverseLookup] with an entity set maps a Guid: on another type the mapping is advice, not a fix.
+            var isGuid = Underlying(member.Property.PropertyType) == typeof(Guid);
             Add(SchemaCodes.LookupMappedAsColumn, SchemaSeverity.Error, member.Property,
                 $"'{name}' is a lookup, which Dataverse returns as '_{name}_value', so the property is never filled.",
-                single is not null
-                    ? $"Map it with [DataverseLookup(\"{name}\", \"{single}\")]."
-                    : $"Map it as a DataverseReference with [DataverseLookup(\"{name}\")] and a [DataverseLookupTarget] for each of {string.Join(", ", column.Targets)}.");
+                map is not null
+                    ? isGuid ? null : $"Declare it as Guid? and {map.Description}."
+                    : column.Targets.Count > 1
+                        ? $"Map it as a DataverseReference with [DataverseLookup(\"{name}\")] and a [DataverseLookupTarget] for each of {string.Join(", ", column.Targets)}."
+                        : $"Map it with [DataverseLookup(\"{name}\", \"entityset\")].",
+                isGuid ? map : null);
             return;
         }
 
-        if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
-            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+        CheckType(column, member);
 
-        if (_options.CheckChoiceEnums && column.IsChoice && Underlying(member.Property.PropertyType) is { IsEnum: true } enumType && !HasConverter(member.Property))
+        // The options are not requested when both of the findings they lead to are left out.
+        var checkEnum = _options.CheckChoiceEnums
+            && !_options.IgnoresAll(_model, member.Property, SchemaCodes.EnumValueNotAnOption, SchemaCodes.OptionWithoutEnumMember);
+
+        if (checkEnum && column.IsChoice && Underlying(member.Property.PropertyType) is { IsEnum: true } enumType && !HasConverter(member.Property))
             await CheckEnumAsync(table, column, member, enumType, ct).ConfigureAwait(false);
 
+        // A multi-select column mapped as a list of an enum: its members are checked against the options in the same way.
+        if (checkEnum && column.IsMultiSelectChoice && ClrTypeRules.MultiSelectValueType(member.Property.PropertyType) is { IsEnum: true } valueEnum
+            && !HasConverter(member.Property))
+        {
+            await CheckEnumAsync(table, column, member, valueEnum, ct).ConfigureAwait(false);
+        }
+
         CheckWritable(column, member);
+        CheckNullable(column, member);
     }
 
     private async Task CheckLookupValueColumnAsync(TableSchema table, DataverseMemberMapping member, string lookupName, CancellationToken ct)
@@ -191,32 +232,36 @@ internal sealed class ModelChecker
             return;
         }
 
-        if (!HasConverter(member.Property) && ClrTypeRules.Check(column, member.Property.PropertyType) is { } problem)
-            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+        CheckType(column, member);
+        CheckNullable(column, member);
 
-        // Written under its value name, which Dataverse rejects with HTTP 400 ("use navigation properties instead";
-        // checked 2026-11-20). [DataverseLookup] reads the same name and writes a bind.
-        if (member.IsWrittenOnCreate || member.IsWrittenOnUpdate)
+        // Read by its value name, so it is read-only: Dataverse rejects a write under that name with HTTP 400 ("use
+        // navigation properties instead"; checked 2026-11-20), and the client never sends one. [DataverseLookup] reads
+        // the same name and writes a bind, so a lookup the model could write gets a hint. One Dataverse sets itself
+        // (createdby, say), or one marked read-only for both operations, is read on purpose.
+        var canBeWritten = column.IsValidForCreate || column.IsValidForUpdate;
+        if (canBeWritten && member.ReadOnlyFor != DataverseOperation.CreateAndUpdate)
         {
             SchemaFix? fix = null;
-            if (!column.IsValidForCreate && !column.IsValidForUpdate)
-            {
-                // A lookup Dataverse sets itself (createdby, say) cannot be written as a bind either: only read it.
-                fix = SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate);
-            }
+
             // [DataverseLookup] with an entity set maps a Guid; a DataverseReference needs targets instead.
-            else if (column.Targets.Count == 1 && Underlying(member.Property.PropertyType) == typeof(Guid)
+            if (column.Targets.Count == 1 && Underlying(member.Property.PropertyType) == typeof(Guid)
                 && table.NavigationPropertyFor(lookupName, column.Targets[0]) is { } navigation
                 && (await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false))[column.Targets[0]] is { } entitySet)
             {
-                // A lookup that can be set on create only is not sent on update either, so the fix is complete in one go.
+                // A lookup that can be set on create only must not be sent on update once it is mapped, so the fix
+                // adds that marker unless the property has it.
                 fix = SchemaFix.MapAsLookup(lookupName, entitySet, navigation,
-                    !column.IsValidForUpdate && member.IsWrittenOnUpdate ? DataverseOperation.Update : DataverseOperation.None);
+                    !column.IsValidForUpdate && !member.ReadOnlyFor.HasFlag(DataverseOperation.Update) ? DataverseOperation.Update : DataverseOperation.None);
             }
 
-            Add(SchemaCodes.LookupValueWritten, SchemaSeverity.Error, member.Property,
-                $"SetFrom writes '{member.Name}', which Dataverse rejects (HTTP 400): a lookup is written as a bind.",
-                fix is null ? "Map it with [DataverseLookup], or mark it [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]." : null,
+            Add(SchemaCodes.LookupReadByValueName, SchemaSeverity.Info, member.Property,
+                $"'{member.Name}' is read-only: a lookup is not written under its value name. To write '{lookupName}', map it with [DataverseLookup].",
+                fix is null
+                    ? column.Targets.Count > 1
+                        ? $"Map it as a DataverseReference with [DataverseLookup(\"{lookupName}\")] and a [DataverseLookupTarget] per table."
+                        : $"Map it with [DataverseLookup(\"{lookupName}\", \"entityset\")]."
+                    : null,
                 fix);
         }
     }
@@ -228,13 +273,18 @@ internal sealed class ModelChecker
         var target = name[..at];
         var annotation = name[(at + 1)..];
 
-        // A write-only bind, e.g. "parentcustomerid_account@odata.bind": the navigation property must exist.
+        // A write-only bind, e.g. "parentcustomerid_account@odata.bind": the navigation property must exist. It is
+        // single-valued for a lookup, or collection-valued ("Incident_Tasks@odata.bind", a list of records to relate).
         if (string.Equals(annotation, "odata.bind", StringComparison.OrdinalIgnoreCase))
         {
-            if (!table.ManyToOne.Any(r => string.Equals(r.NavigationProperty, target, StringComparison.Ordinal)))
+            var navigations = table.ManyToOne.Select(r => r.NavigationProperty)
+                .Concat(table.OneToMany.Select(r => r.NavigationProperty))
+                .Concat(table.ManyToMany.Select(r => r.NavigationProperty))
+                .ToList();
+            if (!navigations.Contains(target, StringComparer.Ordinal))
             {
                 Add(SchemaCodes.NavigationNotFound, SchemaSeverity.Error, member.Property, $"Navigation property '{target}' does not exist on {table.LogicalName}.",
-                    NameSuggestions.DidYouMean(target, table.ManyToOne.Select(r => r.NavigationProperty)));
+                    NameSuggestions.DidYouMean(target, navigations));
             }
 
             return;
@@ -259,15 +309,74 @@ internal sealed class ModelChecker
             return;
         }
 
-        if (member.IsWrittenOnCreate || member.IsWrittenOnUpdate)
+        // "_title_value@...": Dataverse returns a value name, and annotations on it, for a lookup only.
+        if (column is not null && target != columnName && !column.IsLookup)
         {
-            Add(SchemaCodes.AnnotationWritten, SchemaSeverity.Info, member.Property,
-                $"SetFrom sends the annotation '{name}', which Dataverse ignores.",
-                fix: SchemaFix.SetReadOnly(DataverseOperation.CreateAndUpdate));
+            Add(SchemaCodes.LookupNotFound, SchemaSeverity.Error, member.Property,
+                $"'{name}' annotates the value of a lookup, but '{columnName}' is a {column.Description} column, so the property is never filled.",
+                $"Use '{columnName}@{annotation}'.");
+            return;
+        }
+
+        // "prioritycodename@...": the display value of another column is itself returned as an annotation of that one.
+        if (column is not null && target == columnName && table.IsCompanion(column))
+        {
+            Add(SchemaCodes.CompanionColumn, SchemaSeverity.Error, member.Property,
+                $"'{name}' annotates '{target}', the display value of '{column.AttributeOf}', which the Web API does not return as a column, so the property is never filled.",
+                CompanionSuggestion(table, column));
+            return;
+        }
+
+        // A misspelled annotation is one Dataverse never returns. Only a name close to one it does return is taken for
+        // a misspelling: there are annotations this list does not know. The client reads names without their case.
+        if (column is not null && !ColumnAnnotations.Contains(annotation, StringComparer.OrdinalIgnoreCase)
+            && NameSuggestions.Closest(annotation, ColumnAnnotations) is [var meant, ..])
+        {
+            Add(SchemaCodes.AnnotationNotReturned, SchemaSeverity.Error, member.Property,
+                $"Dataverse returns no annotation '{annotation}' on '{target}', so the property is never filled.",
+                $"Did you mean '{target}@{meant}'?");
+        }
+
+        // An annotation is read, never written: the client leaves it out of every payload.
+    }
+
+    // The annotations Dataverse returns on a column of a record.
+    private static readonly string[] ColumnAnnotations =
+    [
+        FormattedValue,
+        "Microsoft.Dynamics.CRM.lookuplogicalname",
+        "Microsoft.Dynamics.CRM.associatednavigationproperty"
+    ];
+
+    // A column Dataverse sets or fixes itself is ignored when written (checked 2026-11-20), so SetFrom should not send it.
+    // A type the column's values do not fit is an error or a warning. A string that holds an ID or a date as its text
+    // works (#227), and gets a hint towards the type that holds the value (#241).
+    private void CheckType(ColumnSchema column, DataverseMemberMapping member)
+    {
+        if (HasConverter(member.Property))
+            return;
+
+        var type = member.Property.PropertyType;
+        if (ClrTypeRules.Check(column, type) is { } problem)
+        {
+            Add(problem.Code, problem.Severity, member.Property, problem.Message, problem.Suggestion);
+            return;
+        }
+
+        if (ClrTypeRules.TypedForm(column, type) is { } typed)
+        {
+            var kind = typed switch
+            {
+                nameof(Guid) => column.IsLookup ? "a lookup, read as an ID" : "a uniqueidentifier column",
+                nameof(DateOnly) => "a date-only column",
+                _ => "a date and time column"
+            };
+            Add(SchemaCodes.StringOnTypedColumn, SchemaSeverity.Info, member.Property,
+                $"'{column.LogicalName}' is {kind}: string holds its text, {typed}? holds its value.",
+                fix: SchemaFix.SetType(typed + "?"));
         }
     }
 
-    // A column Dataverse sets or fixes itself is ignored when written (checked 2026-11-20), so SetFrom should not send it.
     private void CheckWritable(ColumnSchema column, DataverseMemberMapping member)
     {
         if (!column.IsValidForCreate && !column.IsValidForUpdate)
@@ -285,6 +394,37 @@ internal sealed class ModelChecker
                 $"'{column.LogicalName}' cannot be updated, but SetFrom sends it on update, where Dataverse ignores it.",
                 fix: SchemaFix.SetReadOnly(DataverseOperation.Update));
         }
+        else if (!column.IsValidForCreate && member.IsWrittenOnCreate)
+        {
+            // Dataverse accepts such a column on create and ignores it: a contact created with statecode = 1 comes back
+            // active (checked 2026-12-03, CreateOnlyColumnContractTests). A [DataverseReadOnly(Create)] marker would
+            // also keep it out of updates, where it can be set, so this is a hint without a fix (#233).
+            Add(SchemaCodes.NotSetOnCreate, SchemaSeverity.Info, member.Property,
+                $"'{column.LogicalName}' cannot be set on create, but SetFrom sends it on create, where Dataverse ignores it without an error.",
+                "To create a record with another value, update it after the create.");
+        }
+    }
+
+    // Dataverse returns an empty column as null (checked 2026-12-01, see NullColumnContractTests), and the client fails
+    // the read of that null into a non-nullable value-type property, so a model that holds one for a column that can
+    // be empty throws on the first record where it is. An unset bool, number or choice of such a type is also written
+    // as its default, false or 0, and Dataverse stores it (checked 2026-12-01, see DefaultValueContractTests), so on
+    // update it replaces the column's value; a Guid or a date is not, because SetFrom leaves its default out.
+    private void CheckNullable(ColumnSchema column, DataverseMemberMapping member)
+    {
+        var type = member.Property.PropertyType;
+        if (!column.CanBeEmpty || !type.IsValueType || Nullable.GetUnderlyingType(type) is not null || HasConverter(member.Property))
+            return;
+
+        var name = ClrTypeRules.Describe(type);
+        var message = $"'{column.LogicalName}' can be empty, but {name} cannot: reading a record where it is empty fails.";
+
+        var writesDefault = (member.IsWrittenOnCreate || member.IsWrittenOnUpdate) && (column.IsValidForCreate || column.IsValidForUpdate)
+            && type != typeof(Guid) && type != typeof(DateTime) && type != typeof(DateTimeOffset) && type != typeof(DateOnly);
+        if (writesDefault)
+            message += $" When the property is not set, SetFrom also writes {(type == typeof(bool) ? "false" : "0")} over the column's value.";
+
+        Add(SchemaCodes.NotNullable, SchemaSeverity.Error, member.Property, message, $"Declare it as {name}?.");
     }
 
     private async Task CheckEnumAsync(TableSchema table, ColumnSchema column, DataverseMemberMapping member, Type enumType, CancellationToken ct)
@@ -296,11 +436,15 @@ internal sealed class ModelChecker
         if (options is null)
             return;
 
+        // An option's value is an int. A member is compared by its full value, whatever the enum's underlying type: one
+        // outside the int range is no option, and a ulong member above long.MaxValue is not converted through long.
         var members = Enum.GetValues(enumType).Cast<object>()
-            .Select(v => (Name: Enum.GetName(enumType, v)!, Value: Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture)))
+            .Select(v => (Name: Enum.GetName(enumType, v)!,
+                Value: Enum.GetUnderlyingType(enumType) == typeof(ulong) ? (Int128)Convert.ToUInt64(v, System.Globalization.CultureInfo.InvariantCulture)
+                    : Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture)))
             .ToList();
 
-        var unknown = members.Where(m => !options.Contains((int)m.Value)).ToList();
+        var unknown = members.Where(m => m.Value < int.MinValue || m.Value > int.MaxValue || !options.Contains((int)m.Value)).ToList();
         if (unknown.Count > 0)
         {
             Add(SchemaCodes.EnumValueNotAnOption, SchemaSeverity.Warning, member.Property,
@@ -325,6 +469,14 @@ internal sealed class ModelChecker
         var column = FindLookupColumn(table, member);
         if (column is null)
             return;
+
+        // The metadata names no table the lookup can point at, so there is nothing to hold the mapped one against.
+        if (column.Targets.Count == 0)
+        {
+            CheckWritable(column, member);
+            CheckNullable(column, member);
+            return;
+        }
 
         var sets = await _reader.GetEntitySetsAsync(column.Targets, ct).ConfigureAwait(false);
         if (column.Targets.Count > 1)
@@ -360,6 +512,18 @@ internal sealed class ModelChecker
         }
 
         CheckWritable(column, member);
+        CheckNullable(column, member);
+    }
+
+    // "contact", "contact and task", "contact, task and lead", and past five names "contact, task, lead, queue and 12 more".
+    private static string Listed(List<string> names)
+    {
+        const int Most = 5;
+        if (names.Count == 1)
+            return names[0];
+        if (names.Count <= Most)
+            return $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+        return $"{string.Join(", ", names.Take(Most - 1))} and {names.Count - Most + 1} more";
     }
 
     private async Task CheckPolymorphicLookupAsync(TableSchema table, DataverseMemberMapping member, CancellationToken ct)
@@ -369,20 +533,38 @@ internal sealed class ModelChecker
         if (column is null)
             return;
 
+        // The metadata names no table the lookup can point at, so the mapped ones cannot be told right from wrong.
+        if (column.Targets.Count == 0)
+        {
+            CheckWritable(column, member);
+            return;
+        }
+
         var sets = await _reader.GetEntitySetsAsync(column.Targets.Concat(member.Targets.Select(t => t.LogicalName)), ct).ConfigureAwait(false);
         var mapped = member.Targets.ToDictionary(t => t.LogicalName, StringComparer.OrdinalIgnoreCase);
+
+        // One finding for the property, however many tables it leaves out: a regarding lookup can point at every table
+        // enabled for activities, and how many that is depends on the environment (#225).
+        var missing = column.Targets.Where(t => !mapped.ContainsKey(t)).ToList();
+        if (missing.Count > 0)
+        {
+            var addable = missing
+                .Select(t => (Table: t, Set: sets[t], Navigation: table.NavigationPropertyFor(lookup.LogicalName, t)))
+                .Where(t => t.Set is not null && t.Navigation is not null)
+                .Select(t => new SchemaLookupTarget(t.Table, t.Set!, t.Navigation!))
+                .ToList();
+
+            Add(SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning, member.Property,
+                $"'{lookup.LogicalName}' can also point at {Listed(missing)}; a retrieved record pointing at {(missing.Count == 1 ? "it" : "one of them")} cannot be written back.",
+                fix: addable.Count > 0 ? SchemaFix.AddLookupTargets(addable) : null);
+        }
 
         foreach (var target in column.Targets)
         {
             var entitySet = sets[target];
             var navigation = table.NavigationPropertyFor(lookup.LogicalName, target);
             if (!mapped.TryGetValue(target, out var declared))
-            {
-                Add(SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning, member.Property,
-                    $"'{lookup.LogicalName}' can also point at {target}; a retrieved record pointing at it cannot be written back.",
-                    fix: entitySet is not null && navigation is not null ? SchemaFix.AddLookupTarget(target, entitySet, navigation) : null);
                 continue;
-            }
 
             var problems = new List<string>();
             if (entitySet is not null && !string.Equals(entitySet, declared.EntitySet, StringComparison.Ordinal))
@@ -483,12 +665,10 @@ internal sealed class ModelChecker
 
     internal void Add(string code, SchemaSeverity severity, PropertyInfo? property, string message, string? suggestion = null, SchemaFix? fix = null)
     {
-        if (_options.IgnoreCodes.Contains(code))
+        if (_options.Ignores(code, _model, property))
             return;
 
-        // A property inherited from a base model is reported against the model that declares it.
-        var model = property?.DeclaringType is { } declaring && declaring != _model && declaring.IsAssignableFrom(_model) ? declaring : _model;
-        _findings.Add(new SchemaFinding(code, severity, model, property, message, suggestion, fix));
+        _findings.Add(new SchemaFinding(code, severity, _model, property, message, suggestion, fix));
     }
 
     private static string CompanionSuggestion(TableSchema table, ColumnSchema companion)

@@ -44,7 +44,54 @@ public sealed class DataverseRequest
     /// The JSON body of a create, update or action request, or <see langword="null"/> for a request
     /// without one. Mutually exclusive with <see cref="Content"/>.
     /// </summary>
-    public JsonObject? Payload { get; set; }
+    public JsonObject? Payload
+    {
+        get
+        {
+            // A body held as UTF-8 becomes a tree when something asks for one. The bytes are dropped then: the reader
+            // may change the tree, and the tree is what is sent from here on.
+            if (_payload is null && _payloadUtf8 is { } utf8)
+            {
+                _payload = JsonNode.Parse(utf8)!.AsObject();
+                _payloadUtf8 = null;
+            }
+
+            return _payload;
+        }
+        set
+        {
+            _payload = value;
+            _payloadUtf8 = null;
+        }
+    }
+
+    private JsonObject? _payload;
+
+    // The JSON body already written as UTF-8, until Payload is read or set (#336). A bulk operation writes each
+    // request's body once; the HTTP transport sends these bytes as they are, and a transport that reads Payload
+    // (a test fake, a decorator) gets the same JSON as a tree.
+    private byte[]? _payloadUtf8;
+
+    /// <summary>
+    /// Creates a request whose JSON body is already written: <paramref name="utf8Json"/> is one JSON object in UTF-8,
+    /// written as <see cref="Builders.JsonDefaults.PayloadSerialization"/> writes a payload. The request owns the array.
+    /// </summary>
+    internal static DataverseRequest WithUtf8Payload(HttpMethod method, string url, byte[] utf8Json)
+        => new(method, url) { _payloadUtf8 = utf8Json };
+
+    /// <summary>Whether the request has a JSON body, without building its tree.</summary>
+    internal bool HasPayload => _payload is not null || _payloadUtf8 is not null;
+
+    /// <summary>The JSON body as the UTF-8 it was created with, or <see langword="null"/> once <see cref="Payload"/>
+    /// has been read or set, or when the request was not created from UTF-8.</summary>
+    internal byte[]? PayloadUtf8 => _payloadUtf8;
+
+    /// <summary>Gives <paramref name="other"/> this request's JSON body, in the form it is held in.</summary>
+    internal void CopyPayloadTo(DataverseRequest other)
+    {
+        other._payload = _payload;
+        other._payloadUtf8 = _payloadUtf8;
+    }
 
     /// <summary>
     /// A raw body for requests that are not JSON, such as the multipart body of a <c>$batch</c>.

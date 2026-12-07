@@ -21,7 +21,7 @@ Guid firstId = result.Ids[0]; // in the order passed in
 | `CreateAsync(records)` | `CreateMultiple` | (new records; the result holds their IDs) |
 | `UpdateAsync(records, a => a.AccountId)` | `UpdateMultiple` | Primary key |
 | `UpsertAsync(records, a => a.AccountId)` | `UpsertMultiple` | Primary key: updated when it exists, otherwise created with that ID |
-| `UpsertByAlternateKeyAsync(records, a => a.AccountNumber)` | `UpsertMultiple` | Alternate key, sent as `@odata.id` |
+| `UpsertByAlternateKeyAsync(records, a => a.AccountNumber)` | `UpsertMultiple` | Alternate key, sent as `@odata.id` only: the key columns are left out of the record |
 
 A composite alternate key is written as an anonymous type: `UpsertByAlternateKeyAsync(records, a => new { a.Code, a.Region })`.
 The Web API does not support alternate keys with `UpdateMultiple`.
@@ -33,8 +33,12 @@ Records are serialized as by [`SetFrom`](SETFROM.md):
 - Properties marked `[DataverseReadOnly]` for the operation are removed. Updates and upserts also leave out
   create-only columns such as `statecode`.
 
-Each record is sent with `@odata.type`, which uses the table's logical name from `[DataverseEntity]` or a name
-resolver. Pass the names explicitly for a type that has neither: `client.Bulk<T>("new_records", "new_record")`.
+Each record is sent with `@odata.type`, which uses the table's logical name from `[DataverseEntity]`. Pass the
+names explicitly for a type that does not have it: `client.Bulk<T>("new_records", "new_record")`.
+
+Every record is serialized before the first request. A record that cannot be serialized, such as one with a lookup
+that cannot be bound, throws `ArgumentException` naming its index; nothing is sent, and the builder can be called
+again.
 
 The keys are checked before anything is sent. A record without a key value, or two records with the same key, throw
 `ArgumentException`. This matters because Dataverse silently applies only the first duplicate in `UpdateMultiple` and
@@ -76,7 +80,7 @@ result.ThrowIfAnyFailed(); // BulkOperationException listing the records not wri
 |----------|---------|
 | `Succeeded` | Every record in the chunk was written. `Ids` holds the created IDs for a create. |
 | `Failed` | The request failed, and `Error` holds the exception (usually a `DataverseException`). When the error is a timeout or a network failure, the chunk's outcome is unknown. |
-| `NotSent` | An earlier chunk failed, so this one was not sent. |
+| `NotSent` | An earlier chunk failed, or the operation was cancelled, so this one was not sent. |
 
 By default, no new chunk is sent after a failure; chunks already in flight still complete. `ContinueOnError()` sends
 every chunk regardless.
@@ -84,6 +88,27 @@ every chunk regardless.
 If you need per-record error handling on a standard table, retry the failed chunk's records with a
 [batch](../README.md#batches) and continue-on-error. Microsoft suggests this fallback only when most records are
 expected to succeed.
+
+## Cancellation
+
+Cancelling the token stops the operation: no new chunk is sent, and the chunks already written stay written. The call
+throws `BulkOperationCanceledException`, an `OperationCanceledException` whose `Result` reports each chunk, so the
+records already created are not lost:
+
+```csharp
+try
+{
+    await client.Bulk<Account>().CreateAsync(accounts, ct);
+}
+catch (BulkOperationCanceledException ex)
+{
+    var created = ex.Result.Chunks.Where(c => c.IsSuccess).SelectMany(c => c.Ids); // already in Dataverse
+    var unknown = ex.Result.Failures;                                              // cancelled in flight
+}
+```
+
+A chunk whose request was in flight when the token was cancelled is `Failed` with the cancellation as its `Error`.
+Dataverse may or may not have applied it, so check before sending those records again.
 
 ## With request options
 

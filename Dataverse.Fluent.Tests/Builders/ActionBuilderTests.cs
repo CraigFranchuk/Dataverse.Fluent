@@ -100,7 +100,7 @@ public class ActionBuilderTests
             })
             .WithParameter(p => p.Status, 3);
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(opportunityCloseId, result.OpportunityCloseId);
@@ -137,7 +137,7 @@ public class ActionBuilderTests
         var action = client.Action<WinOpportunityRequest, WinOpportunityResponse>("WinOpportunity")
             .WithRequest(request);
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(opportunityCloseId, result.OpportunityCloseId);
@@ -163,7 +163,7 @@ public class ActionBuilderTests
         var action = client.Action<CustomActionRequest, CustomActionResponse>("CustomAction")
             .WithParameter("InputParameter", "test-value");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Success", result.OutputParameter);
@@ -196,7 +196,7 @@ public class ActionBuilderTests
             })
             .WithParameter("InputParameter", "typed-and-string");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Mixed Success", result.OutputParameter);
@@ -223,7 +223,7 @@ public class ActionBuilderTests
         var action = client.Action<CustomActionRequest, CustomActionResponse>("CustomAction")
             .WithParameter(p => p.InputParameter, (string?)null);
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Null handled", result.OutputParameter);
@@ -256,7 +256,7 @@ public class ActionBuilderTests
             .Action<CustomActionRequest, CustomActionResponse>("CustomAction")
             .WithParameter(p => p.InputParameter, "bound-test");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Bound Success", result.OutputParameter);
@@ -286,7 +286,7 @@ public class ActionBuilderTests
             .Action<CustomActionRequest, CustomActionResponse>("CustomAction")
             .WithParameter(p => p.InputParameter, "custom-entity");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Custom EntitySet Success", result.OutputParameter);
@@ -319,7 +319,7 @@ public class ActionBuilderTests
         var action = client.Action<CustomActionRequest, CustomActionResponse>("FailingAction")
             .WithParameter(p => p.InputParameter, "test");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => action.ExecuteAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => action.ExecuteAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal("0x80040217", exception.ErrorCode);
@@ -380,7 +380,7 @@ public class ActionBuilderTests
         var action = client.Action<CustomActionRequest, CustomActionResponse>("NoResponseAction")
             .WithParameter(p => p.InputParameter, "test");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Empty response should return default (null for reference types)
         Assert.Null(result);
@@ -413,7 +413,7 @@ public class ActionBuilderTests
         var action = client.Action<CustomActionRequest, CustomActionResponse>("ComplexAction")
             .WithParameter(p => p.Target, entityRef);
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Complex Success", result.OutputParameter);
@@ -440,7 +440,7 @@ public class ActionBuilderTests
             .WithParameter(p => p.InputParameter, "first-value")
             .WithParameter(p => p.InputParameter, "second-value");
 
-        var result = await action.ExecuteAsync();
+        var result = await action.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Override Success", result.OutputParameter);
@@ -478,40 +478,40 @@ public class ActionBuilderTests
         [JsonPropertyName("prioritycode")] public Priority PriorityCode { get; set; }
     }
 
-    private static System.Text.Json.Nodes.JsonObject Payload(Func<ActionBuilder<SharedLinkRequest, object>, ActionBuilder<SharedLinkRequest, object>> configure)
+    private static async Task<System.Text.Json.Nodes.JsonObject> Payload(Func<ActionBuilder<SharedLinkRequest, object>, ActionBuilder<SharedLinkRequest, object>> configure)
     {
         var client = new ActionBuilderTests().CreateTestClient(new TestHttpMessageHandler());
-        return configure(client.Action<SharedLinkRequest, object>("GenerateSharedLink")).ToRequest().Payload!;
+        return (await configure(client.Action<SharedLinkRequest, object>("GenerateSharedLink")).ToRequestAsync(TestContext.Current.CancellationToken)).Payload!;
     }
 
     [Fact]
-    public void WithParameter_WritesAnEnumByMemberName()
+    public async Task WithParameter_WritesAnEnumByMemberName()
     {
-        var payload = Payload(a => a.WithParameter(p => p.SharedRights, AccessRights.ReadAccess));
+        var payload = await Payload(a => a.WithParameter(p => p.SharedRights, AccessRights.ReadAccess));
 
         Assert.Equal("ReadAccess", (string?)payload["SharedRights"]);
     }
 
     [Fact]
-    public void WithParameter_WritesFlagsAsCommaSeparatedNames()
+    public async Task WithParameter_WritesFlagsAsCommaSeparatedNames()
     {
-        var payload = Payload(a => a.WithParameter("SharedRights", AccessRights.ReadAccess | AccessRights.WriteAccess));
+        var payload = await Payload(a => a.WithParameter("SharedRights", AccessRights.ReadAccess | AccessRights.WriteAccess));
 
         Assert.Equal("ReadAccess, WriteAccess", (string?)payload["SharedRights"]);
     }
 
     [Fact]
-    public void WithParameter_WritesAnEnumCollectionByMemberName()
+    public async Task WithParameter_WritesAnEnumCollectionByMemberName()
     {
-        var payload = Payload(a => a.WithParameter(p => p.Levels, [Priority.High, Priority.Low]));
+        var payload = await Payload(a => a.WithParameter(p => p.Levels, [Priority.High, Priority.Low]));
 
         Assert.Equal("""["High","Low"]""", payload["Levels"]!.ToJsonString());
     }
 
     [Fact]
-    public void WithRequest_WritesEnumPropertiesByMemberName_ButNotChoiceColumnsInsideAnEntity()
+    public async Task WithRequest_WritesEnumPropertiesByMemberName_ButNotChoiceColumnsInsideAnEntity()
     {
-        var payload = Payload(a => a.WithRequest(new SharedLinkRequest
+        var payload = await Payload(a => a.WithRequest(new SharedLinkRequest
         {
             SharedRights = AccessRights.WriteAccess,
             Target = new ChoiceHolder { PriorityCode = Priority.High },

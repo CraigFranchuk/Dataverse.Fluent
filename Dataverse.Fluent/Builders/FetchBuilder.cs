@@ -28,7 +28,6 @@ public sealed class FetchBuilder<T>
     private int? _pageSize;
     private bool _noLock;
     private bool _distinct;
-    private string _filterOperator = "and";
     private FetchXmlOptions _options = FetchXmlOptions.Default;
     private SingleUseGuard _guard;
 
@@ -40,14 +39,15 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds an attribute (column) to select using a property expression.
+    /// Adds an attribute (column) to select using a property expression. Without any attribute, Dataverse returns every
+    /// column that has a value, as <see cref="AddAllAttributes"/> does.
     /// </summary>
     /// <param name="selector">Expression selecting the property to include.</param>
     public FetchBuilder<T> AddAttribute<TProperty>(Expression<Func<T, TProperty>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetProperty(selector));
+        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetColumn(selector));
         if (!_attributes.Contains(propertyName))
         {
             _attributes.Add(propertyName);
@@ -64,7 +64,7 @@ public sealed class FetchBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = MemberPathExtractor.GetMembers(selector).ConvertAll(EntityTypeMetadata.GetLogicalName);
+        var propertyNames = MemberPathExtractor.GetColumns(selector).ConvertAll(EntityTypeMetadata.GetLogicalName);
         foreach (var propertyName in propertyNames)
         {
             if (!_attributes.Contains(propertyName))
@@ -77,7 +77,8 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds all attributes (*) to the select list.
+    /// Selects every column (<c>&lt;all-attributes/&gt;</c>). It includes any attribute added before or after, so the
+    /// order of the calls does not matter.
     /// </summary>
     public FetchBuilder<T> AddAllAttributes()
     {
@@ -87,47 +88,87 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Adds a filter condition using a predicate expression.
+    /// Adds a <c>&lt;filter type="or"&gt;</c> group that matches when <b>any</b> of <paramref name="predicates"/> does: they are joined with <c>or</c>,
+    /// and the group is combined with <c>and</c> with the rest of the filter. Use it for a list known only at run time;
+    /// for a fixed one, write <c>||</c> inside one <c>AddFilter</c>.
+    /// </summary>
+    /// <param name="predicates">The conditions, at least one. A condition that is always true makes the group always true,
+    /// so it adds no filter; one that is always false drops out.</param>
+    /// <example>
+    /// <code>
+    /// var prefixes = new[] { "Con", "Fab" };
+    /// client.FetchBuilder&lt;Account&gt;().AddFilterAny(prefixes.Select(p =&gt; (Expression&lt;Func&lt;Account, bool&gt;&gt;)(a =&gt; a.Name.StartsWith(p))));
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="predicates"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="predicates"/> or one of them is null.</exception>
+    /// <exception cref="NotSupportedException">Every condition is always false, so no record could match.</exception>
+    public FetchBuilder<T> AddFilterAny(IEnumerable<Expression<Func<T, bool>>> predicates)
+        => AddFilter(AnyOf.Combine(predicates, nameof(predicates)));
+
+
+    /// <summary>
+    /// Adds a filter condition using a predicate expression. Repeated calls are combined with <c>and</c>; write
+    /// <c>||</c> inside one predicate for <c>or</c>.
     /// </summary>
     /// <param name="predicate">Expression defining the filter condition.</param>
-    /// <param name="filterOperator">Filter operator (and/or). Default is "and".</param>
-    public FetchBuilder<T> AddFilter(Expression<Func<T, bool>> predicate, string filterOperator = "and")
+    public FetchBuilder<T> AddFilter(Expression<Func<T, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
         var visitor = new FetchXmlFilterVisitor();
         var filterXml = visitor.ToFetchXmlFilter(predicate);
-        
+
         if (!string.IsNullOrWhiteSpace(filterXml))
         {
             _filters.Add(filterXml);
-            _filterOperator = filterOperator;
         }
-        
+
         return this;
     }
 
     /// <summary>
-    /// Adds an order clause using a property expression.
+    /// Adds an order clause using a property expression. Repeated calls add orders after the earlier ones; the same
+    /// order given twice is sent once.
     /// </summary>
     /// <param name="selector">Expression selecting the property to order by.</param>
     /// <param name="descending">Whether to sort in descending order.</param>
+    /// <exception cref="ArgumentException">The column is already ordered in the other direction.</exception>
     public FetchBuilder<T> AddOrder<TProperty>(Expression<Func<T, TProperty>> selector, bool descending = false)
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetProperty(selector));
-        _orders.Add((propertyName, descending));
-        
+        var propertyName = EntityTypeMetadata.GetLogicalName(MemberPathExtractor.GetColumn(selector));
+        var existing = _orders.FindIndex(o => string.Equals(o.attribute, propertyName, StringComparison.Ordinal));
+        if (existing < 0)
+        {
+            _orders.Add((propertyName, descending));
+        }
+        else if (_orders[existing].descending != descending)
+        {
+            throw new ArgumentException(
+                $"The query is already ordered by '{propertyName}' {(_orders[existing].descending ? "descending" : "ascending")}; " +
+                "a second order on the same column could never take effect. Order by each column once.", nameof(selector));
+        }
+
         return this;
     }
 
     /// <summary>
-    /// Sets the maximum number of records to retrieve (top N).
+    /// Sets the maximum number of records to retrieve (top N), from 1 to 5,000.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is outside 1 to 5,000: Dataverse refuses a
+    /// larger <c>top</c>. To read more rows, leave out <c>Top</c>, and the query is paged.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="Page"/> was called: Dataverse refuses <c>top</c> together
+    /// with <c>page</c>.</exception>
     public FetchBuilder<T> Top(int count)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        if (count <= 0 || count > ODataPaging.MaxPageSize)
+            throw new ArgumentOutOfRangeException(nameof(count), count, $"Top must be between 1 and {ODataPaging.MaxPageSize}: Dataverse refuses a larger top. Leave it out to page through every row.");
+
+        if (_pageNumber.HasValue)
+            throw TopWithPage();
+
         _top = count;
         return this;
     }
@@ -137,15 +178,26 @@ public sealed class FetchBuilder<T>
     /// </summary>
     /// <param name="page">The page number (1-based).</param>
     /// <param name="pageSize">The number of records per page.</param>
+    /// <exception cref="InvalidOperationException"><see cref="Top"/> was called: Dataverse refuses <c>top</c> together
+    /// with <c>page</c>.</exception>
     public FetchBuilder<T> Page(int page, int pageSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(page);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
-        
+
+        if (_top.HasValue)
+            throw TopWithPage();
+
         _pageNumber = page;
         _pageSize = pageSize;
         return this;
     }
+
+    // Dataverse refuses the combination: "The top attribute can't be specified with paging attribute page" (0x80040203,
+    // checked 2026-12-02).
+    private static InvalidOperationException TopWithPage() => new(
+        "Top and Page cannot be combined: Dataverse refuses a top attribute with a page attribute. Use Top to limit the " +
+        "rows, or Page to read one page of them.");
 
     /// <summary>
     /// Sets whether to use no-lock hint for the query.
@@ -219,7 +271,7 @@ public sealed class FetchBuilder<T>
         if (_filters.Count > 0)
         {
             writer.WriteStartElement("filter");
-            writer.WriteAttributeString("type", _filterOperator);
+            writer.WriteAttributeString("type", "and");
             
             foreach (var filter in _filters)
             {
@@ -253,8 +305,8 @@ public sealed class FetchBuilder<T>
     /// </summary>
     public async Task<List<T>> ExecuteAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         var fetchXml = BuildFetchXml();
+        _guard.Use();
         var executor = new FetchXmlExecutor<T>(_client);
         return await executor.ExecuteAsync(fetchXml, _options, ct).ConfigureAwait(false);
     }
@@ -264,13 +316,13 @@ public sealed class FetchBuilder<T>
     /// </summary>
     public IAsyncEnumerable<T> StreamAsync(CancellationToken ct = default)
     {
-        _guard.Use();
         var fetchXml = BuildFetchXml();
+        _guard.Use();
         var executor = new FetchXmlExecutor<T>(_client);
         return executor.StreamAsync(fetchXml, _options, ct);
     }
 
     // A table's logical name is all lowercase; it cannot be derived from the entity set name.
     private static string InferEntityLogicalName()
-        => DataverseTypeMapping.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
+        => AttributeNameResolver.ResolveEntityLogicalName(typeof(T)) ?? typeof(T).Name.ToLowerInvariant();
 }

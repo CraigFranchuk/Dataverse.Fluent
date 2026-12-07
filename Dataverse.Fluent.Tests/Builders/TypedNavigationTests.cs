@@ -1,3 +1,4 @@
+using Dataverse.Fluent.Builders;
 using System.Net;
 using System.Text.Json.Serialization;
 
@@ -180,7 +181,7 @@ public class TypedNavigationTests
         var (client, handler) = Create(writes: 1);
         var contacts = new List<NavContact> { new() { LastName = "One" }, new() { LastName = "Two" } };
 
-        await client.DeepInsert(new NavAccount { Name = "Contoso" }).WithRelated(a => a.Contacts, contacts).ExecuteAsync();
+        await client.DeepInsert(new NavAccount { Name = "Contoso" }).WithRelated(a => a.Contacts, contacts).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var related = Assert.Single(handler.Requests).Json.GetProperty("contact_customer_accounts");
         Assert.Equal(2, related.GetArrayLength());
@@ -194,7 +195,7 @@ public class TypedNavigationTests
 
         await client.DeepInsert(new NavAccount { Name = "Contoso" })
             .WithRelated(a => a.Contacts, new[] { new NavContact { LastName = "One" } })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, Assert.Single(handler.Requests).Json.GetProperty("contact_customer_accounts").GetArrayLength());
     }
@@ -206,7 +207,7 @@ public class TypedNavigationTests
 
         await client.DeepInsert(new NavAccount { Name = "Contoso" })
             .WithRelated(a => a.PrimaryContact, new NavContact { LastName = "Primary" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("Primary", Assert.Single(handler.Requests).Json.GetProperty("primarycontactid").GetProperty("lastname").GetString());
     }
@@ -220,8 +221,8 @@ public class TypedNavigationTests
         var contactId = Guid.NewGuid();
         var (client, handler) = Create(writes: 2);
 
-        await client.Associate().From<NavAccount>(accountId).Via<NavAccount>(a => a.Contacts).To<NavContact>(contactId).AssociateAsync();
-        await client.Associate().From<NavAccount>(accountId).Via("contact_customer_accounts").To<NavContact>(contactId).AssociateAsync();
+        await client.Associate().From<NavAccount>(accountId).Via(a => a.Contacts).To<NavContact>(contactId).AssociateAsync(TestContext.Current.CancellationToken);
+        await client.Associate().From<NavAccount>(accountId).Via("contact_customer_accounts").To<NavContact>(contactId).AssociateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal(handler.Requests[1].Method, handler.Requests[0].Method);
@@ -236,8 +237,8 @@ public class TypedNavigationTests
         var contactId = Guid.NewGuid();
         var (client, handler) = Create(writes: 2);
 
-        await client.Associate().From<NavAccount>(accountId).Via<NavAccount>(a => a.PrimaryContact).To<NavContact>(contactId).AssociateAsync();
-        await client.Associate().From<NavAccount>(accountId).ViaSingleValued("primarycontactid").To<NavContact>(contactId).AssociateAsync();
+        await client.Associate().From<NavAccount>(accountId).Via(a => a.PrimaryContact).To<NavContact>(contactId).AssociateAsync(TestContext.Current.CancellationToken);
+        await client.Associate().From<NavAccount>(accountId).ViaSingleValued("primarycontactid").To<NavContact>(contactId).AssociateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(handler.Requests[1].Method, handler.Requests[0].Method);
         Assert.Equal(handler.Requests[1].DecodedUrl, handler.Requests[0].DecodedUrl);
@@ -248,6 +249,46 @@ public class TypedNavigationTests
     {
         var (client, _) = Create();
 
-        Assert.Throws<ArgumentException>(() => client.Associate().Via<NavAccount>(a => a.Name));
+        Assert.Throws<ArgumentException>(() => client.Associate().From<NavAccount>(Guid.NewGuid()).Via(a => a.Name));
+    }
+
+    [Fact]
+    public async Task Associate_Via_SingleValued_Disassociates_WithoutATarget()
+    {
+        var accountId = Guid.NewGuid();
+        var (client, handler) = Create(writes: 1);
+
+        await client.Associate().From<NavAccount>(accountId).Via(a => a.PrimaryContact).DisassociateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.EndsWith($"accounts({accountId})/primarycontactid/$ref", request.DecodedUrl);
+    }
+
+    [Fact]
+    public void Associate_Via_AfterTheSourceIsGivenAgain_Throws()
+    {
+        // The typed stage names the relationship of the source it was returned for; another From replaces that source.
+        var (client, _) = Create();
+        var typed = client.Associate().From<NavAccount>(Guid.NewGuid());
+        typed.From("contacts", Guid.NewGuid());
+
+        var ex = Assert.Throws<InvalidOperationException>(() => typed.Via(a => a.Contacts));
+
+        Assert.Contains("no longer a NavAccount", ex.Message);
+    }
+
+    [Fact]
+    public void Associate_Via_OnAnAlternateKeySource_InfersTheSourceType()
+    {
+        var (client, _) = Create();
+
+        AssociationBuilder<NavAccount> byKey = client.Associate().From<NavAccount>("accountnumber", "A-1");
+        AssociationBuilder<NavAccount> byTypedKey = client.Associate().From<NavAccount, string?>(a => a.Name, "x");
+        AssociationBuilder<NavAccount> byKeys = client.Associate().From<NavAccount>(new Dictionary<string, object> { ["accountnumber"] = "A-1" });
+
+        Assert.Same(byKey, byKey.Via(a => a.Contacts));
+        Assert.Same(byTypedKey, byTypedKey.Via(a => a.PrimaryContact));
+        Assert.Same(byKeys, byKeys.Via(a => a.Contacts));
     }
 }

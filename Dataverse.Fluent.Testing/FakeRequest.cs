@@ -53,16 +53,16 @@ public sealed class FakeRequest
     /// </summary>
     public IReadOnlyDictionary<string, string> Query { get; }
 
-    /// <summary>The request headers, such as <c>Prefer</c>, <c>If-Match</c> and <c>MSCRM.BypassBusinessLogic</c>.
-    /// Names are case-insensitive.</summary>
+    /// <summary>The request headers, such as <c>Prefer</c>, <c>If-Match</c> and
+    /// <c>MSCRM.BypassBusinessLogicExecution</c>. Names are case-insensitive.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; }
 
     /// <summary>The JSON body of a create, update or action, or <see langword="null"/>. A copy: changing it does not
     /// change the request.</summary>
     public JsonObject? Payload { get; }
 
-    /// <summary>The body as text, or <see langword="null"/> for a request without one. For a <c>$batch</c> request it is
-    /// the multipart body.</summary>
+    /// <summary>The body as text, as the HTTP transport sends it, or <see langword="null"/> for a request without one.
+    /// For a <c>$batch</c> request it is the multipart body.</summary>
     public string? Body { get; }
 
     /// <summary>The operation's Content-ID inside a <c>$batch</c>, or <see langword="null"/> for a request sent on its own.</summary>
@@ -89,19 +89,47 @@ public sealed class FakeRequest
     /// <summary>Returns <c>METHOD url</c>.</summary>
     public override string ToString() => $"{Method} {Url}";
 
-    // The part of an absolute URL after the base URL's path (/api/data/v9.2); a relative URL is returned as is.
-    private static string ToRelative(string url, string baseUrl)
+    // The URL relative to the base URL, resolved as the HTTP transport resolves it (the client's internal RequestUrl):
+    // relative (accounts?$top=1), rooted with the API path (/api/data/v9.2/accounts?$top=1) and absolute URLs all give
+    // accounts?$top=1, and an absolute URL's host is ignored. A copy rather than a call, because the client's internals
+    // are not part of its contract with this package; RequestUrlParityTests keeps the two in step. Taken apart as text,
+    // not with Uri, which cannot parse a URL longer than 65,519 characters.
+    internal static string ToRelative(string url, string baseUrl)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var absolute) || absolute.Scheme is not ("http" or "https"))
-            return url.TrimStart('/');
+        if (string.IsNullOrWhiteSpace(url))
+            return string.Empty;
 
-        var basePath = Uri.TryCreate(baseUrl, UriKind.Absolute, out var root) ? root.AbsolutePath.TrimEnd('/') : string.Empty;
-        var path = absolute.AbsolutePath;
-        if (basePath.Length > 0 && path.StartsWith(basePath, StringComparison.OrdinalIgnoreCase))
-            path = path[basePath.Length..];
-
-        return path.TrimStart('/') + absolute.Query;
+        var basePath = (PathAndQueryOf(baseUrl) ?? string.Empty).TrimEnd('/');
+        return StripBasePath(PathAndQueryOf(url) ?? url, basePath).TrimStart('/');
     }
+
+    // For an http(s) URL, its path and query without a fragment; for anything else, null.
+    private static string? PathAndQueryOf(string url)
+    {
+        int authorityStart;
+        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            authorityStart = "https://".Length;
+        else if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            authorityStart = "http://".Length;
+        else
+            return null;
+
+        var authorityEnd = url.IndexOfAny(['/', '?', '#'], authorityStart);
+        if (authorityEnd < 0)
+            authorityEnd = url.Length;
+
+        var fragment = url.IndexOf('#', authorityEnd);
+        return url[authorityEnd..(fragment < 0 ? url.Length : fragment)];
+    }
+
+    // Removes the base path when it is the whole first segments: /api/data/v9.2 from /api/data/v9.2/accounts and
+    // /api/data/v9.2?x, but not from /api/data/v9.20/accounts.
+    private static string StripBasePath(string pathAndQuery, string basePath)
+        => basePath.Length > 0
+           && pathAndQuery.StartsWith(basePath, StringComparison.OrdinalIgnoreCase)
+           && (pathAndQuery.Length == basePath.Length || pathAndQuery[basePath.Length] is '/' or '?')
+            ? pathAndQuery[basePath.Length..]
+            : pathAndQuery;
 
     private static Dictionary<string, string> ParseQuery(string query)
     {

@@ -152,6 +152,37 @@ public sealed class DataverseResponse : IDisposable
     }
 
     /// <summary>
+    /// Parses the body as JSON, whatever it is. Returns <see langword="null"/> when the response has no body or the
+    /// body is the JSON <c>null</c>.
+    /// </summary>
+    internal async Task<JsonNode?> ReadJsonNodeAsync(CancellationToken ct = default)
+    {
+        if (!HasBody)
+            return null;
+
+        var stream = await OpenBodyAsync(ct).ConfigureAwait(false);
+        return await JsonNode.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Parses the body into a <see cref="JsonDocument"/>, which the caller disposes. Returns <see langword="null"/> when
+    /// the response has no body.
+    /// </summary>
+    /// <remarks>
+    /// Its elements are read with <see cref="JsonSerializer.Deserialize{TValue}(JsonElement, JsonSerializerOptions?)"/>
+    /// straight from the body's bytes. A <see cref="JsonNode"/> is serialized again first: a page read that way was
+    /// parsed three times (#328).
+    /// </remarks>
+    internal async Task<JsonDocument?> ReadJsonDocumentAsync(CancellationToken ct = default)
+    {
+        if (!HasBody)
+            return null;
+
+        var stream = await OpenBodyAsync(ct).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Deserializes the body to <typeparamref name="TResult"/>, directly from the content stream, using the
     /// library's naming rules. Returns <c>default</c> when the response has no body.
     /// </summary>
@@ -182,8 +213,8 @@ public sealed class DataverseResponse : IDisposable
     /// </summary>
     internal async Task<TResult?> ReadEntityAsync<TResult>(CancellationToken ct = default)
     {
-        var json = await ReadJsonObjectAsync(ct).ConfigureAwait(false);
-        return DataverseClient.DeserializeEntity<TResult>(json);
+        using var document = await ReadJsonDocumentAsync(ct).ConfigureAwait(false);
+        return document is null ? default : DataverseClient.DeserializeEntity<TResult>(document.RootElement);
     }
 
     /// <summary>
@@ -191,6 +222,30 @@ public sealed class DataverseResponse : IDisposable
     /// </summary>
     public Task<string> ReadStringAsync(CancellationToken ct = default)
         => Message.Content.ReadAsStringAsync(ct);
+
+    /// <summary>
+    /// Reads the body as UTF-8, without a byte order mark. Empty when the response has no body.
+    /// </summary>
+    /// <remarks>
+    /// A body in UTF-8, which is every body Dataverse sends, is returned as it arrived, and is not made a string first.
+    /// One that names another character set, or starts with a UTF-16 byte order mark, is converted.
+    /// </remarks>
+    internal async Task<ReadOnlyMemory<byte>> ReadUtf8Async(CancellationToken ct = default)
+    {
+        var charset = Message.Content.Headers.ContentType?.CharSet?.Trim('"');
+        if (charset is null || charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+        {
+            var bytes = await Message.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
+                return bytes.AsMemory(Encoding.UTF8.Preamble.Length);
+
+            var isUtf16 = charset is null && bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..];
+            if (!isUtf16)
+                return bytes;
+        }
+
+        return Encoding.UTF8.GetBytes(await Message.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+    }
 
     /// <summary>Disposes the underlying HTTP response.</summary>
     public void Dispose() => Message.Dispose();

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 
 namespace Dataverse.Fluent;
 
@@ -19,7 +20,7 @@ public static class DataverseResilienceExtensions
     /// <para>
     /// Retries are write-safe: GET/HEAD/OPTIONS are retried on transient failures (HTTP 408, 429, 5xx,
     /// network errors, timeouts); other methods only on HTTP 429 (honoring <c>Retry-After</c>) or when the
-    /// connection could not be established.
+    /// connection could not be established. A <c>$batch</c> that holds only GET operations is retried like a GET.
     /// </para>
     /// </summary>
     /// <param name="builder">The <see cref="IHttpClientBuilder"/>.</param>
@@ -57,7 +58,10 @@ public static class DataverseResilienceExtensions
         var options = new DataverseResilienceOptions();
         configure?.Invoke(options);
         if (options.Enabled)
-            builder.AddResilienceHandler(DataverseResiliencePipeline.PipelineName, pipeline => DataverseResiliencePipeline.Configure(pipeline, options));
+        {
+            builder.AddResilienceHandler(DataverseResiliencePipeline.PipelineName, (pipeline, context) =>
+                DataverseResiliencePipeline.Configure(pipeline, options, context.ServiceProvider.GetService<ILogger<DataverseClient>>()));
+        }
 
         return builder;
     }

@@ -3,6 +3,44 @@ using System.Net;
 namespace Dataverse.Fluent.Models;
 
 /// <summary>
+/// What happened to one operation of a batch.
+/// </summary>
+public enum BatchOperationOutcome
+{
+    /// <summary>Dataverse applied the operation (a 2xx status).</summary>
+    Succeeded = 0,
+
+    /// <summary>
+    /// Dataverse rejected the operation. <see cref="BatchOperationResult.StatusCode"/> and
+    /// <see cref="BatchOperationResult.Body"/> are its response.
+    /// </summary>
+    Failed = 1,
+
+    /// <summary>
+    /// The operation was rolled back because another operation in the same changeset failed. Dataverse applies a
+    /// changeset atomically and returns only the failing operation's response, so this operation has no response of its
+    /// own: it is reported with <see cref="HttpStatusCode.FailedDependency"/> (424) and an empty body.
+    /// </summary>
+    RolledBack = 2,
+
+    /// <summary>
+    /// The operation has no response: the batch stopped at an earlier failure (without continue-on-error), or the
+    /// response could not be parsed. It is reported with <see cref="HttpStatusCode.FailedDependency"/> (424). After an
+    /// earlier failure it did not run; after an unreadable response its effect is unknown.
+    /// </summary>
+    NotExecuted = 3,
+
+    /// <summary>
+    /// The operation's changeset failed, and the response does not say which of its operations caused the failure.
+    /// No operation of the changeset was applied. <see cref="BatchOperationResult.StatusCode"/> and
+    /// <see cref="BatchOperationResult.Body"/> are the changeset's error, the same on each of its operations.
+    /// Dataverse names the failing operation, which is then <see cref="Failed"/> with the others
+    /// <see cref="RolledBack"/>; this outcome is for a response that does not, such as one from a test double.
+    /// </summary>
+    ChangesetFailed = 4
+}
+
+/// <summary>
 /// Represents the result of a single operation within a batch request.
 /// </summary>
 public class BatchOperationResult
@@ -36,17 +74,16 @@ public class BatchOperationResult
     public string? Location { get; }
 
     /// <summary>
-    /// Whether this individual operation succeeded (2xx status code).
+    /// What happened to the operation. <see cref="BatchOperationOutcome.Failed"/> and
+    /// <see cref="BatchOperationOutcome.ChangesetFailed"/> carry an error response that says why; a rolled-back or
+    /// not-executed operation is a consequence of another operation's failure.
     /// </summary>
-    public bool IsSuccess => (int)StatusCode >= 200 && (int)StatusCode < 300;
+    public BatchOperationOutcome Outcome { get; }
 
     /// <summary>
-    /// Whether this operation was rolled back because another operation in the same transactional
-    /// changeset failed. Dataverse applies a changeset atomically, so when one operation fails the
-    /// others never take effect even though they were otherwise valid. Such operations are reported
-    /// with <see cref="HttpStatusCode.FailedDependency"/> (424) and this flag set to <see langword="true"/>.
+    /// Whether this individual operation succeeded: <see cref="Outcome"/> is <see cref="BatchOperationOutcome.Succeeded"/>.
     /// </summary>
-    public bool WasRolledBack { get; }
+    public bool IsSuccess => Outcome == BatchOperationOutcome.Succeeded;
 
     /// <summary>
     /// Deserializes the operation's response body (a retrieved record, or a written one returned with
@@ -66,16 +103,32 @@ public class BatchOperationResult
     internal string? RequestId { get; init; }
 
     /// <summary>
+    /// The headers of the operation's response, in order, as Dataverse wrote them in the batch response. Used to give a
+    /// request the client sent inside <c>$batch</c> on its own the same response as a direct request.
+    /// </summary>
+    internal IReadOnlyList<KeyValuePair<string, string>> Headers { get; init; } = [];
+
+    /// <summary>
     /// Initializes a new <see cref="BatchOperationResult"/>.
     /// </summary>
-    public BatchOperationResult(int contentId, HttpStatusCode statusCode, string body, Guid? entityId = null, string? location = null, bool wasRolledBack = false)
+    /// <param name="contentId">The Content-ID of the operation.</param>
+    /// <param name="statusCode">The HTTP status code of the operation.</param>
+    /// <param name="body">The response body.</param>
+    /// <param name="entityId">The ID of the record a create or upsert addressed.</param>
+    /// <param name="location">The raw <c>OData-EntityId</c> or <c>Location</c> header.</param>
+    /// <param name="outcome">What happened to the operation. When <see langword="null"/>, it follows from
+    /// <paramref name="statusCode"/>: <see cref="BatchOperationOutcome.Succeeded"/> for 2xx and for 304 Not Modified,
+    /// the answer to a conditional GET whose record has not changed; otherwise
+    /// <see cref="BatchOperationOutcome.Failed"/>.</param>
+    public BatchOperationResult(int contentId, HttpStatusCode statusCode, string body, Guid? entityId = null, string? location = null, BatchOperationOutcome? outcome = null)
     {
         ContentId = contentId;
         StatusCode = statusCode;
         Body = body ?? string.Empty;
         EntityId = entityId;
         Location = location;
-        WasRolledBack = wasRolledBack;
+        Outcome = outcome
+            ?? ((int)statusCode is (>= 200 and < 300) or 304 ? BatchOperationOutcome.Succeeded : BatchOperationOutcome.Failed);
     }
 }
 
@@ -131,7 +184,7 @@ public class BatchResult
     public bool HasErrors => Results.Any(r => !r.IsSuccess);
 
     /// <summary>
-    /// The operation results that failed (non-2xx status codes).
+    /// The operation results that did not succeed, whatever their <see cref="BatchOperationResult.Outcome"/>.
     /// </summary>
     public IEnumerable<BatchOperationResult> Errors => Results.Where(r => !r.IsSuccess);
 
@@ -144,63 +197,139 @@ public class BatchResult
     }
 
     /// <summary>
-    /// Throws if any operation in the batch failed.
+    /// Throws a <see cref="BatchOperationException"/> when any operation in the batch did not succeed.
     /// </summary>
     /// <remarks>
-    /// When a single operation failed, a <see cref="DataverseException"/> is thrown with that
-    /// operation's details. When multiple operations failed, a <see cref="BatchOperationException"/>
-    /// is thrown aggregating every failure (including the originating Content-ID of each), while
-    /// still exposing the first failure's parsed details for convenience.
+    /// The exception is the same whatever the number of failures and wherever they are in the batch. Its
+    /// <see cref="AggregateException.InnerExceptions"/> hold one <see cref="DataverseException"/> for each error
+    /// Dataverse returned; operations that were rolled back or not executed as a consequence are in
+    /// <see cref="BatchOperationException.FailedOperations"/> only.
     /// </remarks>
-    /// <exception cref="DataverseException">Thrown when exactly one operation failed.</exception>
-    /// <exception cref="BatchOperationException">Thrown when more than one operation failed.</exception>
+    /// <exception cref="BatchOperationException">An operation did not succeed.</exception>
     public void ThrowIfAnyFailed()
     {
-        var failures = Results.Where(r => !r.IsSuccess).ToList();
-        if (failures.Count == 0)
-        {
-            return;
-        }
-
-        if (failures.Count == 1)
-        {
-            var only = failures[0];
-            throw DataverseException.FromBatchOperation(only);
-        }
-
-        var inner = failures
-            .Select(DataverseException.FromBatchOperation)
-            .ToList();
-
-        throw new BatchOperationException(failures, inner);
+        if (!AllSucceeded)
+            throw new BatchOperationException(this);
     }
 }
 
 /// <summary>
-/// Exception thrown when more than one operation in a batch fails. Aggregates the individual
-/// <see cref="DataverseException"/> instances and exposes the failed <see cref="BatchOperationResult"/>s
-/// so callers can correlate each failure back to its originating request via <see cref="BatchOperationResult.ContentId"/>.
+/// Thrown by <see cref="BatchResult.ThrowIfAnyFailed"/> when a batch did not apply every operation.
 /// </summary>
+/// <remarks>
+/// <see cref="AggregateException.InnerExceptions"/> hold one <see cref="DataverseException"/> for each error the
+/// response carries, in batch order, so the first is the first cause: one for each operation that was rejected
+/// (<see cref="BatchOperationOutcome.Failed"/>), and one for each changeset that failed without naming an operation
+/// (<see cref="BatchOperationOutcome.ChangesetFailed"/>), however many operations it holds. They are empty when no
+/// operation has a response of its own, which happens only when the batch response could not be parsed.
+/// <see cref="FailedOperations"/> also lists the operations that were rolled back or not executed.
+/// </remarks>
 public class BatchOperationException : AggregateException
 {
+    private readonly string _message;
+
     /// <summary>
-    /// The failed operation results, in batch order.
+    /// The operations that did not succeed: first those that carry an error (rejected, or in a changeset that failed
+    /// without naming an operation), then those rolled back or not executed as a consequence, each group in batch
+    /// order. Correlate each with its request by <see cref="BatchOperationResult.ContentId"/>.
     /// </summary>
     public IReadOnlyList<BatchOperationResult> FailedOperations { get; }
 
-    internal BatchOperationException(
-        IReadOnlyList<BatchOperationResult> failedOperations,
-        IReadOnlyList<DataverseException> innerExceptions)
-        : base(BuildMessage(failedOperations), innerExceptions)
+    internal BatchOperationException(BatchResult result)
+        : this(result, FindCauses(result))
     {
-        FailedOperations = failedOperations;
     }
 
-    private static string BuildMessage(IReadOnlyList<BatchOperationResult> failedOperations)
+    private BatchOperationException(BatchResult result, List<Cause> causes)
+        : base(string.Empty, causes.Select(c => c.Error))
     {
-        var summary = string.Join(
-            "; ",
-            failedOperations.Select(f => $"Content-ID {f.ContentId}: {(int)f.StatusCode} {f.StatusCode}"));
-        return $"{failedOperations.Count} batch operation(s) failed: {summary}.";
+        FailedOperations =
+        [
+            .. causes.SelectMany(c => c.Operations),
+            .. result.Results.Where(r => r.Outcome is BatchOperationOutcome.RolledBack or BatchOperationOutcome.NotExecuted)
+        ];
+        _message = BuildMessage(result, causes);
+    }
+
+    /// <summary>
+    /// Names each operation or changeset that failed with its error, and counts the operations rolled back or not
+    /// executed.
+    /// </summary>
+    // AggregateException appends every inner message to its own; this message already holds them.
+    public override string Message => _message;
+
+    // One error of the response, and the operations that report it: the operation that was rejected, or every
+    // operation of a changeset that failed without naming one.
+    private sealed record Cause(List<BatchOperationResult> Operations, DataverseException Error);
+
+    private static List<Cause> FindCauses(BatchResult result)
+    {
+        var causes = new List<Cause>();
+        BatchOperationResult? previous = null;
+
+        foreach (var operation in result.Results)
+        {
+            if (operation.Outcome == BatchOperationOutcome.Failed)
+            {
+                causes.Add(new Cause([operation], DataverseException.FromBatchOperation(operation)));
+            }
+            else if (operation.Outcome == BatchOperationOutcome.ChangesetFailed)
+            {
+                // The operations of one changeset are adjacent and report the same error.
+                if (previous is { Outcome: BatchOperationOutcome.ChangesetFailed }
+                    && previous.StatusCode == operation.StatusCode
+                    && previous.Body == operation.Body
+                    && previous.RequestId == operation.RequestId)
+                {
+                    causes[^1].Operations.Add(operation);
+                }
+                else
+                {
+                    causes.Add(new Cause([operation], DataverseException.FromBatchOperation(operation)));
+                }
+            }
+
+            previous = operation;
+        }
+
+        return causes;
+    }
+
+    private static string BuildMessage(BatchResult result, List<Cause> causes)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var rolledBack = result.Results.Count(r => r.Outcome == BatchOperationOutcome.RolledBack);
+        var notExecuted = result.Results.Count(r => r.Outcome == BatchOperationOutcome.NotExecuted);
+
+        var message = new System.Text.StringBuilder();
+        message.Append(invariant, $"{result.Results.Count(r => !r.IsSuccess)} of {result.Results.Count} batch operation(s) did not succeed.");
+
+        foreach (var (operations, error) in causes)
+        {
+            var first = operations[0];
+            if (first.Outcome == BatchOperationOutcome.Failed)
+            {
+                message.Append(invariant, $" Content-ID {first.ContentId} failed with {(int)first.StatusCode} {first.StatusCode}: {error.Message}");
+            }
+            else
+            {
+                message.Append(invariant,
+                    $" The changeset of Content-ID {string.Join(", ", operations.Select(o => o.ContentId))} failed with " +
+                    $"{(int)first.StatusCode} {first.StatusCode}, and the response does not say which operation caused it: {error.Message}");
+            }
+
+            if (!error.Message.EndsWith('.'))
+                message.Append('.');
+        }
+
+        if (rolledBack > 0)
+            message.Append(invariant, $" {rolledBack} operation(s) in the same changeset were rolled back.");
+        if (notExecuted > 0)
+        {
+            message.Append(invariant, $" {notExecuted} operation(s) have no response");
+            message.Append(causes.Count > 0 ? ": the batch stopped at the failure." : ": the batch response could not be read.");
+        }
+
+        return message.ToString();
     }
 }

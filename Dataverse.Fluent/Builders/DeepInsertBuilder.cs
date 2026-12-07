@@ -11,18 +11,24 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <typeparam name="T">The POCO type for the parent entity.</typeparam>
 /// <remarks>
+/// <para>
+/// The related records are those given with <c>WithRelated</c> and those the records' navigation properties hold, such
+/// as <c>parent.Contacts</c> or a contact's <c>Tasks</c>, at any depth. Records for one collection-valued navigation
+/// property add up, from the record and from any number of <c>WithRelated</c> calls. A single-valued one takes one
+/// record. Properties marked <see cref="DataverseReadOnlyAttribute"/> for Create are left out of every record.
+/// </para>
+/// <para>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
 /// Terminal methods (e.g., <see cref="ExecuteAsync"/>) mark the builder as consumed; subsequent calls will throw
 /// <see cref="InvalidOperationException"/>.
+/// </para>
 /// </remarks>
 public sealed class DeepInsertBuilder<T>
 {
     private readonly IDataverseTransport _client;
     private readonly string _entitySet;
     private readonly T _parentEntity;
-    private readonly JsonObject _payload = new();
-    private readonly Dictionary<string, JsonArray> _relatedCollections = [];
-    private readonly Dictionary<string, JsonObject> _relatedSingle = [];
+    private readonly JsonObject _payload;
     private readonly HashSet<string> _prefer = new(StringComparer.OrdinalIgnoreCase);
     private SingleUseGuard _guard;
 
@@ -30,52 +36,47 @@ public sealed class DeepInsertBuilder<T>
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _parentEntity = parentEntity ?? throw new ArgumentNullException(nameof(parentEntity));
-        
+
         _entitySet = entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>();
-        
-        // Serialize parent entity into payload
-        SerializeParentEntity();
+
+        // The parent as for a create, with the related records its navigation properties hold.
+        _payload = DeepInsertPayload.Serialize(_parentEntity, typeof(T));
     }
 
     /// <summary>
-    /// Adds a collection of related entities for a 1:N relationship.
+    /// Adds a collection of related entities for a 1:N relationship. They are added to any records already given for
+    /// it, by an earlier call or by the parent's navigation property. Related records they hold are created too.
     /// </summary>
-    public DeepInsertBuilder<T> WithRelated<TRelated>(IEnumerable<TRelated> relatedEntities, string relationshipName) 
+    /// <exception cref="ArgumentException">The relationship was given a single record, or the parent binds it to an
+    /// existing record with a lookup; or a related record holds the parent.</exception>
+    public DeepInsertBuilder<T> WithRelated<TRelated>(IEnumerable<TRelated> relatedEntities, string relationshipName)
         where TRelated : class
     {
         ArgumentNullException.ThrowIfNull(relatedEntities);
         if (string.IsNullOrWhiteSpace(relationshipName))
             throw new ArgumentException("Relationship name cannot be null or whitespace.", nameof(relationshipName));
 
-        AddRelatedCollection(relatedEntities, relationshipName);
+        DeepInsertPayload.AddRelated(_payload, _parentEntity!, relationshipName, relatedEntities);
         return this;
     }
 
     /// <summary>
-    /// Adds a single related entity for a 1:1 or single-valued navigation property.
+    /// Adds a single related entity for a single-valued navigation property. Related records it holds are created too.
     /// </summary>
-    public DeepInsertBuilder<T> WithRelated<TRelated>(TRelated relatedEntity, string relationshipName) 
+    /// <remarks>
+    /// A <c>List&lt;T&gt;</c> or <c>T[]</c> binds to this overload (an exact type match beats the conversion to
+    /// <c>IEnumerable&lt;T&gt;</c>), and is added as a collection.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The relationship was already given a record or a collection, or the parent
+    /// binds it to an existing record with a lookup; or the related record holds the parent.</exception>
+    public DeepInsertBuilder<T> WithRelated<TRelated>(TRelated relatedEntity, string relationshipName)
         where TRelated : class
     {
         ArgumentNullException.ThrowIfNull(relatedEntity);
         if (string.IsNullOrWhiteSpace(relationshipName))
             throw new ArgumentException("Relationship name cannot be null or whitespace.", nameof(relationshipName));
 
-        var serialized = JsonSerializer.SerializeToNode(relatedEntity, JsonDefaults.EntityPayload);
-
-        // A List<T> or T[] binds to this overload (an exact type match beats the conversion to
-        // IEnumerable<T>), so a value that serializes to an array is treated as a collection.
-        if (serialized is JsonArray && relatedEntity is System.Collections.IEnumerable collection)
-        {
-            AddRelatedCollection(collection, relationshipName);
-        }
-        else if (serialized is JsonObject obj)
-        {
-            // Filter out read-only properties for Create operation
-            PropertyFilter.RemoveReadOnlyProperties<TRelated>(obj, DataverseOperation.Create);
-            _relatedSingle[relationshipName] = obj;
-        }
-
+        DeepInsertPayload.AddRelated(_payload, _parentEntity!, relationshipName, relatedEntity);
         return this;
     }
 
@@ -97,32 +98,6 @@ public sealed class DeepInsertBuilder<T>
         where TRelated : class
         => WithRelated(relatedEntity, NavigationPropertyReader.Read<T>(navigation).Name);
 
-    // Serializes each entity by its runtime type so that read-only filtering applies to the element
-    // type. An empty collection is omitted: it creates no related records.
-    private void AddRelatedCollection(System.Collections.IEnumerable relatedEntities, string relationshipName)
-    {
-        var relatedArray = new JsonArray();
-
-        foreach (var entity in relatedEntities)
-        {
-            if (entity is null)
-                continue;
-
-            var serialized = JsonSerializer.SerializeToNode(entity, entity.GetType(), JsonDefaults.EntityPayload);
-            if (serialized is JsonObject obj)
-            {
-                // Filter out read-only properties for Create operation
-                PropertyFilter.RemoveReadOnlyProperties(entity.GetType(), obj, DataverseOperation.Create);
-                relatedArray.Add(obj);
-            }
-        }
-
-        if (relatedArray.Count > 0)
-            _relatedCollections[relationshipName] = relatedArray;
-        else
-            _relatedCollections.Remove(relationshipName);
-    }
-
     /// <summary>
     /// Requests the full entity representation in the response.
     /// </summary>
@@ -140,14 +115,15 @@ public sealed class DeepInsertBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header.
+    /// Adds a custom Prefer header. An <c>odata.include-annotations</c> value is merged with the annotations the library
+    /// requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>: use
+    /// <see cref="ReturnRepresentation(bool)"/>.</exception>
     public DeepInsertBuilder<T> WithPrefer(string preferValue)
     {
-        if (!string.IsNullOrWhiteSpace(preferValue))
-        {
-            _prefer.Add(preferValue);
-        }
+        PreferHeader.Validate(preferValue, "ReturnRepresentation()");
+        _prefer.Add(preferValue);
         return this;
     }
 
@@ -161,55 +137,19 @@ public sealed class DeepInsertBuilder<T>
     /// </returns>
     public async Task<Models.DataverseCreateResult<T>> ExecuteAsync(CancellationToken ct = default)
     {
-        _guard.Use();
+        _guard.ThrowIfUsed();
 
-        // Merge related entities into the payload
-        MergeRelatedEntities();
-
-        var request = new DataverseRequest(HttpMethod.Post, _entitySet) { Payload = _payload };
+        var request = new DataverseRequest(HttpMethod.Post, _entitySet) { Payload = _payload.DeepClone().AsObject() };
         if (BuildPreferHeaders() is { } headers)
         {
             foreach (var header in headers)
                 request.Headers[header.Key] = header.Value;
         }
 
-        using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        _guard.Use();
+        using var response = await RequestSender.SendAsync(_client, request, ct).ConfigureAwait(false);
         var entity = await response.ReadEntityAsync<T>(ct).ConfigureAwait(false);
         return new Models.DataverseCreateResult<T>(response.EntityId, entity, response.EntityUrl);
-    }
-
-    private void SerializeParentEntity()
-    {
-        var serialized = JsonSerializer.SerializeToNode(_parentEntity, JsonDefaults.EntityPayload);
-        if (serialized is JsonObject obj)
-        {
-            // Get read-only properties for Create operation
-            var readOnlyProps = PropertyFilter.GetReadOnlyProperties<T>(DataverseOperation.Create);
-
-            foreach (var prop in obj)
-            {
-                // Only add properties that are not read-only for Create
-                if (!readOnlyProps.Contains(prop.Key))
-                {
-                    _payload[prop.Key] = prop.Value?.DeepClone();
-                }
-            }
-        }
-    }
-
-    private void MergeRelatedEntities()
-    {
-        // Add 1:N relationships as arrays
-        foreach (var kvp in _relatedCollections)
-        {
-            _payload[kvp.Key] = kvp.Value.DeepClone();
-        }
-
-        // Add 1:1 relationships as single objects
-        foreach (var kvp in _relatedSingle)
-        {
-            _payload[kvp.Key] = kvp.Value.DeepClone();
-        }
     }
 
     private Dictionary<string, string>? BuildPreferHeaders()
@@ -224,8 +164,7 @@ public sealed class DeepInsertBuilder<T>
 
         return new Dictionary<string, string>
         {
-            ["Prefer"] = string.Join(",", prefer)
+            ["Prefer"] = PreferHeader.Join(prefer)
         };
     }
-
-    }
+}

@@ -127,10 +127,10 @@ public class SchemaValidatorTests(DataverseTestFixture fixture)
         Assert.Contains("Urgent = 99", Single(report, nameof(BrokenIncident.Priority), SchemaCodes.EnumValueNotAnOption).Message);
         Assert.Contains("_createdby_value@OData.Community.Display.V1.FormattedValue",
             Single(report, nameof(BrokenIncident.CreatedByName), SchemaCodes.CompanionColumn).Suggestion);
-        Assert.Contains("[DataverseLookup(\"parentcaseid\", \"incidents\")]",
-            Single(report, nameof(BrokenIncident.ParentCaseId), SchemaCodes.LookupMappedAsColumn).Suggestion);
+        Assert.Contains("[DataverseLookup(\"parentcaseid\", \"incidents\"",
+            Single(report, nameof(BrokenIncident.ParentCaseId), SchemaCodes.LookupMappedAsColumn).Fix!.Description);
 
-        var subject = Single(report, nameof(BrokenIncident.SubjectId), SchemaCodes.LookupValueWritten).Fix!;
+        var subject = Single(report, nameof(BrokenIncident.SubjectId), SchemaCodes.LookupReadByValueName).Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, "subjectid", "subjects", "subjectid"),
             (subject.Kind, subject.LookupLogicalName, subject.EntitySet, subject.NavigationProperty));
 
@@ -139,13 +139,12 @@ public class SchemaValidatorTests(DataverseTestFixture fixture)
         // A lookup mapped as a column is reported as that, and not again by the live $select check.
         Assert.Equal(SchemaCodes.LookupMappedAsColumn, Assert.Single(report.Findings, f => f.Property?.Name == nameof(BrokenIncident.ParentCaseId)).Code);
 
-        // createdby is valid for neither create nor update, so the fix stops the write instead of binding it.
-        var createdBy = Single(report, nameof(BrokenIncident.CreatedBy), SchemaCodes.LookupValueWritten).Fix!;
-        Assert.Equal((SchemaFixKind.SetReadOnly, DataverseOperation.CreateAndUpdate), (createdBy.Kind, createdBy.ReadOnlyFor));
+        // createdby is valid for neither create nor update: reading it by its value name is right, so no hint.
+        Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(BrokenIncident.CreatedBy));
 
         var contact = Single(report, nameof(BrokenIncident.CustomerId), SchemaCodes.MissingLookupTarget).Fix!;
-        Assert.Equal((SchemaFixKind.AddLookupTarget, "contact", "contacts", "customerid_contact"),
-            (contact.Kind, contact.TargetLogicalName, contact.EntitySet, contact.NavigationProperty));
+        Assert.Equal(SchemaFixKind.AddLookupTargets, contact.Kind);
+        Assert.Equal([new SchemaLookupTarget("contact", "contacts", "customerid_contact")], contact.Targets);
 
         Assert.Equal("contacts", Single(report, nameof(BrokenIncident.PrimaryContactId), SchemaCodes.LookupTargetEntitySetMismatch).Fix!.EntitySet);
         Assert.Equal("primarycontactid", Single(report, nameof(BrokenIncident.PrimaryContactId), SchemaCodes.LookupNavigationPropertyMismatch).Fix!.NavigationProperty);

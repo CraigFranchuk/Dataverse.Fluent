@@ -223,6 +223,21 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task Upsert_ByAlternateKey_SendsTheKeyInOdataIdOnly_NotAsAColumn()
+    {
+        // Dataverse fails the request when a record to create carries its key in both places (checked live, #163).
+        var transport = new FakeTransport();
+
+        await new DataverseClient(transport).Bulk<BulkAccount>().UpsertByAlternateKeyAsync(
+            [new BulkAccount { AccountNumber = "ACC-001", Name = "One", Revenue = 5m }],
+            a => new { a.AccountNumber, a.Revenue }, TestContext.Current.CancellationToken);
+
+        var target = Assert.Single(Targets(Assert.Single(transport.Requests)));
+        Assert.Equal("accounts(accountnumber='ACC-001',revenue=5)", (string?)target["@odata.id"]);
+        Assert.Equal(["@odata.type", "name", "@odata.id"], target.Select(p => p.Key));
+    }
+
+    [Fact]
     public async Task Upsert_ByCompositeAlternateKey_FormatsEveryColumn()
     {
         var transport = new FakeTransport();
@@ -336,6 +351,41 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task AFailure_WithChunksInParallel_StopsNewChunks_AndReportsEveryChunk()
+    {
+        // The chunk in flight beside the failing one completes; which later chunks were already sent depends on
+        // timing, so the test holds what must be true whatever the order.
+        var transport = new FakeTransport { FailOnRequest = 1, Delay = TimeSpan.FromMilliseconds(30) };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(1).MaxDegreeOfParallelism(2)
+            .CreateAsync(Accounts(8), TestContext.Current.CancellationToken);
+
+        Assert.Equal(8, result.Chunks.Count);
+        Assert.Equal(Enumerable.Range(0, 8), result.Chunks.Select(c => c.StartIndex));
+        Assert.Single(result.Failures);
+        var sent = transport.Requests.Count;
+        Assert.InRange(sent, 2, 7);
+        Assert.Equal(sent - 1, result.Chunks.Count(c => c.Status == BulkChunkStatus.Succeeded));
+        Assert.Equal(8 - sent, result.Chunks.Count(c => c.Status == BulkChunkStatus.NotSent));
+        Assert.Equal(sent - 1, result.Ids.Count);
+        Assert.Equal(transport.CreatedIds.Order(), result.Ids.Order());
+    }
+
+    [Fact]
+    public async Task AFailure_WithChunksInParallel_AndContinueOnError_SendsEveryChunk()
+    {
+        var transport = new FakeTransport { FailOnRequest = 2, Delay = TimeSpan.FromMilliseconds(10) };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(1).MaxDegreeOfParallelism(3).ContinueOnError()
+            .CreateAsync(Accounts(8), TestContext.Current.CancellationToken);
+
+        Assert.Equal(8, transport.Requests.Count);
+        Assert.Single(result.Failures);
+        Assert.Equal(7, result.Chunks.Count(c => c.Status == BulkChunkStatus.Succeeded));
+        Assert.DoesNotContain(result.Chunks, c => c.Status == BulkChunkStatus.NotSent);
+    }
+
+    [Fact]
     public async Task ByDefault_ChunksAreSentOneAtATime()
     {
         var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(5) };
@@ -346,16 +396,89 @@ public class BulkBuilderTests
     }
 
     [Fact]
-    public async Task Cancellation_Throws_AfterTheChunksInFlightComplete()
+    public async Task Cancellation_Throws_WithTheChunksAlreadyWritten()
     {
+        // The second chunk completes although the token is cancelled during it; the third is never sent.
         using var cts = new CancellationTokenSource();
         var transport = new FakeTransport { OnSend = count => { if (count == 2) cts.Cancel(); } };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
             .ChunkSize(1)
             .CreateAsync(Accounts(5), cts.Token));
 
         Assert.Equal(2, transport.Requests.Count);
+        Assert.Equal(cts.Token, ex.CancellationToken);
+        Assert.Equal(
+            [BulkChunkStatus.Succeeded, BulkChunkStatus.Succeeded, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent],
+            ex.Result.Chunks.Select(c => c.Status));
+        Assert.Equal(transport.CreatedIds, ex.Result.Ids);
+        Assert.StartsWith("The bulk operation was canceled after 2 of 5 records were written.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Cancellation_OfAChunkInFlight_ReportsItAsFailedWithAnUnknownOutcome()
+    {
+        using var cts = new CancellationTokenSource();
+        var transport = new FakeTransport { OnSend = count => { if (count == 2) { cts.Cancel(); cts.Token.ThrowIfCancellationRequested(); } } };
+
+        // ContinueOnError does not keep a cancelled operation going.
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .ContinueOnError()
+            .CreateAsync(Accounts(4), cts.Token));
+
+        Assert.Equal(
+            [BulkChunkStatus.Succeeded, BulkChunkStatus.Failed, BulkChunkStatus.NotSent, BulkChunkStatus.NotSent],
+            ex.Result.Chunks.Select(c => c.Status));
+        Assert.IsAssignableFrom<OperationCanceledException>(ex.Result.Chunks[1].Error);
+        Assert.Single(ex.Result.Ids);
+        Assert.Contains("1 more were in a request that was in flight", ex.Message);
+    }
+
+    [Fact]
+    public async Task Cancellation_InParallel_KeepsEveryChunkThatCompleted()
+    {
+        using var cts = new CancellationTokenSource();
+        var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(20), OnSend = count => { if (count == 3) cts.Cancel(); } };
+
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .MaxDegreeOfParallelism(3)
+            .CreateAsync(Accounts(9), cts.Token));
+
+        // Every request that was sent completed, and is in the result with its IDs.
+        Assert.Equal(transport.Requests.Count, ex.Result.Chunks.Count(c => c.IsSuccess));
+        Assert.Equal(transport.CreatedIds.Order(), ex.Result.Ids.Order());
+        Assert.Equal(9, ex.Result.Chunks.Count);
+        Assert.DoesNotContain(ex.Result.Chunks, c => c.Status == BulkChunkStatus.Failed);
+    }
+
+    [Fact]
+    public async Task ATokenCancelledBeforeTheCall_SendsNothing()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var transport = new FakeTransport();
+
+        var ex = await Assert.ThrowsAsync<BulkOperationCanceledException>(() => new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(2)
+            .CreateAsync(Accounts(3), cts.Token));
+
+        Assert.Empty(transport.Requests);
+        Assert.All(ex.Result.Chunks, c => Assert.Equal(BulkChunkStatus.NotSent, c.Status));
+    }
+
+    [Fact]
+    public async Task ATransportThatThrowsOperationCanceledWithoutTheToken_IsAFailedChunk_NotACancellation()
+    {
+        // A timeout surfaces as TaskCanceledException although the caller's token was not cancelled.
+        var transport = new FakeTransport { OnSend = count => { if (count == 2) throw new TaskCanceledException("timeout"); } };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .CreateAsync(Accounts(3), TestContext.Current.CancellationToken);
+
+        Assert.Equal([BulkChunkStatus.Succeeded, BulkChunkStatus.Failed, BulkChunkStatus.NotSent], result.Chunks.Select(c => c.Status));
     }
 
     // ────────── Composition ──────────
@@ -376,6 +499,31 @@ public class BulkBuilderTests
     }
 
     [Fact]
+    public async Task RequestOptions_ApplyToEveryChunk_SentInParallel()
+    {
+        // Each chunk is a copy of its request with the headers added, so chunks in flight at once do not share one.
+        var transport = new FakeTransport { Delay = TimeSpan.FromMilliseconds(20) };
+        var userId = Guid.NewGuid();
+
+        var result = await new DataverseClient(transport)
+            .WithOptions(o => { o.BypassBusinessLogic = BusinessLogicBypass.CustomSync; o.CallerObjectId = userId; })
+            .Bulk<BulkAccount>()
+            .ChunkSize(1)
+            .MaxDegreeOfParallelism(4)
+            .CreateAsync(Accounts(12), TestContext.Current.CancellationToken);
+
+        Assert.True(transport.MaxConcurrency > 1, $"Expected chunks in flight at once; the most was {transport.MaxConcurrency}.");
+        Assert.Equal(12, transport.Requests.Count);
+        Assert.Equal(12, result.Ids.Count);
+        Assert.All(transport.Requests, r =>
+        {
+            Assert.Equal("CustomSync", r.Headers["MSCRM.BypassBusinessLogicExecution"]);
+            Assert.Equal(userId.ToString(), r.Headers["CallerObjectId"]);
+        });
+        Assert.Equal(12, transport.Requests.Select(r => r.Headers).Distinct().Count());
+    }
+
+    [Fact]
     public async Task OverHttp_TheRequestIsJson_AndTheIdsAreRead()
     {
         var handler = new TestHttpMessageHandler();
@@ -389,6 +537,120 @@ public class BulkBuilderTests
         Assert.Equal($"{BaseUrl}/accounts/Microsoft.Dynamics.CRM.CreateMultiple", sent.Uri.AbsoluteUri);
         Assert.Equal("Microsoft.Dynamics.CRM.account", sent.Json.GetProperty("Targets")[0].GetProperty("@odata.type").GetString());
         Assert.Equal([id], result.Ids);
+    }
+
+    [Theory]
+    [InlineData("Create")]
+    [InlineData("Update")]
+    [InlineData("Upsert")]
+    [InlineData("UpsertByAlternateKey")]
+    public async Task OverHttp_EachChunkSendsTheSameJson_AsWhenTheRecordsWereHeldAsTrees(string operation)
+    {
+        // The records are held as UTF-8 until their chunk is sent (#329). The body is the JSON that was sent before:
+        // properties in the same order, numbers with their own text, text escaped by the same encoder.
+        var handler = new TestHttpMessageHandler();
+        for (var i = 0; i < 2; i++)
+            handler.AddJsonResponse(_ => true, new { Ids = new[] { Guid.NewGuid() } });
+        using var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+        var contactId = Guid.Parse("c0000000-0000-0000-0000-000000000001");
+        var ids = new[] { Guid.Parse("a0000000-0000-0000-0000-000000000001"), Guid.Parse("a0000000-0000-0000-0000-000000000002") };
+        List<BulkAccount> records =
+        [
+            new() { AccountId = ids[0], Name = "Café <b> \"one\"", AccountNumber = "A-1", Revenue = 10.50m, PrimaryContactId = contactId },
+            new() { AccountId = ids[1], Name = "Two", AccountNumber = "A 2", Revenue = 1000m },
+        ];
+        var builder = client.Bulk<BulkAccount>().ChunkSize(1);
+        var ct = TestContext.Current.CancellationToken;
+
+        var result = operation switch
+        {
+            "Create" => await builder.CreateAsync(records, ct),
+            "Update" => await builder.UpdateAsync(records, a => a.AccountId, ct),
+            "Upsert" => await builder.UpsertAsync(records, a => a.AccountId, ct),
+            _ => await builder.UpsertByAlternateKeyAsync(records, a => a.AccountNumber, ct),
+        };
+
+        const string Type = "\"@odata.type\":\"Microsoft.Dynamics.CRM.account\"";
+        string[] expected = operation switch
+        {
+            "Create" =>
+            [
+                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","accountnumber":"A-1","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})"}]}""",
+                $$"""{"Targets":[{{{Type}},"name":"Two","accountnumber":"A 2","revenue":1000}]}""",
+            ],
+            "UpsertByAlternateKey" =>
+            [
+                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})","@odata.id":"accounts(accountnumber='A-1')"}]}""",
+                $$"""{"Targets":[{{{Type}},"name":"Two","revenue":1000,"@odata.id":"accounts(accountnumber='A%202')"}]}""",
+            ],
+            _ =>
+            [
+                $$"""{"Targets":[{{{Type}},"name":"Café <b> \"one\"","accountnumber":"A-1","revenue":10.50,"primarycontactid@odata.bind":"/contacts({{contactId}})","accountid":"{{ids[0]}}"}]}""",
+                $$"""{"Targets":[{{{Type}},"name":"Two","accountnumber":"A 2","revenue":1000,"accountid":"{{ids[1]}}"}]}""",
+            ],
+        };
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(expected, handler.Requests.Select(r => r.Body));
+        Assert.All(handler.Requests, r => Assert.Equal("application/json; charset=utf-8", r.Header("Content-Type")));
+    }
+
+    // ────────── Serialization and ID count (#162) ──────────
+
+    [Fact]
+    public async Task ARecordInALaterChunkThatCannotBeSerialized_SendsNothing_AndLeavesTheBuilderUsable()
+    {
+        // Serialized per chunk, the third record failed chunk 1 after chunk 0 had been written.
+        var transport = new FakeTransport();
+        var builder = new DataverseClient(transport).Bulk<ThrowingRecord>().ChunkSize(2);
+        var records = Enumerable.Range(0, 4).Select(i => new ThrowingRecord { Name = $"r{i}", Throw = i == 2 }).ToList();
+
+        var ex = Assert.Throws<ArgumentException>(() => { _ = builder.CreateAsync(records, TestContext.Current.CancellationToken); });
+
+        Assert.Contains("index 2", ex.Message);
+        Assert.NotNull(ex.InnerException);
+        Assert.Empty(transport.Requests);
+
+        records[2].Throw = false;
+        var result = await builder.CreateAsync(records, TestContext.Current.CancellationToken);
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(2, transport.Requests.Count);
+    }
+
+    [Fact]
+    public void ARecordThatCannotBeSerialized_IsRejectedByEveryOperation()
+    {
+        var transport = new FakeTransport();
+        var records = new List<ThrowingRecord> { new() { Id = Guid.NewGuid(), Name = "a", Throw = true } };
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpdateAsync(records, r => r.Id, ct); });
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpsertAsync(records, r => r.Id, ct); });
+        Assert.Throws<ArgumentException>(() => { _ = Builder().UpsertByAlternateKeyAsync(records, r => r.Name, ct); });
+        Assert.Empty(transport.Requests);
+
+        Dataverse.Fluent.Builders.BulkBuilder<ThrowingRecord> Builder() => new DataverseClient(transport).Bulk<ThrowingRecord>();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(null)]
+    public async Task Create_AResponseWithTheWrongNumberOfIds_IsAFailedChunk(int? idsReturned)
+    {
+        // Three records and one ID was AllSucceeded with Ids.Count 1, which breaks "Ids[i] is record i".
+        var transport = new FakeTransport { IdsReturned = idsReturned ?? -1 };
+
+        var result = await new DataverseClient(transport).Bulk<BulkAccount>().ChunkSize(3)
+            .CreateAsync(Accounts(6), TestContext.Current.CancellationToken);
+
+        Assert.False(result.AllSucceeded);
+        Assert.Empty(result.Ids);
+        Assert.Single(transport.Requests); // the failure stops the next chunk, as any other does
+        var failure = Assert.Single(result.Failures);
+        var error = Assert.IsType<InvalidOperationException>(failure.Error);
+        Assert.Contains($"returned {idsReturned ?? 0} ID(s) for the 3 record(s) at index 0 to 2", error.Message);
+        Assert.Contains("may have been written", error.Message);
+        Assert.Equal(BulkChunkStatus.NotSent, result.Chunks[1].Status);
     }
 
     // ────────── Builder rules ──────────
@@ -410,7 +672,6 @@ public class BulkBuilderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.ChunkSize(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxDegreeOfParallelism(0));
         Assert.Throws<ArgumentException>(() => new DataverseClient(new FakeTransport()).Bulk<BulkAccount>(" "));
-        Assert.Throws<ArgumentNullException>(() => ((IDataverseClient)null!).Bulk<BulkAccount>());
     }
 
     [Fact]
@@ -469,6 +730,23 @@ public class BulkBuilderTests
         public string? Name { get; set; }
     }
 
+    [DataverseEntity("new_record", "new_records")]
+    private sealed class ThrowingRecord
+    {
+        [DataverseReadOnly(DataverseOperation.Create)]
+        [JsonPropertyName("new_recordid")]
+        public Guid? Id { get; set; }
+
+        [JsonPropertyName("new_name")]
+        public string? Name { get; set; }
+
+        [JsonIgnore]
+        public bool Throw { get; set; }
+
+        [JsonPropertyName("new_code")]
+        public string? Code => Throw ? throw new NotSupportedException("no code") : null;
+    }
+
     // Answers CreateMultiple with new IDs, and other messages with 204. Optionally fails the Nth request (1-based),
     // delays each response, and records the highest number of requests in flight at once.
     private sealed class FakeTransport : IDataverseTransport
@@ -482,6 +760,9 @@ public class BulkBuilderTests
         public int? FailOnRequest { get; init; }
         public TimeSpan Delay { get; init; }
         public Action<int>? OnSend { get; init; }
+
+        // The number of IDs a CreateMultiple response holds instead of one per record; -1 leaves Ids out.
+        public int? IdsReturned { get; init; }
         public int MaxConcurrency { get; private set; }
 
         public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
@@ -518,6 +799,13 @@ public class BulkBuilderTests
                         CreatedIds.Add(id);
                         ids.Add(id.ToString());
                     }
+                }
+                if (IdsReturned is { } wanted)
+                {
+                    if (wanted < 0)
+                        return DataverseResponse.FromJson(new JsonObject());
+                    while (ids.Count > wanted) ids.RemoveAt(ids.Count - 1);
+                    while (ids.Count < wanted) ids.Add(Guid.NewGuid().ToString());
                 }
                 return DataverseResponse.FromJson(new JsonObject { ["Ids"] = ids });
             }

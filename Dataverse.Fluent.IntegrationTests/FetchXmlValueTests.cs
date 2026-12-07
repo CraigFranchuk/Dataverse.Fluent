@@ -34,7 +34,7 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
             .SetFrom(new ValueAccount
             {
                 Name = $"{_tag} A", Revenue = 123456789012.35m, Latitude = 47.6062, Employees = 42, CreditOnHold = true,
-                Industry = Industry.Accounting,
+                Industry = Industry.Accounting, CreditLimit = 100m, Phone = $"{_tag} A",
             })
             .SetLookup("primarycontactid", "contacts", _contact)
             .ReturnRepresentation().CreateAsync(Ct)).Entity!;
@@ -42,7 +42,11 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         _aCreatedOn = a.CreatedOn;
 
         _b = (await _fixture.Client.Entity<ValueAccount>()
-            .SetFrom(new ValueAccount { Name = $"{_tag} B", Revenue = 0.01m, Latitude = -33.8688, Employees = 0, CreditOnHold = false })
+            .SetFrom(new ValueAccount
+            {
+                Name = $"{_tag} B", Revenue = 0.01m, Latitude = -33.8688, Employees = 0, CreditOnHold = false, CreditLimit = 100m,
+                Phone = "other",
+            })
             .ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
     }
 
@@ -96,6 +100,23 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn == withMs);
         await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn < utc);
         await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn > utc);
+    }
+
+    [Fact]
+    public async Task DateTime_WithAFraction_ComparesAsInCSharp()
+    {
+        // Dataverse drops a value's fraction, so until 2.0 ">= created + 0.5s" matched the record and "<" did not.
+        var later = _aCreatedOn.AddMilliseconds(500);
+        var earlier = _aCreatedOn.AddMilliseconds(-500);
+
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn >= later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn < later);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn > later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn <= later);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn >= earlier);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn < earlier);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && x.CreatedOn > earlier);
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && x.CreatedOn <= earlier);
     }
 
     [Fact]
@@ -159,6 +180,10 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         await AssertBothAsync([_b], x => !x.CreditOnHold!.Value);
         await AssertBothAsync([_a], x => x.Employees > 1 && x.CreditOnHold!.Value);
         await AssertBothAsync([_b], x => x.Employees == 0 || x.CreditOnHold!.Value && x.Employees == 0);
+
+        // Until 2.0 a cast was not recognised and the bare column was sent again; FetchXML also dropped the negation.
+        await AssertBothAsync([_a], x => (bool)x.CreditOnHold!);
+        await AssertBothAsync([_b], x => !(bool)x.CreditOnHold!);
     }
 
     [Fact]
@@ -181,6 +206,43 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     }
 
     [Fact]
+    public async Task ColumnComparedWithColumn_ComparesTheTwoValues()
+    {
+        // Until 2.0 FetchXML sent the second column's name as the value (value="creditlimit"): Dataverse rejected it on a
+        // number column, and on a text column it matched records holding that text.
+        await AssertBothAsync([_a], x => x.Revenue > x.CreditLimit);
+        await AssertBothAsync([_b], x => x.CreditLimit > x.Revenue);
+        await AssertBothAsync([], x => x.Revenue == x.CreditLimit);
+        await AssertBothAsync([_a], x => x.Name == x.Phone);
+        await AssertBothAsync([_b], x => x.Name != x.Phone);
+    }
+
+    [Fact]
+    public async Task ConstantConditions_AreFoldedAway()
+    {
+        // Dataverse ignores a constant in a filter. Until 2.0 it was sent ("true or ...", or the text 1 in FetchXML), so
+        // "on || X" returned only X's records instead of every record.
+        bool on = true, off = false;
+        string? none = null;
+
+        await AssertBothAsync([_a, _b], x => on || x.Employees == 42);
+        await AssertBothAsync([_a], x => off || x.Employees == 42);
+        await AssertBothAsync([_a], x => on && x.Employees == 42);
+        await AssertBothAsync([_a, _b], x => none == null || x.Name == none);
+    }
+
+    [Fact]
+    public async Task ConditionComparedWithAConstant_IsTheConditionOrItsNegation()
+    {
+        // Until 2.0 FetchXML nested the condition inside an attribute name, which failed as invalid XML.
+        await AssertBothAsync([_b], x => x.Name.EndsWith(" A") == false);
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") != false);
+        await AssertBothAsync([_b], x => x.Industry.HasValue == false);
+        await AssertBothAsync([_a], x => (x.Employees > 1) == true);
+        await AssertBothAsync([_b], x => true != (x.Employees > 1));
+    }
+
+    [Fact]
     public async Task Negation_OfAnAndOrOr()
     {
         await AssertBothAsync([_b], x => !(x.Employees == 42 && x.CreditOnHold == true));
@@ -194,6 +256,9 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
     [InlineData("O'Brien \"q\"")]
     [InlineData("ünïcødé 日本語 😀")]
     [InlineData("a+b#c/d?e")]
+    // Until 2.0 a line break in a FetchXML value was sent as a space. Not a tab: no condition matches one (see FilterValueTests).
+    [InlineData("line\nbreak")]
+    [InlineData("cr\r\nlf")]
     public async Task String_Eq_MatchesExactly(string suffix)
     {
         var name = $"{_tag} S {suffix}";
@@ -201,6 +266,111 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
 
         await AssertBothAsync([id], x => x.Name == name);
         await AssertBothAsync([id], x => x.Name.EndsWith(suffix));
+    }
+
+    // ───────── A char property ─────────
+
+    [Fact]
+    public async Task CharProperty_IsComparedWithTheCharacter()
+    {
+        // Until 2.0 x.Initial == 'Q' was sent as a comparison with the number 81.
+        var name = $"{_tag} Q";
+        var id = (await _fixture.Client.Entity<ValueAccount>().SetFrom(new ValueAccount { Name = name, Phone = "Q" })
+            .ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
+        var letters = new[] { 'Q', 'Z' };
+
+        async Task<Guid[]> BothAsync(Expression<Func<CharAccount, bool>> filter)
+        {
+            var odata = await _fixture.Client.Query<CharAccount>().Select(x => new { x.AccountId }).Where(x => x.Name == name).Where(filter).GetListAsync(Ct);
+            var fetch = await _fixture.Client.FetchBuilder<CharAccount>("account").AddAttribute(x => x.AccountId)
+                .AddFilter(x => x.Name == name).AddFilter(filter).ExecuteAsync(Ct);
+            Assert.Equal(odata.Select(r => r.AccountId), fetch.Select(r => r.AccountId));
+            return [.. odata.Select(r => r.AccountId)];
+        }
+
+        Assert.Equal([id], await BothAsync(x => x.Initial == 'Q'));
+        Assert.Equal([id], await BothAsync(x => letters.Contains(x.Initial!.Value)));
+        Assert.Empty(await BothAsync(x => x.Initial == 'Z'));
+        Assert.Empty(await BothAsync(x => x.Initial != 'Q'));
+    }
+
+    [EntitySet("accounts")]
+    public class CharAccount
+    {
+        [JsonPropertyName("accountid")] public Guid AccountId { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
+        [JsonPropertyName("telephone1")] public char? Initial { get; set; }
+    }
+
+    // ───────── Empty columns under negation ─────────
+
+    [Fact]
+    public async Task Negation_OnAnEmptyColumn()
+    {
+        // _c holds no value in any of the columns filtered on.
+        var tag = _tag;
+        var c = (await _fixture.Client.Entity<ValueAccount>().Set(x => x.Name, $"{tag} C").ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
+        var fortyTwo = new List<int> { 42 };
+
+        // As in C#, a record with an empty column is not equal to a value, does not contain it and is not in a list.
+        await AssertBothAsync([_b, c], x => x.Employees != 42);
+        await AssertBothAsync([_b, c], x => !(x.Employees == 42));
+        await AssertBothAsync([_b, c], x => x.Phone != tag + " A");
+        await AssertBothAsync([_b, c], x => !x.Phone!.Contains(tag));
+        await AssertBothAsync([_b, c], x => x.CreditOnHold != true);
+
+        // Until 2.0 the OData filter was not(In(...)), which Dataverse rejects; it is NotIn now.
+        await AssertBothAsync([_b, c], x => !fortyTwo.Contains(x.Employees!.Value));
+        await AssertBothAsync([_b, c], x => !(x.Employees > 5 && fortyTwo.Contains(x.Employees!.Value)));
+
+        // Unlike C#, where !(null > 5) is true: an empty column matches neither an ordering comparison nor its negation.
+        await AssertBothAsync([_b], x => !(x.Employees > 5));
+        await AssertBothAsync([_a], x => !(x.Employees <= 5));
+    }
+
+    // ───────── Lists ─────────
+
+    [Fact]
+    public async Task ListOfDates_IsReadAsUtc_LikeAComparison()
+    {
+        // Until 2.0 the OData In list wrote a date in the general format with no zone, so a Local value was sent as
+        // local time and matched nothing.
+        var local = new[] { _aCreatedOn.ToLocalTime(), _aCreatedOn.AddDays(-30) };
+        var utc = new[] { _aCreatedOn };
+        var hourOff = new[] { _aCreatedOn.AddHours(1).ToLocalTime(), _aCreatedOn.AddHours(-1) };
+
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && local.Contains(x.CreatedOn));
+        await AssertBothAsync([_a], x => x.Name.EndsWith(" A") && utc.Contains(x.CreatedOn));
+        await AssertBothAsync([], x => x.Name.EndsWith(" A") && hourOff.Contains(x.CreatedOn));
+    }
+
+    [Fact]
+    public async Task ListOfBooleans_MatchesTheFlag()
+    {
+        var on = new[] { true };
+        var off = new[] { false };
+        var either = new[] { true, false };
+
+        await AssertBothAsync([_a], x => on.Contains(x.CreditOnHold!.Value));
+        await AssertBothAsync([_b], x => off.Contains(x.CreditOnHold!.Value));
+        await AssertBothAsync([_a, _b], x => either.Contains(x.CreditOnHold!.Value));
+    }
+
+    [Fact]
+    public async Task ListOfDateOnly_OnADateOnlyColumn()
+    {
+        var tag = _tag;
+        var days = new[] { new DateOnly(1990, 5, 17), new DateOnly(2001, 1, 1) };
+        var others = new[] { new DateOnly(1990, 5, 18) };
+
+        var odata = await _fixture.Client.Query<ValueContact>().Where(c => c.LastName == tag && days.Contains(c.BirthDate!.Value)).GetListAsync(Ct);
+        var fetch = await _fixture.Client.FetchBuilder<ValueContact>("contact").AddAttribute(c => c.ContactId)
+            .AddFilter(c => c.LastName == tag && days.Contains(c.BirthDate!.Value)).ExecuteAsync(Ct);
+        var none = await _fixture.Client.Query<ValueContact>().Where(c => c.LastName == tag && others.Contains(c.BirthDate!.Value)).GetListAsync(Ct);
+
+        Assert.Equal(_contact, Assert.Single(odata).ContactId);
+        Assert.Equal(_contact, Assert.Single(fetch).ContactId);
+        Assert.Empty(none);
     }
 
     // ───────── Lookups ─────────
@@ -269,6 +439,8 @@ public class FetchXmlValueTests : IClassFixture<DataverseTestFixture>, IAsyncLif
         [JsonPropertyName("accountid")] public Guid AccountId { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
         [JsonPropertyName("revenue")] public decimal? Revenue { get; set; }
+        [JsonPropertyName("creditlimit")] public decimal? CreditLimit { get; set; }
+        [JsonPropertyName("telephone1")] public string? Phone { get; set; }
         [JsonPropertyName("address1_latitude")] public double? Latitude { get; set; }
         [JsonPropertyName("numberofemployees")] public int? Employees { get; set; }
         [JsonPropertyName("creditonhold")] public bool? CreditOnHold { get; set; }

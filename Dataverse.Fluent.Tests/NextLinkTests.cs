@@ -22,6 +22,9 @@ public class NextLinkTests
         };
     }
 
+    // A page whose next link is the given one, to fetch the page after it.
+    private static Dataverse.Fluent.Models.PagedResult<TestAccount> NextPage(string nextLink) => new([], nextLink, totalCount: null);
+
     [Fact]
     public async Task CrossHostNextLink_IsSentToTheConfiguredHost_AndLogged()
     {
@@ -30,7 +33,7 @@ public class NextLinkTests
         var client = new DataverseClient(BaseUrl, () => Task.FromResult("secret-token"), new HttpClient(handler), logger);
         handler.AddResponse(_ => true, Page(null, "A"));
 
-        await client.Query<TestAccount>().GetNextPageAsync("https://attacker.example.com/api/data/v9.2/testaccounts?$skiptoken=2");
+        await client.Query<TestAccount>().GetNextPageAsync(NextPage("https://attacker.example.com/api/data/v9.2/testaccounts?$skiptoken=2"), TestContext.Current.CancellationToken);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("test.crm.dynamics.com", request.Uri.Host);
@@ -48,7 +51,7 @@ public class NextLinkTests
         handler.AddResponse(_ => true, Page(null, "B"));
 
         var names = new List<string>();
-        await foreach (var account in client.Query<TestAccount>().StreamAsync(1))
+        await foreach (var account in client.Query<TestAccount>().StreamAsync(1, TestContext.Current.CancellationToken))
             names.Add(account.Name);
 
         Assert.Equal(["A", "B"], names);
@@ -65,7 +68,7 @@ public class NextLinkTests
         var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
         handler.AddResponse(_ => true, Page(null, "A"));
 
-        await client.Query<TestAccount>().GetNextPageAsync(nextLink);
+        await client.Query<TestAccount>().GetNextPageAsync(NextPage(nextLink), TestContext.Current.CancellationToken);
 
         Assert.Equal($"{BaseUrl}/testaccounts?$skiptoken=2", Assert.Single(handler.Requests).Uri.ToString());
     }
@@ -82,7 +85,7 @@ public class NextLinkTests
         handler.AddResponse(_ => true, Page(loop, "B"));
         handler.AddResponse(_ => true, Page(loop, "C")); // only reached if the loop is not detected
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetAllAsync(1));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetAllAsync(1, TestContext.Current.CancellationToken));
 
         Assert.Contains("nextLink", ex.Message);
         Assert.Equal(2, handler.Requests.Count);
@@ -100,7 +103,7 @@ public class NextLinkTests
         handler.AddResponse(_ => true, Page(a, "3")); // back to a page already followed
         handler.AddResponse(_ => true, Page(null, "4"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetAllAsync(1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Query<TestAccount>().GetAllAsync(1, TestContext.Current.CancellationToken));
         Assert.Equal(3, handler.Requests.Count);
     }
 
@@ -116,8 +119,22 @@ public class NextLinkTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            await foreach (var _ in client.Delta<TestAccount>().StreamAsync(1)) { }
+            await foreach (var _ in client.Delta<TestAccount>().StreamAsync(1, TestContext.Current.CancellationToken)) { }
         });
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DeltaExecuteAsync_RepeatedNextLink_Throws_InsteadOfLoopingForever()
+    {
+        const string loop = BaseUrl + "/testaccounts?$skiptoken=same";
+        var handler = new TestHttpMessageHandler();
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+        handler.AddResponse(_ => true, Page(loop, "A"));
+        handler.AddResponse(_ => true, Page(loop, "B"));
+        handler.AddResponse(_ => true, Page(loop, "C"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Delta<TestAccount>().ExecuteAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, handler.Requests.Count);
     }
 }

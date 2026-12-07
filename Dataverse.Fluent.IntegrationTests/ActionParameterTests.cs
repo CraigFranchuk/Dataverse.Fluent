@@ -34,7 +34,7 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
 
     public class SharedLinkRequest
     {
-        [JsonPropertyName("Target")] public JsonObject? Target { get; set; }
+        [JsonPropertyName("Target")] public DataverseReference? Target { get; set; }
         [JsonPropertyName("SharedRights")] public AccessRights SharedRights { get; set; }
     }
 
@@ -43,10 +43,10 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
         [JsonPropertyName("Response")] public string? Response { get; set; }
     }
 
-    private async Task<JsonObject> NewAccountTargetAsync()
+    private async Task<DataverseReference> NewAccountTargetAsync()
     {
         var id = (await _fixture.Client.Entity<Account>().Set(a => a.Name, $"Action params {Guid.NewGuid()}").ReturnRepresentation().CreateAsync(Ct)).Entity!.AccountId;
-        return new JsonObject { ["accountid"] = id, ["@odata.type"] = "Microsoft.Dynamics.CRM.account" };
+        return new DataverseReference("account", id);
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
         var target = await NewAccountTargetAsync();
 
         var ex = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Transport.ExecuteRequestAsync(
-            HttpMethod.Post, "GenerateSharedLink", new JsonObject { ["Target"] = target, ["SharedRights"] = 1 }, ct: Ct));
+            HttpMethod.Post, "GenerateSharedLink", new JsonObject { ["Target"] = new JsonObject { ["@odata.type"] = "Microsoft.Dynamics.CRM.account", ["accountid"] = target.Id }, ["SharedRights"] = 1 }, ct: Ct));
 
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, ex.StatusCode);
     }
@@ -118,7 +118,7 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
 
     public class AddToQueueRequest
     {
-        [JsonPropertyName("Target")] public JsonObject? Target { get; set; }
+        [JsonPropertyName("Target")] public DataverseReference? Target { get; set; }
     }
 
     public class AddToQueueResponse
@@ -136,7 +136,8 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
         {
             var response = await _fixture.Client.ForEntity<Queue>(queueId)
                 .Action<AddToQueueRequest, AddToQueueResponse>("AddToQueue")
-                .WithParameter(p => p.Target, new JsonObject { ["activityid"] = taskId, ["@odata.type"] = "Microsoft.Dynamics.CRM.task" })
+                // A task's key is activityid, not taskid: the record is named by its entity set (#196).
+                .WithParameter(p => p.Target, new DataverseReference("task", taskId))
                 .ExecuteAsync(Ct);
 
             Assert.NotEqual(Guid.Empty, response!.QueueItemId);
@@ -147,6 +148,32 @@ public class ActionParameterTests : IClassFixture<DataverseTestFixture>
         finally
         {
             // The task first: deleting it removes its queue item, and a queue holding an item cannot be deleted.
+            await _fixture.Client.Entity<TaskActivity>(taskId).DeleteAsync(CancellationToken.None);
+            await _fixture.Client.Entity<Queue>(queueId).DeleteAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task AParameterSentAsAnExplicitNull_IsAccepted()
+    {
+        // AddToQueue's SourceQueue and QueueItemProperties are optional; null is sent as a JSON null, not left out.
+        var queueId = (await _fixture.Client.Entity<Queue>().Set(q => q.Name, $"Action test {Guid.NewGuid()}").ReturnRepresentation().CreateAsync(Ct)).Entity!.QueueId;
+        var taskId = (await _fixture.Client.Entity<TaskActivity>().Set(t => t.Subject, $"Action test {Guid.NewGuid()}").ReturnRepresentation().CreateAsync(Ct)).Entity!.ActivityId;
+
+        try
+        {
+            var builder = _fixture.Client.ForEntity<Queue>(queueId)
+                .Action("AddToQueue")
+                .WithParameter("Target", new DataverseReference("task", taskId))
+                .WithParameter("SourceQueue", null)
+                .WithParameter("QueueItemProperties", null);
+
+            var response = await builder.ExecuteAsync<AddToQueueResponse>(Ct);
+
+            Assert.NotEqual(Guid.Empty, response!.QueueItemId);
+        }
+        finally
+        {
             await _fixture.Client.Entity<TaskActivity>(taskId).DeleteAsync(CancellationToken.None);
             await _fixture.Client.Entity<Queue>(queueId).DeleteAsync(CancellationToken.None);
         }

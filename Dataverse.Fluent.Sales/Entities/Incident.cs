@@ -15,7 +15,7 @@ public class Incident
     public virtual Guid IncidentId { get; set; }
 
     [JsonPropertyName("title")]
-    public virtual string Title { get; set; } = string.Empty;
+    public virtual string? Title { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }
@@ -65,13 +65,23 @@ public class Incident
     [JsonPropertyName("modifiedon")]
     public virtual DateTime ModifiedOn { get; set; }
 
-    [DataverseReadOnly(DataverseOperation.Create)]
+    // Checked on 2026-12-03 (#182): Dataverse rejects statecode on a resolved case even when it is unchanged ("use
+    // the CloseIncidentRequest message instead"), so SetFrom never writes the state. statuscode can be written on
+    // create and update, and an unchanged one is accepted on every table, closed records included.
+    /// <summary>
+    /// The state, or <see langword="null"/> when it was not read. <c>SetFrom</c> never writes it: change it with
+    /// the table's action, or with <c>Set(x =&gt; x.StateCode, state)</c> together with a status reason of that state.
+    /// </summary>
+    [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
     [JsonPropertyName("statecode")]
-    public virtual IncidentState StateCode { get; set; }
+    public virtual IncidentState? StateCode { get; set; }
 
-    [DataverseReadOnly(DataverseOperation.Create)]
+    /// <summary>
+    /// The status reason, or <see langword="null"/> when it was not read. <c>SetFrom</c> writes it when it is set; on
+    /// a create it must be a status reason of the state a new record starts in.
+    /// </summary>
     [JsonPropertyName("statuscode")]
-    public virtual IncidentStatus StatusCode { get; set; }
+    public virtual IncidentStatus? StatusCode { get; set; }
 
     [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
     [JsonPropertyName("versionnumber")]

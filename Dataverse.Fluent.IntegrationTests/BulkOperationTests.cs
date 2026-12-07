@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.IntegrationTests.Models;
 using Dataverse.Fluent.Models;
 
@@ -133,6 +134,116 @@ public class BulkOperationTests : IClassFixture<DataverseTestFixture>
         Assert.Equal(9, result.Ids.Distinct().Count());
     }
 
+    // The requests UpsertByAlternateKeyAsync sends, written out: the key column is set in the environment's
+    // configuration, so no POCO can name it. BulkBuilderTests pins that the builder sends this shape (#163).
+    [Theory]
+    [Trait("Requires", "AccountAlternateKey")]
+    [InlineData("plain")]
+    [InlineData("a b&c")]
+    [InlineData("o'b")]
+    [InlineData("a#b?c+d")]
+    [InlineData("a%20b")]
+    [InlineData("é日本")]
+    public async Task UpsertMultiple_ByAlternateKeyInOdataId_CreatesThenUpdatesOneRecord_WithTheExactKey(string text)
+    {
+        var column = RequireAlternateKeyColumn();
+        var ct = TestContext.Current.CancellationToken;
+        var key = $"k{Guid.NewGuid().ToString("N")[..6]}{text}";
+        var reference = $"accounts({column}={EncodedKeyValue(key)})";
+
+        try
+        {
+            await UpsertMultipleAsync(ct, new JsonObject { ["name"] = "AK bulk first", ["@odata.id"] = reference });
+            await UpsertMultipleAsync(ct, new JsonObject { ["name"] = "AK bulk second", ["@odata.id"] = reference });
+
+            var found = await FindByKeyPrefixAsync(column, key[..7], ct);
+            var record = Assert.Single(found);
+            Assert.Equal(key, (string?)record![column]);
+            Assert.Equal("AK bulk second", (string?)record["name"]);
+        }
+        finally
+        {
+            await DeleteByKeyPrefixAsync(column, key[..7]);
+        }
+    }
+
+    [Fact]
+    [Trait("Requires", "AccountAlternateKey")]
+    public async Task UpsertMultiple_WithTheKeyAlsoSentAsAColumn_FailsToCreateTheRecord()
+    {
+        // Why UpsertByAlternateKeyAsync leaves the key column out of each target (#163).
+        var column = RequireAlternateKeyColumn();
+        var ct = TestContext.Current.CancellationToken;
+        var key = $"k{Guid.NewGuid().ToString("N")[..6]}both";
+
+        try
+        {
+            var ex = await Assert.ThrowsAsync<DataverseException>(() => UpsertMultipleAsync(ct,
+                new JsonObject { ["name"] = "AK bulk both", [column] = key, ["@odata.id"] = $"accounts({column}='{key}')" }));
+
+            Assert.Equal("0x80040216", ex.ErrorCode);
+            Assert.Empty(await FindByKeyPrefixAsync(column, key[..7], ct));
+        }
+        finally
+        {
+            await DeleteByKeyPrefixAsync(column, key[..7]);
+        }
+    }
+
+    [Fact]
+    [Trait("Requires", "AccountAlternateKey")]
+    public async Task UpsertMultiple_KeysDifferingOnlyInCase_AreTheSameRecord()
+    {
+        // Why the builder compares alternate keys case-insensitively when it refuses duplicates (#163).
+        var column = RequireAlternateKeyColumn();
+        var ct = TestContext.Current.CancellationToken;
+        var key = $"k{Guid.NewGuid().ToString("N")[..6]}case";
+
+        try
+        {
+            await UpsertMultipleAsync(ct, new JsonObject { ["name"] = "AK bulk lower", ["@odata.id"] = $"accounts({column}='{key}')" });
+            await UpsertMultipleAsync(ct, new JsonObject { ["name"] = "AK bulk upper", ["@odata.id"] = $"accounts({column}='{key.ToUpperInvariant()}')" });
+
+            var record = Assert.Single(await FindByKeyPrefixAsync(column, key[..7], ct));
+            Assert.Equal("AK bulk upper", (string?)record!["name"]);
+            Assert.Equal(key, (string?)record[column]);
+
+            // In one request, a record to create twice fails the whole request.
+            var other = $"k{Guid.NewGuid().ToString("N")[..6]}case";
+            await Assert.ThrowsAsync<DataverseException>(() => UpsertMultipleAsync(ct,
+                new JsonObject { ["name"] = "AK bulk a", ["@odata.id"] = $"accounts({column}='{other}')" },
+                new JsonObject { ["name"] = "AK bulk b", ["@odata.id"] = $"accounts({column}='{other.ToUpperInvariant()}')" }));
+            Assert.Empty(await FindByKeyPrefixAsync(column, other[..7], ct));
+        }
+        finally
+        {
+            await DeleteByKeyPrefixAsync(column, key[..7]);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateMultiple_WithTheSameIdTwice_SucceedsAndMergesTheRecords_TheFirstWinning()
+    {
+        // Why the builder refuses duplicate keys: Dataverse reports nothing, and the second record's name is lost (#163).
+        var ct = TestContext.Current.CancellationToken;
+        var created = await _fixture.Client.Bulk<Account>().CreateAsync(NewAccounts("Bulk Duplicate", 1), ct);
+        created.ThrowIfAnyFailed();
+        var id = created.Ids[0].ToString();
+
+        await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Post, "accounts/Microsoft.Dynamics.CRM.UpdateMultiple",
+            new JsonObject
+            {
+                ["Targets"] = new JsonArray(
+                    new JsonObject { ["@odata.type"] = "Microsoft.Dynamics.CRM.account", ["accountid"] = id, ["name"] = "Test Account Dup A", ["telephone1"] = "111" },
+                    new JsonObject { ["@odata.type"] = "Microsoft.Dynamics.CRM.account", ["accountid"] = id, ["name"] = "Test Account Dup B", ["fax"] = "222" })
+            }, ct: ct);
+
+        var account = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({id})?$select=name,telephone1,fax", ct: ct);
+        Assert.Equal("Test Account Dup A", (string?)account["name"]);
+        Assert.Equal("111", (string?)account["telephone1"]);
+        Assert.Equal("222", (string?)account["fax"]);
+    }
+
     /// <summary>
     /// Compares the time to create the same number of records with <c>$batch</c> and with <c>CreateMultiple</c>.
     /// Creates 1,500 records, so it runs only when <c>DATAVERSE_RUN_PERFORMANCE_TESTS=true</c>; the timings are written
@@ -190,6 +301,45 @@ public class BulkOperationTests : IClassFixture<DataverseTestFixture>
     {
         var run = Guid.NewGuid().ToString("N")[..8];
         return [.. Enumerable.Range(0, count).Select(i => new Account { Name = $"Test Account {label} {run} {i}" })];
+    }
+
+    private string RequireAlternateKeyColumn()
+    {
+        var column = _fixture.Configuration.AccountAlternateKeyColumn;
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(column),
+            "Set Dataverse:AccountAlternateKeyColumn to a text column with a single-column alternate key on Account.");
+        return column!;
+    }
+
+    // As the builder writes a text key into @odata.id: quotes doubled, then percent-encoded as in a URL path.
+    private static string EncodedKeyValue(string key)
+        => "'" + key.Replace("'", "''").Replace("%", "%25").Replace(" ", "%20").Replace("#", "%23")
+            .Replace("&", "%26").Replace("+", "%2B").Replace("?", "%3F") + "'";
+
+    private Task UpsertMultipleAsync(CancellationToken ct, params JsonObject[] targets)
+    {
+        var array = new JsonArray();
+        foreach (var target in targets)
+        {
+            target.Insert(0, "@odata.type", "Microsoft.Dynamics.CRM.account");
+            array.Add(target);
+        }
+        return _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Post, "accounts/Microsoft.Dynamics.CRM.UpsertMultiple",
+            new JsonObject { ["Targets"] = array }, ct: ct);
+    }
+
+    // The prefix is the test's own random tag, which holds no character that needs escaping in a filter.
+    private async Task<JsonArray> FindByKeyPrefixAsync(string column, string prefix, CancellationToken ct)
+    {
+        var found = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"accounts?$select=accountid,name,{column}&$filter=startswith({column},'{prefix}')", ct: ct);
+        return found["value"]!.AsArray();
+    }
+
+    private async Task DeleteByKeyPrefixAsync(string column, string prefix)
+    {
+        foreach (var record in await FindByKeyPrefixAsync(column, prefix, CancellationToken.None))
+            await DeleteIfExistsAsync(Guid.Parse((string)record!["accountid"]!));
     }
 
     private async Task DeleteIfExistsAsync(Guid id)

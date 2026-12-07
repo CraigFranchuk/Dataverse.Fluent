@@ -7,11 +7,14 @@ internal enum KeyPlacement
 {
     /// <summary>
     /// In the URL path, e.g. <c>accounts(accountnumber='A B')</c> addressing a record. Values are percent-encoded.
+    /// Also used for the <c>@odata.id</c> of an <c>UpsertMultiple</c> target, which Dataverse URL-decodes although it
+    /// is in the body (see <see cref="BulkBuilder{T}.UpsertByAlternateKeyAsync"/>).
     /// </summary>
     UrlPath,
 
     /// <summary>
-    /// In a JSON body, e.g. an <c>@odata.bind</c> value. Dataverse does not URL-decode it, so values are written as is.
+    /// In a JSON body: an <c>@odata.bind</c> value, or the <c>@odata.id</c> of an associate. Dataverse does not
+    /// URL-decode it, so values are written as is.
     /// </summary>
     JsonBody
 }
@@ -33,8 +36,11 @@ internal enum KeyPlacement
 /// <list type="bullet">
 /// <item>In the URL path: <c>/</c> and <c>\</c>, which Dataverse's OData parser rejects in any form. A key
 /// containing <c>&amp;</c>, <c>?</c> or <c>+</c> can be addressed, but only inside <c>$batch</c>, because IIS rejects
-/// them in a request path (see <see cref="RequestSender"/>).</item>
-/// <item>In a JSON body: <c>/</c>, <c>\</c>, <c>#</c> and <c>?</c>.</item>
+/// them in a request path (see <see cref="RequestSender"/>). Every other ASCII punctuation character can be addressed
+/// directly (checked 2026-12-02).</item>
+/// <item>In a JSON body: <c>/</c>, <c>\</c>, <c>#</c> and <c>?</c>. For <c>@odata.id</c>, the target of an associate,
+/// this was confirmed on 2026-12-02: written as is, <c>#</c> and <c>?</c> are a syntax error; percent-encoded, they are
+/// not found, as no percent-encoded value is.</item>
 /// </list>
 /// </remarks>
 internal static class AlternateKeyFormatter
@@ -51,9 +57,10 @@ internal static class AlternateKeyFormatter
     /// <exception cref="ArgumentException">A string value contains a character Dataverse cannot accept in a key there.</exception>
     public static string FormatValue(object? value, KeyPlacement placement = KeyPlacement.UrlPath)
     {
+        ThrowIfUnusable(value, placement);
+
         if (value is string s)
         {
-            ThrowIfUnusable(s, placement);
             var literal = s.Replace("'", "''");
             return placement == KeyPlacement.UrlPath ? $"'{PercentEncodeReserved(literal)}'" : $"'{literal}'";
         }
@@ -71,7 +78,20 @@ internal static class AlternateKeyFormatter
     public static void ThrowIfUnusable(object? value, KeyPlacement placement = KeyPlacement.UrlPath)
     {
         if (value is not string s)
-            return;
+        {
+            // The types a key column can hold: text, numbers, dates, choices and lookups. Anything else was written with
+            // ToString(), such as 'System.Byte[]', and addressed no record.
+            if (value is null or char or bool or Guid or Enum or DateTime or DateTimeOffset or DateOnly
+                or sbyte or byte or short or ushort or int or uint or long or ulong or decimal or double or float)
+            {
+                ODataLiteral.ThrowIfNotFinite(value);
+                return;
+            }
+
+            throw new ArgumentException(
+                $"A value of type {CSharpTypeName.Of(value.GetType())} cannot be an alternate key value. A key holds text, a " +
+                "number, a date, a choice (an enum or its number) or a lookup's ID.", nameof(value));
+        }
 
         if (placement == KeyPlacement.UrlPath && s.IndexOfAny(UnaddressableInPath) >= 0)
         {
@@ -83,8 +103,9 @@ internal static class AlternateKeyFormatter
         if (placement == KeyPlacement.JsonBody && s.IndexOfAny(UnbindableInBody) >= 0)
         {
             throw new ArgumentException(
-                $"The alternate key value '{s}' cannot be used to bind a lookup: Dataverse rejects '/', '\\', '#' and '?' in a key " +
-                "in @odata.bind. Bind by the record's ID instead (SetLookup).", nameof(value));
+                $"The alternate key value '{s}' cannot be used to bind or link a record: Dataverse rejects '/', '\\', '#' and '?' " +
+                "in a key in @odata.bind or @odata.id. Use the record's ID instead (SetLookup, or To(id) on an association).",
+                nameof(value));
         }
     }
 

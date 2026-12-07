@@ -18,9 +18,6 @@ internal sealed record ToolSettings
     /// <summary>Full or simple names of the models to check; all models when empty.</summary>
     public IReadOnlyList<string> Types { get; init; } = [];
 
-    /// <summary>The full name of an <see cref="IDataverseNameResolver"/> in the project to register first.</summary>
-    public string? Resolver { get; init; }
-
     public IReadOnlyList<string> Ignore { get; init; } = [];
 
     public bool WarningsAsErrors { get; init; }
@@ -41,6 +38,12 @@ internal sealed record ToolSettings
     /// holding it back.
     /// </summary>
     public bool Force { get; init; }
+
+    /// <summary>
+    /// For <c>fix</c>: also make the fixes that change a property's type (<see cref="Schema.SchemaFixKind.SetType"/>),
+    /// which can break code that uses the property. Without it they are listed as not applied.
+    /// </summary>
+    public bool ChangeTypes { get; init; }
 
     /// <summary>Print the stack trace of an unexpected error.</summary>
     public bool Verbose { get; init; }
@@ -104,6 +107,9 @@ internal static class ExitCodes
     /// <summary>The models have findings that fail the run.</summary>
     public const int Findings = 1;
 
-    /// <summary>The tool could not run: bad arguments, a failed build, or no access to the environment.</summary>
+    /// <summary>
+    /// The tool could not run, or did not finish: arguments that do not parse, a failed build, no access to the
+    /// environment, a run that was cancelled, or an edit that was held back.
+    /// </summary>
     public const int Failure = 2;
 }

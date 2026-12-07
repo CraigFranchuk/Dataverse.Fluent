@@ -16,7 +16,7 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void Select_WithMultipleProperties_BuildsCorrectUrl()
+    public async Task Select_WithMultipleProperties_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -27,18 +27,17 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, name = "Test Account", revenue = 1000000 }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Select("name", "revenue")
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Test Account", result.Name);
     }
 
     [Fact]
-    public void Select_WithLambdaExpression_BuildsCorrectUrl()
+    public async Task Select_WithLambdaExpression_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -49,18 +48,17 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, name = "Test Account", revenue = 1000000 }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Select(a => new { a.Name, a.Revenue })
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Test Account", result.Name);
     }
 
     [Fact]
-    public void Select_WithSingleProperty_BuildsCorrectUrl()
+    public async Task Select_WithSingleProperty_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -71,18 +69,17 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, name = "Test Account" }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Select(a => a.Name)
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Test Account", result.Name);
     }
 
     [Fact]
-    public void Select_WithJsonPropertyNameAttribute_UsesAttributeName()
+    public async Task Select_WithJsonPropertyNameAttribute_UsesAttributeName()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -93,11 +90,10 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, accountnumber = "ACC-001" }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Select(a => new { a.AccountId, a.AccountNumber })
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -115,7 +111,7 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void Select_WithEmptyArray_ClearsSelectProperties()
+    public async Task Select_WithEmptyArray_SelectsNothing()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -126,17 +122,16 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, name = "Test Account" }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .Select()  // Empty select
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void SelectAll_IncludesAllPropertiesFromType()
+    public async Task SelectAll_IncludesAllPropertiesFromType()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -167,11 +162,10 @@ public class EntityBuilderSelectTests
             }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .SelectAll()
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Test Account", result.Name);
@@ -179,7 +173,7 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void SelectAll_DoesNotIncludeDuplicateProperties()
+    public async Task SelectAll_DoesNotIncludeDuplicateProperties()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -200,40 +194,34 @@ public class EntityBuilderSelectTests
             new { accountid = accountId, name = "Test Account" }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .SelectAll()
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_CalledTwice_ReplacesFirstSelection()
+    public async Task Select_CalledTwice_AddsToTheFirstSelection()
     {
+        // A second Select used to replace the first here, while it added to it on a query (#105).
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
         var accountId = Guid.NewGuid();
+        handler.AddJsonResponse(_ => true, new { accountid = accountId, name = "A", revenue = 1000000 });
 
-        handler.AddJsonResponse(
-            req => req.DecodedUrl().Contains("$select=revenue") &&
-                   !req.RequestUri.ToString().Contains("name"),
-            new { accountid = accountId, revenue = 1000000 }
-        );
-
-        var result = client.Entity<TestAccount>()
+        await client.Entity<TestAccount>()
             .WithId(accountId)
-            .Select(a => a.Name)  // First selection
-            .Select(a => a.Revenue)  // Second selection should replace
-            .RetrieveAsync()
-            .Result;
+            .Select(a => a.Name)
+            .Select(a => new { a.Revenue, a.Name })
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
-        Assert.NotNull(result);
+        Assert.Equal("name,revenue", Assert.Single(handler.Requests).QueryOption("$select"));
     }
 
     [Fact]
-    public void Select_WithAlternateKey_BuildsCorrectUrl()
+    public async Task Select_WithAlternateKey_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -243,17 +231,16 @@ public class EntityBuilderSelectTests
             new { accountid = Guid.NewGuid(), name = "Test Account", revenue = 1000000 }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .UsingAlternateKey(a => a.AccountNumber, "ACC-001")
             .Select(a => new { a.Name, a.Revenue })
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_WithCompositeAlternateKey_BuildsCorrectUrl()
+    public async Task Select_WithCompositeAlternateKey_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -263,12 +250,11 @@ public class EntityBuilderSelectTests
             new { accountid = Guid.NewGuid(), name = "Test Account" }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .UsingAlternateKey("accountnumber", "ACC-001")
             .UsingAlternateKey("statecode", 0)
             .Select(a => a.Name)
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -346,6 +332,73 @@ public class EntityBuilderSelectTests
     }
 
     [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("upsert by key")]
+    public async Task ReturnRepresentation_WithSelector_CalledTwice_CombinesTheColumns(string operation)
+    {
+        // A second selector call used to replace the first, while Select on a read adds to it (#120).
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A", revenue = 1 });
+        var ct = TestContext.Current.CancellationToken;
+
+        var write = operation switch
+        {
+            "create" => client.Entity<TestAccount>().Set(a => a.Name, "A"),
+            "update" => client.Entity<TestAccount>(Guid.NewGuid()).Set(a => a.Name, "A"),
+            _ => client.Entity<TestAccount>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").Set(a => a.Name, "A"),
+        };
+        write = write.ReturnRepresentation(a => a.Name).ReturnRepresentation(a => new { a.Revenue, R2 = a.Revenue, a.Name });
+        _ = operation switch
+        {
+            "create" => (object)await write.CreateAsync(ct),
+            "update" => await write.UpdateAsync(ct),
+            _ => await write.UpsertAsync(ct: ct),
+        };
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name,revenue", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task ReturnRepresentation_TheFullRecordThenASelector_SelectsOnlyTheSelectorsColumns()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A" });
+
+        await client.Entity<TestAccount>(Guid.NewGuid())
+            .Set(a => a.Name, "A")
+            .ReturnRepresentation()
+            .ReturnRepresentation(a => a.Name)
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task ReturnRepresentation_MinimalThenASelector_ReturnsTheSelectedColumns()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddJsonResponse(_ => true, new { name = "A" });
+
+        await client.Entity<TestAccount>(Guid.NewGuid())
+            .Set(a => a.Name, "A")
+            .ReturnMinimal()
+            .ReturnRepresentation(a => a.Name)
+            .UpdateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("name", request.QueryOption("$select"));
+        Assert.Equal("return=representation", request.Header("Prefer"));
+    }
+
+    [Theory]
     [InlineData("minimal", "return=minimal")]
     [InlineData("full", "return=representation")]
     [InlineData("off", null)]
@@ -373,7 +426,7 @@ public class EntityBuilderSelectTests
     }
 
     [Fact]
-    public void SelectAll_CombinedWithOtherMethods_BuildsCorrectUrl()
+    public async Task SelectAll_CombinedWithOtherMethods_BuildsCorrectUrl()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -394,18 +447,17 @@ public class EntityBuilderSelectTests
             }
         );
 
-        var result = client.Entity<TestAccount>()
+        var result = await client.Entity<TestAccount>()
             .WithId(accountId)
             .SelectAll()
             .IncludeFormattedValues()
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Select_WithTypeWithoutJsonAttributes_UsesLowercasePropertyNames()
+    public async Task Select_WithTypeWithoutJsonAttributes_UsesLowercasePropertyNames()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -413,15 +465,14 @@ public class EntityBuilderSelectTests
 
         handler.AddJsonResponse(
             req => req.DecodedUrl().Contains("?$select=") &&
-                   req.RequestUri.ToString().Contains("name"),
+                   req.DecodedUrl().Contains("name"),
             new { id = id, name = "Test" }
         );
 
-        var result = client.Entity<SimpleEntity>()
+        var result = await client.Entity<SimpleEntity>()
             .WithId(id)
             .Select(e => e.Name)
-            .RetrieveAsync()
-            .Result;
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

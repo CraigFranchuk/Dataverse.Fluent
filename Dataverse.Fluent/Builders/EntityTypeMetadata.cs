@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Dataverse.Fluent.Builders;
@@ -23,7 +25,10 @@ internal enum EntityMemberKind
     /// <summary>A related record or collection: read from <c>$expand</c>, never written or selected.</summary>
     Navigation,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>.</summary>
+    /// <summary>
+    /// Not a column: excluded with <c>[JsonIgnore]</c>; a <c>[JsonExtensionData]</c> property, filled on read; or a
+    /// computed property, with no <c>set</c> or <c>init</c> accessor and no mapping. Never selected or written.
+    /// </summary>
     Ignored
 }
 
@@ -56,6 +61,49 @@ internal sealed record EntityMember(
 
     /// <summary>The name a single-table lookup or a column is written under.</summary>
     public string WriteName => WriteNames[0];
+
+    /// <summary>
+    /// Whether payloads built from a record write the property: a column or a lookup, but not a column read by a name a
+    /// request body cannot set: an annotation (see <see cref="IsAnnotation"/>), or a lookup's <c>_x_value</c> mapped
+    /// without <see cref="DataverseLookupAttribute"/>, which Dataverse rejects with HTTP 400 ("use navigation properties
+    /// instead"; checked 2026-11-20, see Dataverse.Fluent.Schema's ModelChecker). Such a property is read and selected.
+    /// Nor a property whose getter is not public: System.Text.Json reads it but cannot write it.
+    /// </summary>
+    public bool IsWritable => Property.GetMethod is { IsPublic: true } && Kind switch
+    {
+        EntityMemberKind.Lookup or EntityMemberKind.PolymorphicLookup => true,
+        EntityMemberKind.Column => !IsAnnotation(Name) && !EntityTypeMetadata.IsLookupValueName(Name),
+        _ => false
+    };
+
+    /// <summary>
+    /// Why <c>Set(x =&gt; x.Property, value)</c> cannot write the property, or <see langword="null"/> when it can. A
+    /// navigation property has its own message.
+    /// </summary>
+    public string? WhyNotWritable()
+    {
+        var name = $"{Property.DeclaringType?.Name}.{Property.Name}";
+        if (Kind == EntityMemberKind.Ignored && Property.DeclaringType is { } owner && EntityTypeMetadata.IsComputed(owner, Property))
+            return $"{name} has no set or init accessor, so it is computed rather than a column, and never written. Map it with [DataverseColumn] to write it, or write a column by name with Set(\"logicalname\", value).";
+        if (Kind == EntityMemberKind.Ignored)
+            return $"{name} is not a column ([JsonIgnore] or [JsonExtensionData]), so it is never written. Write a column by name with Set(\"logicalname\", value).";
+        if (Kind != EntityMemberKind.Column || IsWritable)
+            return null;
+        if (IsAnnotation(Name))
+            return $"{name} reads the annotation '{Name}', which a write cannot set.";
+        if (EntityTypeMetadata.IsLookupValueName(Name))
+            return $"{name} reads the lookup '{LogicalName}' by its value name '{Name}', which Dataverse rejects in a write. Map it with [DataverseLookup] to write it with Set, or use SetLookup.";
+        return $"{name} has no public getter, so it is never written.";
+    }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is an annotation, such as <c>@odata.etag</c> or
+    /// <c>statecode@OData.Community.Display.V1.FormattedValue</c>: it names something Dataverse returns about a
+    /// record or a column, not a value a write can set. A <c>{navigation}@odata.bind</c> name is not one: it writes a
+    /// lookup.
+    /// </summary>
+    public static bool IsAnnotation(string name)
+        => name.Contains('@', StringComparison.Ordinal) && !name.EndsWith("@odata.bind", StringComparison.Ordinal);
 
     /// <summary>The target of a polymorphic lookup with the given logical name, or <see langword="null"/>.</summary>
     public DataverseLookupTargetAttribute? FindTarget(string? logicalName)
@@ -91,14 +139,78 @@ internal sealed class EntityTypeMetadata
 
     private readonly Dictionary<string, EntityMember> _byPropertyName;
 
-    static EntityTypeMetadata()
-    {
-        DataverseTypeMapping.ResolversChanged += Cache.Clear;
-    }
-
     private EntityTypeMetadata(Type type)
     {
         Type = type;
+        RejectIncludedMembersOutsideTheMapping(type);
+        var members = RecordProperties(type).ConvertAll(p => Classify(type, p));
+        RejectMembersSharingAName(type, members);
+        Members = members;
+        _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
+    }
+
+    // System.Text.Json also reads and writes a field, or a property with no public accessor, marked [JsonInclude]. The
+    // mapping, and so $select, read-only filtering and the schema validator, covers public properties only, so such a
+    // member is rejected rather than sent without being described.
+    private static void RejectIncludedMembersOutsideTheMapping(Type type)
+    {
+        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+        if (type.GetFields(Instance).FirstOrDefault(f => f.IsDefined(typeof(JsonIncludeAttribute), inherit: true)) is { } field)
+        {
+            throw new InvalidOperationException(
+                $"{type.Name}.{field.Name} is a field marked [JsonInclude]. A model maps columns with public properties: " +
+                $"declare it as public {CSharpTypeName.Of(field.FieldType)} {field.Name} {{ get; set; }}, or remove [JsonInclude].");
+        }
+
+        if (type.GetProperties(BindingFlags.NonPublic | BindingFlags.Instance).FirstOrDefault(p => p.IsDefined(typeof(JsonIncludeAttribute), inherit: true)) is { } property)
+        {
+            throw new InvalidOperationException(
+                $"{type.Name}.{property.Name} is a property that is not public, marked [JsonInclude]. A model maps columns with public " +
+                "properties: make it public, or remove [JsonInclude].");
+        }
+    }
+
+    // System.Text.Json rejects a type with two properties under one JSON name, on the first read or write, with a
+    // message that names one of them ("The JSON property name for 'Incident.title' collides with another property").
+    // The names are compared without case, as responses are read. A lookup also holds the names it is written under,
+    // and a polymorphic lookup the annotation it reads its table from, so a column mapped by hand to one of those is
+    // rejected too. An ignored property holds no name.
+    private static void RejectMembersSharingAName(Type type, List<EntityMember> members)
+    {
+        var holders = new Dictionary<string, EntityMember>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var member in members)
+        {
+            if (member.Kind == EntityMemberKind.Ignored)
+                continue;
+
+            IEnumerable<string> names = member.Kind switch
+            {
+                EntityMemberKind.Lookup => [member.Name, .. member.WriteNames],
+                EntityMemberKind.PolymorphicLookup => [member.Name, $"{member.Name}@{ODataPaging.LookupLogicalNameAnnotation}", .. member.WriteNames],
+                _ => [member.Name]
+            };
+
+            foreach (var name in names)
+            {
+                if (holders.TryAdd(name, member) || holders[name] == member)
+                    continue;
+
+                throw new InvalidOperationException(
+                    $"{type.Name}.{holders[name].Property.Name} and {type.Name}.{member.Property.Name} are both mapped to '{name}'. " +
+                    "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The public instance properties of <paramref name="type"/> that are mapped, one per name, in declaration order.
+    /// Indexers and properties without a getter are left out. Of a property hidden with <c>new</c> and the one that
+    /// hides it, the most derived one is the type's property, as it is for System.Text.Json.
+    /// </summary>
+    internal static List<PropertyInfo> RecordProperties(Type type)
+    {
         var properties = new List<PropertyInfo>();
 
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -106,8 +218,6 @@ internal sealed class EntityTypeMetadata
             if (property.GetIndexParameters().Length > 0 || property.GetMethod is null)
                 continue;
 
-            // A property hidden with 'new' is returned along with the one that hides it. The most derived one is the
-            // type's property, as it is for System.Text.Json.
             var hidden = properties.FindIndex(p => p.Name == property.Name);
             if (hidden < 0)
                 properties.Add(property);
@@ -115,9 +225,7 @@ internal sealed class EntityTypeMetadata
                 properties[hidden] = property;
         }
 
-        var members = properties.ConvertAll(p => Classify(type, p));
-        Members = members;
-        _byPropertyName = members.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
+        return properties;
     }
 
     /// <summary>The POCO type.</summary>
@@ -195,12 +303,14 @@ internal sealed class EntityTypeMetadata
         if (property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
             return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
 
-        var targets = property.GetCustomAttributes<DataverseLookupTargetAttribute>().ToList();
+        if (IsComputed(owner, property))
+            return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
+
+        var targets = DeclaredTargets(property);
         var isReference = property.PropertyType == typeof(DataverseReference);
 
         if (property.GetCustomAttribute<DataverseLookupAttribute>() is { } lookup)
         {
-            // A custom resolver can still rename the read name; the logical name comes from the attribute.
             if (isReference)
                 return new EntityMember(property, EntityMemberKind.PolymorphicLookup, name, lookup.LogicalName, lookup, ValidateTargets(owner, property, lookup, targets));
 
@@ -226,8 +336,101 @@ internal sealed class EntityTypeMetadata
                 $"{owner.Name}.{property.Name} needs [DataverseLookup(\"logicalname\")] to map a DataverseReference or [DataverseLookupTarget].");
         }
 
-        var kind = IsNavigation(property.PropertyType) ? EntityMemberKind.Navigation : EntityMemberKind.Column;
-        return new EntityMember(property, kind, name, ToLogicalName(name), null, []);
+        var type = property.PropertyType;
+
+        // Captures what the other properties do not map: annotations such as @odata.etag and formatted values, and
+        // columns the model leaves out. It is filled on read, but is not a column: never selected, and never written,
+        // so a record read and sent back with SetFrom does not return what it captured.
+        if (property.GetCustomAttribute<JsonExtensionDataAttribute>() is not null)
+            return new EntityMember(property, EntityMemberKind.Ignored, name, name, null, []);
+
+        // A column's value read as raw JSON, chosen on purpose: written back as it was read.
+        if (IsRawJson(type))
+            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+
+        if (IsDictionary(type))
+        {
+            throw new InvalidOperationException(
+                $"{owner.Name}.{property.Name} is {CSharpTypeName.Of(type)}, which no Dataverse column maps to. Give it the column's type " +
+                "(such as string, int?, decimal? or DateTime?), JsonElement? to read the raw value, or a type mapped to the related " +
+                "table; or mark it [JsonIgnore].");
+        }
+
+        if (ElementType(type) is not { } related)
+            return new EntityMember(property, EntityMemberKind.Column, name, ToLogicalName(name), null, []);
+
+        // A class, or a collection of one, holds related records. Unless its type is mapped to a table it would be
+        // selected and written as a column, sending the related record as a nested object.
+        if (AttributeNameResolver.ResolveEntitySetName(related) is null)
+        {
+            throw new InvalidOperationException(
+                $"{owner.Name}.{property.Name} holds {CSharpTypeName.Of(related)}, which is not mapped to a table. A property that holds a " +
+                "related record, or a collection of them, needs a type with [DataverseEntity] or [EntitySet]. " +
+                $"Map {CSharpTypeName.Of(related)}, or mark the property [JsonIgnore].");
+        }
+
+        return new EntityMember(property, EntityMemberKind.Navigation, name, ToLogicalName(name), null, []);
+    }
+
+    // The targets of the most derived declaration that has any: an override that declares targets replaces the list of
+    // the property it overrides, and one that declares none keeps it. [DataverseLookupTarget] allows several and is
+    // inherited, so reading it with inheritance would return both lists together.
+    private static List<DataverseLookupTargetAttribute> DeclaredTargets(PropertyInfo property)
+    {
+        for (var declaration = property; declaration is not null; declaration = Overridden(declaration))
+        {
+            var targets = declaration.GetCustomAttributes<DataverseLookupTargetAttribute>(inherit: false).ToList();
+            if (targets.Count > 0)
+                return targets;
+        }
+
+        return [];
+    }
+
+    // The property an override overrides, declared on the nearest base type; null for a property that overrides
+    // nothing, including one that hides another with 'new'.
+    private static PropertyInfo? Overridden(PropertyInfo property)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        if (accessor is null || accessor.GetBaseDefinition().DeclaringType == accessor.DeclaringType)
+            return null;
+
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var type = property.DeclaringType?.BaseType; type is not null; type = type.BaseType)
+        {
+            if (type.GetProperty(property.Name, Declared) is { } declared)
+                return declared;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="property"/> holds a value the model computes: it has no <c>set</c> or <c>init</c>
+    /// accessor, so a response never fills it, and sending it is rarely meant. It is a column all the same when it is
+    /// mapped explicitly (a mapping attribute or <c>[JsonInclude]</c>), or when the
+    /// constructor System.Text.Json creates the type with takes it, so a response does fill it.
+    /// </summary>
+    internal static bool IsComputed(Type owner, PropertyInfo property)
+        => property.SetMethod is null
+            && AttributeNameResolver.ResolvePropertyName(property) is null
+            && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: true)
+            && !IsFilledByConstructor(owner, property);
+
+    // The constructor System.Text.Json uses: the one marked [JsonConstructor], or the only public one when there is no
+    // public parameterless constructor. Its parameters bind to properties by name, ignoring case.
+    private static bool IsFilledByConstructor(Type owner, PropertyInfo property)
+    {
+        var constructors = owner.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var constructor = constructors.FirstOrDefault(c => c.IsDefined(typeof(JsonConstructorAttribute), inherit: false));
+        if (constructor is null)
+        {
+            var visible = constructors.Where(c => c.IsPublic).ToList();
+            if (visible.Count == 1 && visible[0].GetParameters().Length > 0)
+                constructor = visible[0];
+        }
+
+        return constructor?.GetParameters().Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase)) == true;
     }
 
     private static List<DataverseLookupTargetAttribute> ValidateTargets(
@@ -253,9 +456,18 @@ internal sealed class EntityTypeMetadata
         return targets;
     }
 
-    // A property whose type, or element type, is itself a mapped entity holds related records.
-    private static bool IsNavigation(Type type)
-        => ElementType(type) is { } element && DataverseTypeMapping.ResolveEntitySetName(element) != null;
+    // A type that holds any JSON value: object, JsonElement, JsonDocument or a JsonNode.
+    private static bool IsRawJson(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(object) || type == typeof(JsonElement) || type == typeof(JsonDocument) || typeof(JsonNode).IsAssignableFrom(type);
+    }
+
+    // A map of names to values. No column holds one, and it would be written as a nested object.
+    private static bool IsDictionary(Type type)
+        => typeof(IDictionary).IsAssignableFrom(type)
+            || type.GetInterfaces().Append(type).Any(i => i.IsGenericType
+                && (i.GetGenericTypeDefinition() == typeof(IDictionary<,>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)));
 
     /// <summary>The related record type a navigation property holds, and whether it holds a collection of them.</summary>
     internal static (Type? Type, bool IsCollection) RelatedRecordType(Type propertyType)
@@ -279,6 +491,9 @@ internal sealed class EntityTypeMetadata
 
         return element is { IsClass: true } && element != typeof(string) ? element : null;
     }
+
+    /// <summary>Whether <paramref name="name"/> is a lookup's read name, <c>_{column}_value</c>.</summary>
+    internal static bool IsLookupValueName(string name) => !string.Equals(ToLogicalName(name), name, StringComparison.Ordinal);
 
     // "_primarycontactid_value" → "primarycontactid": a lookup mapped by its read name without [DataverseLookup].
     private static string ToLogicalName(string name)

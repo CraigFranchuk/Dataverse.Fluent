@@ -13,9 +13,8 @@ Typed helpers for Dynamics 365 Sales, built on [Dataverse.Fluent](https://github
 ## Usage
 
 ```csharp
-services.AddDynamicsSalesClient(
-    "https://yourorg.api.crm.dynamics.com/api/data/v9.2",
-    () => GetTokenAsync());
+services.AddDataverseClient("https://yourorg.api.crm.dynamics.com/api/data/v9.2", new DefaultAzureCredential());
+services.AddDynamicsSalesClient();
 
 public class LeadService(SalesClient sales)
 {
@@ -32,12 +31,13 @@ Invoice invoice = await sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId
 await sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Partial);
 ```
 
-The conversions return the created record as a model. Pass `columns` to return only the columns you need.
+The conversions return the created record as a model. Pass `columns` to return only the columns you need. Invoicing
+an order leaves it active, so it can be fulfilled afterwards, as here.
 
 ### Parameters the short forms do not offer
 
-Each action also has an overload that takes its request object, which carries every parameter the action has. The
-short form calls it, so both send the same request:
+Each action also has an overload that takes its request object, which carries the parameters the short form leaves
+out. The short form calls it, so both send the same request:
 
 ```csharp
 // Qualify a lead for an account that already exists
@@ -45,7 +45,7 @@ await sales.QualifyLeadAsync(leadId, new QualifyLeadRequest
 {
     CreateOpportunity = true,
     Status = (int)LeadStatus.Qualified,
-    OpportunityCustomerId = ActionRecord.Reference<Account>(accountId)
+    OpportunityCustomerId = DataverseReference.To<Account>(accountId)
 });
 
 // Convert an active quote and close it as won in the same call
@@ -58,7 +58,10 @@ await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
 });
 ```
 
-The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum.
+The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum. A record parameter
+is a `DataverseReference`, and a close record names the record it closes by its ID (`OpportunityId`, `QuoteId`,
+`SalesOrderId`, `IncidentId`). The parameters an action needs (`Status`, the close record and the record it closes, the
+ID of the quote or order to convert) are `required`, so a request that leaves one out does not compile.
 
 The methods are virtual. To change an action everywhere, derive from `SalesClient` and override the overload that
 takes the request:
@@ -68,13 +71,14 @@ public class MySalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
 {
     public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
     {
-        request.SourceCampaignId = ActionRecord.Reference("campaign", CampaignId);
+        request.SourceCampaignId = new DataverseReference("campaign", CampaignId);
         return base.QualifyLeadAsync(leadId, request, ct);
     }
 }
 ```
 
 Register it in place of the default: `services.AddScoped<SalesClient>(sp => new MySalesClient(sp.GetRequiredService<IDataverseClient>()))`.
+`AddDynamicsSalesClient` adds its registration only when there is none, so the order of the two calls does not matter.
 
 ### Everything else
 
@@ -115,6 +119,12 @@ An option your organisation added has no enum member. It is still read, as its n
 `(LeadStatus)100000001`. `Incident.CaseTypeCode`, `Incident.SeverityCode`, `Opportunity.PriorityCode` and
 `Opportunity.SalesStageCode` stay `int?`, because their options are placeholders that each organisation defines.
 
+`StateCode` and `StatusCode` are nullable, so a record read without them has neither. `SetFrom` writes a status reason
+that is set: on a create, one of the state a new record starts in, such as `LeadStatus.Contacted`. It never writes the
+state, which Dataverse sets on a new record and changes through the table's action (`WinOpportunity`, `CloseIncident`
+and the other `SalesClient` methods). Where Dataverse allows a plain update to change it, set both explicitly:
+`Set(q => q.StateCode, QuoteState.Active).Set(q => q.StatusCode, QuoteStatus.InProgressActive)`.
+
 Date-only columns (`Opportunity.EstimatedCloseDate` and `ActualCloseDate`, `Quote.ExpiresOn` and `ClosedOn`,
 `Invoice.DueDate`, `Product.ValidFromDate` and `ValidToDate`) are
 `DateOnly?`, the only form Dataverse accepts for them. Columns Dataverse sets itself, such as `FullName`, the quote's
@@ -123,5 +133,5 @@ retrieved record does not send values Dataverse would silently ignore. The model
 environment with [Dataverse.Fluent.Schema](https://www.nuget.org/packages/Dataverse.Fluent.Schema); run it on a model
 you derive from them to check your custom columns too.
 
-Other environments are registered with `AddKeyedDynamicsSalesClient(name, options => ...)` and resolved with
-`[FromKeyedServices(name)] SalesClient`.
+Other environments are registered with `AddKeyedDataverseClient(name, ...)` followed by
+`AddKeyedDynamicsSalesClient(name)`, and resolved with `[FromKeyedServices(name)] SalesClient`.

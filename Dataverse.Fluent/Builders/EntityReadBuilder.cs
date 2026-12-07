@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
@@ -63,19 +64,23 @@ public sealed class EntityReadBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header value.
+    /// Adds a custom Prefer header value. An <c>odata.include-annotations</c> value is merged with the annotations the
+    /// library requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>, which
+    /// applies to writes.</exception>
     public EntityReadBuilder<T> WithPrefer(string preferValue)
     {
+        PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal() on a write");
         _request.Prefer.Add(preferValue);
         return this;
     }
 
     /// <summary>
-    /// Specifies which properties to retrieve in the response.
-    /// Call with no arguments to retrieve all entity properties (same as not calling Select at all).
+    /// Adds properties to retrieve in the response. Repeated calls add to the properties already selected, as they do on a
+    /// query; a property selected twice is sent once. Without any <c>Select</c>, every column is returned.
     /// </summary>
-    /// <param name="properties">Property names (logical names) to select. If empty, no $select clause is added.</param>
+    /// <param name="properties">Property names (logical names) to select. If empty, nothing is added.</param>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
     /// <example>
     /// <code>
@@ -88,16 +93,16 @@ public sealed class EntityReadBuilder<T>
     /// </example>
     public EntityReadBuilder<T> Select(params string[] properties)
     {
-        _selectProperties.Clear();
         if (properties?.Length > 0)
         {
-            _selectProperties.AddRange(properties);
+            ODataQueryOptions.AddSelect(_selectProperties, properties);
         }
         return this;
     }
 
     /// <summary>
-    /// Specifies which properties to retrieve using a strongly-typed expression.
+    /// Adds properties to retrieve using a strongly-typed expression. Repeated calls add to the properties already
+    /// selected; a property selected twice is sent once.
     /// </summary>
     /// <typeparam name="TProjection">The projection type (typically anonymous type)</typeparam>
     /// <param name="selector">Lambda expression selecting properties (e.g., x => new { x.Name, x.Revenue })</param>
@@ -121,9 +126,7 @@ public sealed class EntityReadBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        var propertyNames = EntityRequest.ExtractPropertyNames(selector);
-        _selectProperties.Clear();
-        _selectProperties.AddRange(propertyNames);
+        ODataQueryOptions.AddSelect(_selectProperties, EntityRequest.ExtractPropertyNames(selector));
 
         return this;
     }
@@ -131,7 +134,8 @@ public sealed class EntityReadBuilder<T>
     /// <summary>
     /// Selects all properties defined on the generic type T with [JsonPropertyName] attributes.
     /// This is a network optimization to explicitly request only the properties your POCO has,
-    /// avoiding retrieval of all 100+ Dataverse system columns.
+    /// avoiding retrieval of all 100+ Dataverse system columns. Like <c>Select</c>, it adds to the properties already
+    /// selected.
     /// </summary>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
     /// <example>
@@ -145,8 +149,7 @@ public sealed class EntityReadBuilder<T>
     /// </example>
     public EntityReadBuilder<T> SelectAll()
     {
-        _selectProperties.Clear();
-        _selectProperties.AddRange(ODataPropertyNameCache.GetSelectAllProperties<T>());
+        ODataQueryOptions.AddSelect(_selectProperties, ODataPropertyNameCache.GetSelectAllProperties<T>());
 
         return this;
     }
@@ -156,11 +159,12 @@ public sealed class EntityReadBuilder<T>
     /// </summary>
     /// <param name="expand">Raw OData expand string (e.g., "contact_customer_accounts($select=firstname,lastname)").</param>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
+    /// <exception cref="ArgumentException">A navigation property in <paramref name="expand"/> is already expanded.</exception>
     public EntityReadBuilder<T> Expand(string expand)
     {
         if (!string.IsNullOrWhiteSpace(expand))
         {
-            _expandClauses.Add(expand);
+            ODataQueryOptions.AddExpand(_expandClauses, expand);
         }
         return this;
     }
@@ -170,7 +174,9 @@ public sealed class EntityReadBuilder<T>
     /// </summary>
     /// <typeparam name="TRelated">The related entity type being expanded.</typeparam>
     /// <param name="navigationProperty">The navigation property name (e.g., "contact_customer_accounts").</param>
-    /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
+    /// <param name="configure">Optional action to configure $select, $filter, $orderby, $top and a nested $expand. A name
+    /// does not say whether the property is single-valued, so every option is offered: use only $select, $filter and
+    /// $expand for a single-valued one, which Dataverse refuses $orderby and $top on.</param>
     /// <returns>Current EntityReadBuilder instance for chaining</returns>
     /// <example>
     /// <code>
@@ -183,14 +189,16 @@ public sealed class EntityReadBuilder<T>
     ///     .RetrieveAsync();
     /// </code>
     /// </example>
-    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    /// <exception cref="ArgumentException">The navigation property is already expanded: expand each one once, with all of
+    /// its options in that call.</exception>
+    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<CollectionExpandBuilder<TRelated>>? configure = null)
     {
         if (string.IsNullOrWhiteSpace(navigationProperty))
             throw new ArgumentException("Navigation property cannot be null or whitespace.", nameof(navigationProperty));
 
-        var builder = new ExpandBuilder<T, TRelated>(navigationProperty);
+        var builder = new CollectionExpandBuilder<TRelated>(navigationProperty);
         configure?.Invoke(builder);
-        _expandClauses.Add(builder.Build());
+        ODataQueryOptions.AddExpand(_expandClauses, builder.Build());
         return this;
     }
 
@@ -200,10 +208,17 @@ public sealed class EntityReadBuilder<T>
     /// </summary>
     /// <typeparam name="TRelated">The related entity type being expanded.</typeparam>
     /// <param name="navigation">The navigation property to expand.</param>
-    /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
-    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>.</exception>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
-        => Expand(NavigationPropertyReader.Read<T>(navigation).Name, configure);
+    /// <param name="configure">Optional action to configure $select, $filter and a nested $expand: Dataverse refuses
+    /// $orderby and $top on a single-valued navigation property.</param>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>, or is
+    /// already expanded.</exception>
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<TRelated>>? configure = null)
+    {
+        var builder = new ExpandBuilder<TRelated>(NavigationPropertyReader.ReadSingle<T>(navigation));
+        configure?.Invoke(builder);
+        ODataQueryOptions.AddExpand(_expandClauses, builder.Build());
+        return this;
+    }
 
     /// <summary>
     /// Adds an $expand clause for a collection-valued navigation property of the model, such as
@@ -213,7 +228,9 @@ public sealed class EntityReadBuilder<T>
     /// <param name="navigation">The navigation property to expand.</param>
     /// <param name="configure">Optional action to configure nested $select, $filter, $orderby, $top on the expansion.</param>
     /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>.</exception>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    // When a configure lambda compiles for both overloads, this one is meant: see NavigationPropertyReader.ReadSingle.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Expand(NavigationPropertyReader.Read<T>(navigation).Name, configure);
 
     /// <summary>
@@ -235,11 +252,17 @@ public sealed class EntityReadBuilder<T>
     /// <exception cref="InvalidOperationException">Thrown when neither an ID nor an alternate key was specified.</exception>
     public async Task<T?> RetrieveAsync(CancellationToken ct = default)
     {
+        // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
         _request.ThrowIfAlreadyExecuted();
         var url = BuildUrl();
+        _request.MarkExecuted();
 
-        // Deserialized straight from the response stream (no intermediate JSON DOM).
-        return await RequestSender.ExecuteAsync<T>(_request.Client, HttpMethod.Get, url, BuildHeaders(), ct).ConfigureAwait(false);
+        // Deserialized straight from the response stream (no intermediate JSON DOM), unless an expand needs checking.
+        if (_expandClauses.Count == 0)
+            return await RequestSender.ExecuteAsync<T>(_request.Client, HttpMethod.Get, url, BuildHeaders(), ct).ConfigureAwait(false);
+
+        using var document = await ReadRecordAsync(url, ct).ConfigureAwait(false);
+        return DataverseClient.DeserializeEntity<T>(document?.RootElement ?? default);
     }
 
     /// <summary>
@@ -262,16 +285,37 @@ public sealed class EntityReadBuilder<T>
     ///     .WithId(accountId)
     ///     .WithETag(result.ETag!)
     ///     .Set(x => x.Revenue, 5000000)
-    ///     .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+    ///     .UpdateAsync();
     /// </code>
     /// </example>
     public async Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)
     {
+        // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
         _request.ThrowIfAlreadyExecuted();
         var url = BuildUrl();
+        _request.MarkExecuted();
 
-        var json = await RequestSender.ExecuteJsonAsync(_request.Client, HttpMethod.Get, url, null, BuildHeaders(), ct).ConfigureAwait(false);
-        return DataverseClient.DeserializeEntityResult<T>(json);
+        using var document = await ReadRecordAsync(url, ct).ConfigureAwait(false);
+        return DataverseClient.DeserializeEntityResult<T>(document?.RootElement ?? default);
+    }
+
+    // Parses the record, warning when Dataverse cut an expanded collection short (see ExpandedCollections). The caller
+    // disposes the document; null when the response has no body.
+    private async Task<JsonDocument?> ReadRecordAsync(string url, CancellationToken ct)
+    {
+        var document = await RequestSender.ExecuteJsonDocumentAsync(_request.Client, url, BuildHeaders(), nextPage: false, ct).ConfigureAwait(false);
+        try
+        {
+            if (_expandClauses.Count > 0 && document is not null)
+                ExpandedCollections.WarnIfCutShortInRecord(_request.Client.Logger, url, document.RootElement);
+            return document;
+        }
+        catch
+        {
+            // The caller never gets the document, so it is released here (a logger that throws).
+            document?.Dispose();
+            throw;
+        }
     }
 
     private string BuildUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);

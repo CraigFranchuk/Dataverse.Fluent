@@ -1,15 +1,17 @@
 # Upsert Conflict Resolution
 
 An upsert creates a record when none exists with the given ID or alternate key, and updates it otherwise. In the
-Dataverse Web API it is a single `PATCH`; conditional headers decide what happens when the record does or does not
-exist. `UpsertAsync` takes an `UpsertConflictResolution` that sets those headers.
+Dataverse Web API it is a single `PATCH`; a conditional header decides what happens when the record does or does not
+exist. `UpsertAsync` takes an `UpsertConflictResolution` that sets the header, and `UpdateAsync` sends the PATCH that
+must not create a record:
 
-| Strategy | Header sent | Result |
-|----------|-------------|--------|
-| `Upsert` (default) | none | Creates or updates |
-| `PreventUpdate` | `If-None-Match: *` | Creates; 412 Precondition Failed if the record exists |
-| `PreventCreate` | `If-Match: *` | Updates; 404 Not Found if the record does not exist |
-| `IfUnmodifiedSince` | `If-Match: <etag>` | Updates only if the record still has that ETag; 412 otherwise |
+| Call | Header sent | Result |
+|------|-------------|--------|
+| `UpsertAsync()` (`Upsert`) | none | Creates or updates |
+| `UpsertAsync(UpsertConflictResolution.PreventUpdate)` | `If-None-Match: *` | Creates; 412 Precondition Failed if the record exists |
+| `UpdateAsync()` | `If-Match: *` | Updates; 404 Not Found if the record does not exist |
+| `WithETag(etag).UpdateAsync()` | `If-Match: <etag>` | Updates only if the record still has that ETag; 412 otherwise |
+| `DeleteAsync(etag)` | `If-Match: <etag>` | Deletes only if the record still has that ETag; 412 otherwise |
 
 `UpsertAsync` returns a `DataverseUpsertResult<T>`:
 
@@ -65,12 +67,14 @@ Use it when a record must not be overwritten, for example when importing records
 
 ## Update only
 
+`UpdateAsync` always sends `If-Match`, so it never creates a record:
+
 ```csharp
 try
 {
     await client.Entity<Account>(accountId)
         .Set(a => a.Revenue, 2_000_000m)
-        .UpsertAsync(UpsertConflictResolution.PreventCreate);
+        .UpdateAsync();
 }
 catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
 {
@@ -78,11 +82,9 @@ catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
 }
 ```
 
-This is what `UpdateAsync` does as well: it always sends `If-Match` and never creates a record.
-
 ## Optimistic concurrency
 
-Read the record with its ETag, then make the write conditional on it:
+Read the record with its ETag, then make the update conditional on it:
 
 ```csharp
 var current = await client.Entity<Account>(accountId).RetrieveWithMetadataAsync();
@@ -92,7 +94,7 @@ try
     await client.Entity<Account>(accountId)
         .WithETag(current.ETag!)
         .Set(a => a.Revenue, current.Entity!.Revenue + 500_000m)
-        .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+        .UpdateAsync();
 }
 catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed)
 {
@@ -100,8 +102,20 @@ catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.Precondition
 }
 ```
 
-`UpdateAsync` sends the ETag from `WithETag` in the same way. `IfUnmodifiedSince` without `WithETag` throws
-`InvalidOperationException` before anything is sent.
+`WithETag` rejects a null, empty or whitespace ETag with `ArgumentException`: an update without the condition would
+overwrite the change it is meant to detect. Of the writes, only an update takes an ETag. An upsert creates the record
+when the version does not match, so `UpsertAsync` and `ToUpsertRequest` throw `InvalidOperationException`, before
+anything is sent, when `WithETag` was called.
+
+A delete takes the ETag directly, since it has no write stage. It deletes nothing, with 412, when the record has
+changed since it was read; a blank ETag throws `ArgumentException`, as for `WithETag`:
+
+```csharp
+await client.Entity<Account>(accountId).DeleteAsync(current.ETag!);
+
+// In a batch, the request keeps the condition
+batch.Add(client.Entity<Account>(accountId).ToDeleteRequest(current.ETag!));
+```
 
 A retry loop for conflicts reads the record again on every attempt:
 
@@ -129,13 +143,14 @@ for (var attempt = 1; ; attempt++)
 ## Read-only columns
 
 `SetFrom` leaves out properties marked `[DataverseReadOnly]` according to what the operation can do. `PreventUpdate`
-can only create, so it leaves out properties marked for `Create`. Every other strategy can update an existing record,
-so it leaves out properties marked for `Create` or `Update`; a create-only default such as `statecode = 0` is never
+can only create, so it leaves out properties marked for `Create`. The default upsert and `UpdateAsync` can update an
+existing record, so they leave out properties marked for `Create` or `Update`; a create-only default such as `statecode = 0` is never
 written over an existing record. See [SetFrom](SETFROM.md).
 
 ## In a batch
 
-`ToUpsertRequest(resolution)` builds the same request without sending it, for `BatchBuilder.Add`:
+`ToUpsertRequest(resolution)` and `ToUpdateRequest()` build the same requests without sending them, for
+`BatchBuilder.Add`:
 
 ```csharp
 var batch = client.Batch();

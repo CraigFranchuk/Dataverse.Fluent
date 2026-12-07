@@ -47,8 +47,15 @@ internal class FetchXmlExecutor<T>
     /// attributes, and when <c>@Microsoft.Dynamics.CRM.morerecords</c> is true, the <c>pagingcookie</c>
     /// attribute of the returned <c>@Microsoft.Dynamics.CRM.fetchxmlpagingcookie</c> element is
     /// URL-decoded twice and set as the next request's <c>paging-cookie</c>. When no cookie is returned,
-    /// paging falls back to simple page numbers. Queries with <c>top</c>, an explicit <c>page</c>, or
-    /// <c>aggregate="true"</c> are executed as a single request.
+    /// paging falls back to simple page numbers. Queries with <c>top</c> or an explicit <c>page</c> are executed as a
+    /// single request.
+    /// <para>
+    /// An aggregate (<c>aggregate="true"</c>) is paged too, by page number alone. Measured on 2026-12-02 (#110): an
+    /// aggregate with more than 5,000 groups returns 5,000 rows with <c>morerecords</c>, page 2 by number returns the rest
+    /// (7,552 groups as 5,000 and 2,552, all distinct, with or without an <c>order</c>), and the cookie it returns holds no
+    /// position (<c>last="1" first="1"</c>), so it is not sent. Dataverse refuses an aggregate over more than 50,000 rows
+    /// outright.
+    /// </para>
     /// </remarks>
     public async IAsyncEnumerable<T> StreamAsync(
         string fetchXml,
@@ -64,7 +71,7 @@ internal class FetchXmlExecutor<T>
 
         if (!SupportsAutoPaging(fetch))
         {
-            var single = await ExecuteSinglePageAsync(fetch, headers, ct).ConfigureAwait(false);
+            var single = await ExecuteSinglePageAsync(fetch, headers, nextPage: false, ct).ConfigureAwait(false);
             foreach (var entity in single.GetItems())
             {
                 yield return entity;
@@ -79,12 +86,13 @@ internal class FetchXmlExecutor<T>
         }
 
         var page = 1;
+        var cookies = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             fetch.SetAttributeValue("page", page);
 
-            var response = await ExecuteSinglePageAsync(fetch, headers, ct).ConfigureAwait(false);
+            var response = await ExecuteSinglePageAsync(fetch, headers, nextPage: page > 1, ct).ConfigureAwait(false);
             var entities = response.GetItems();
             foreach (var entity in entities)
             {
@@ -97,19 +105,29 @@ internal class FetchXmlExecutor<T>
                 yield break;
             }
 
-            // Without a cookie Dataverse falls back to simple paging (page numbers only).
-            fetch.SetAttributeValue("paging-cookie", ExtractPagingCookie(response.FetchXmlPagingCookie));
+            // Without a cookie Dataverse falls back to simple paging (page numbers only). An aggregate's cookie holds no
+            // position, so an aggregate is always paged by number.
+            var cookie = IsAggregate(fetch) ? null : ExtractPagingCookie(response.FetchXmlPagingCookie);
+
+            // A server that hands back a cookie already used would otherwise page forever, as a repeated next link would.
+            if (cookie is not null && !cookies.Add(cookie))
+            {
+                throw new InvalidOperationException(
+                    $"Dataverse returned a FetchXML paging cookie that was already used, on page {page}; paging stopped to avoid an infinite loop.");
+            }
+
+            fetch.SetAttributeValue("paging-cookie", cookie);
             page++;
         }
     }
 
+    // A query with top is one request: Dataverse rejects a top above 5,000. One with an explicit page is the caller's own
+    // paging.
     private static bool SupportsAutoPaging(XElement fetch)
-    {
-        if (fetch.Attribute("top") is not null || fetch.Attribute("page") is not null)
-            return false;
+        => fetch.Attribute("top") is null && fetch.Attribute("page") is null;
 
-        return !string.Equals((string?)fetch.Attribute("aggregate"), "true", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsAggregate(XElement fetch)
+        => string.Equals((string?)fetch.Attribute("aggregate"), "true", StringComparison.OrdinalIgnoreCase);
 
     // The annotation value is an XML element such as
     //   <cookie pagenumber="2" pagingcookie="%253ccookie%2520page..." istracking="False" />
@@ -135,12 +153,32 @@ internal class FetchXmlExecutor<T>
         };
     }
 
-    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, CancellationToken ct)
+    // Writes the query on one line with every tab and line break in a value as a character reference. XElement.ToString
+    // writes a carriage return in an element's text as it is, and the parser that reads the query then drops it or
+    // turns it into a line feed, so a <value> of "a\r\nb" would arrive as "a\nb".
+    internal static string Serialize(XElement fetch)
     {
-        var encodedFetchXml = Uri.EscapeDataString(fetch.ToString(SaveOptions.DisableFormatting));
+        var text = new System.Text.StringBuilder();
+        var settings = new System.Xml.XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            NewLineHandling = System.Xml.NewLineHandling.Entitize,
+        };
+        using (var writer = System.Xml.XmlWriter.Create(text, settings))
+        {
+            fetch.WriteTo(writer);
+        }
+
+        return text.ToString();
+    }
+
+    // A page after the first holds the paging cookie, so it may be longer than the first (see RequestSender).
+    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, bool nextPage, CancellationToken ct)
+    {
+        var encodedFetchXml = Uri.EscapeDataString(Serialize(fetch));
         var url = $"{ODataPropertyNameCache.GetEntitySetName<T>()}?fetchXml={encodedFetchXml}";
 
-        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, ct).ConfigureAwait(false)
+        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
             ?? new ODataCollectionResponse<T>();
     }
 }

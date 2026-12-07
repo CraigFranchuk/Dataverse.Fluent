@@ -18,7 +18,7 @@ namespace Dataverse.Fluent.Builders;
 /// <typeparam name="T">The POCO type for the entity. Use [JsonPropertyName("logicalname")] attributes for mapping.</typeparam>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// Terminal methods (e.g., <see cref="RetrieveAsync"/>, <see cref="DeleteAsync"/>,
+/// Terminal methods (e.g., <see cref="RetrieveAsync"/>, <see cref="DeleteAsync(CancellationToken)"/>,
 /// <see cref="EntityWriteBuilder{T}.CreateAsync"/>) mark the operation as consumed; subsequent calls on any stage
 /// throw <see cref="InvalidOperationException"/>. Repeated read (or write) calls on the same
 /// <see cref="EntityBuilder{T}"/> configure the same read (or write) stage.
@@ -74,10 +74,14 @@ public sealed class EntityBuilder<T>
     }
 
     /// <summary>
-    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error").
+    /// Adds a custom Prefer header value (e.g., "odata.continue-on-error"). An <c>odata.include-annotations</c> value
+    /// is merged with the annotations the library requests.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="preferValue"/> is blank, or sets <c>return</c>: use
+    /// <c>ReturnRepresentation()</c> or <c>ReturnMinimal()</c>.</exception>
     public EntityBuilder<T> WithPrefer(string preferValue)
     {
+        PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal()");
         _request.Prefer.Add(preferValue);
         return this;
     }
@@ -96,8 +100,8 @@ public sealed class EntityBuilder<T>
     /// <inheritdoc cref="EntityReadBuilder{T}.Expand(string)"/>
     public EntityReadBuilder<T> Expand(string expand) => Read.Expand(expand);
 
-    /// <inheritdoc cref="EntityReadBuilder{T}.Expand{TRelated}(string, Action{ExpandBuilder{T, TRelated}}?)"/>
-    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    /// <inheritdoc cref="EntityReadBuilder{T}.Expand{TRelated}(string, Action{CollectionExpandBuilder{TRelated}}?)"/>
+    public EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigationProperty, configure);
 
     /// <inheritdoc cref="EntityReadBuilder{T}.IncludeFormattedValues(bool)"/>
@@ -105,16 +109,19 @@ public sealed class EntityBuilder<T>
 
     /// <summary>
     /// Adds an $expand clause for a single-valued navigation property of the model, such as
-    /// <c>x =&gt; x.PrimaryContact</c>. The name of the relationship is the one the property is mapped to.
+    /// <c>x =&gt; x.PrimaryContact</c>. The name of the relationship is the one the property is mapped to. Dataverse takes
+    /// only $select, $filter and a nested $expand on it.
     /// </summary>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, TRelated?>> navigation, Action<ExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigation, configure);
 
     /// <summary>
     /// Adds an $expand clause for a collection-valued navigation property of the model, such as
     /// <c>x =&gt; x.Contacts</c>. The name of the relationship is the one the property is mapped to.
     /// </summary>
-    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<ExpandBuilder<T, TRelated>>? configure = null)
+    // When a configure lambda compiles for both overloads, this one is meant: see NavigationPropertyReader.ReadSingle.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public EntityReadBuilder<T> Expand<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, Action<CollectionExpandBuilder<TRelated>>? configure = null)
         => Read.Expand(navigation, configure);
 
     /// <inheritdoc cref="EntityReadBuilder{T}.RetrieveAsync(CancellationToken)"/>
@@ -165,7 +172,7 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) => Write.SetFrom(entity, exclude);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, Expression{Func{T, object}}[])"/>
-    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object>>[] exclude)
+    public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object?>>[] exclude)
         => Write.SetFromExcept(entity, exclude);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.ReturnRepresentation(bool)"/>
@@ -181,36 +188,71 @@ public sealed class EntityBuilder<T>
     // ────────── Delete ──────────
 
     /// <summary>
-    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>.
+    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>,
+    /// whatever its version.
     /// </summary>
-    public async Task DeleteAsync(CancellationToken ct = default)
+    /// <remarks>
+    /// A record that is already gone is a success: when Dataverse answers 404 "does not exist", the call completes
+    /// without an exception. A delete is also sent again after a transient failure (a 5xx, a timeout), as a read is.
+    /// A 404 for any other reason, such as an entity set that does not exist, throws
+    /// <see cref="Models.DataverseException"/>.
+    /// </remarks>
+    public Task DeleteAsync(CancellationToken ct = default) => SendDeleteAsync(null, ct);
+
+    /// <summary>
+    /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/> only if
+    /// it has not changed since <paramref name="etag"/> was read: the ETag is sent as <c>If-Match</c>, and Dataverse
+    /// answers 412 Precondition Failed, deleting nothing, when the record has changed.
+    /// </summary>
+    /// <remarks>A record that is already gone is a success, as for <see cref="DeleteAsync(CancellationToken)"/>.</remarks>
+    /// <param name="etag">The ETag from a previous retrieve: <c>RetrieveWithMetadataAsync().ETag</c>, or a property
+    /// mapped to <c>@odata.etag</c>.</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <exception cref="ArgumentException"><paramref name="etag"/> is null, empty or whitespace. A delete without the
+    /// condition would remove a record changed since it was read.</exception>
+    public Task DeleteAsync(string etag, CancellationToken ct = default)
     {
-        _request.ThrowIfAlreadyExecuted();
-        using var response = await RequestSender.SendAsync(_request.Client, BuildDeleteRequest(), ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(etag);
+        return SendDeleteAsync(etag, ct);
     }
 
     /// <summary>
-    /// Builds the request <see cref="DeleteAsync"/> would send, without sending it, so it can be queued in a
-    /// batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
+    /// Builds the request <see cref="DeleteAsync(CancellationToken)"/> would send, without sending it, so it can be
+    /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    public DataverseRequest ToDeleteRequest()
+    public DataverseRequest ToDeleteRequest() => BuildDeleteRequestOnce(null);
+
+    /// <summary>
+    /// Builds the request <see cref="DeleteAsync(string, CancellationToken)"/> would send, without sending it, so it
+    /// can be queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
+    /// </summary>
+    /// <param name="etag">The ETag the record must still have.</param>
+    /// <exception cref="ArgumentException"><paramref name="etag"/> is null, empty or whitespace.</exception>
+    public DataverseRequest ToDeleteRequest(string etag)
     {
-        _request.ThrowIfAlreadyExecuted();
-        return BuildDeleteRequest();
+        ArgumentException.ThrowIfNullOrWhiteSpace(etag);
+        return BuildDeleteRequestOnce(etag);
     }
 
-    private DataverseRequest BuildDeleteRequest()
+    private async Task SendDeleteAsync(string? etag, CancellationToken ct)
     {
-        var request = new DataverseRequest(HttpMethod.Delete, _request.BuildPath(requireKey: true));
+        var request = BuildDeleteRequestOnce(etag);
+        await RequestSender.DeleteRecordAsync(_request.Client, request, ct).ConfigureAwait(false);
+    }
 
-        // The If-Match/Prefer values set on this stage (WithPrefer) apply to the delete as well.
-        var headers = _request.BuildHeaders();
-        if (headers != null)
+    private DataverseRequest BuildDeleteRequestOnce(string? etag)
+    {
+        _request.ThrowIfAlreadyExecuted();
+
+        // The Prefer values given with WithPrefer, and If-Match when the delete is conditional on an ETag.
+        var request = new DataverseRequest(HttpMethod.Delete, _request.BuildPath(requireKey: true));
+        if (_request.BuildHeaders(ifMatch: etag) is { } headers)
         {
             foreach (var header in headers)
                 request.Headers[header.Key] = header.Value;
         }
 
+        _request.MarkExecuted();
         return request;
     }
 }

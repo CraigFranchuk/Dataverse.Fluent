@@ -61,17 +61,17 @@ public sealed record DataverseReference
 
     /// <summary>
     /// Creates a reference to a record of the table mapped to <typeparamref name="T"/>, whose logical name comes
-    /// from <see cref="DataverseEntityAttribute"/> or a registered <see cref="IDataverseNameResolver"/>.
+    /// from <see cref="DataverseEntityAttribute"/>.
     /// </summary>
     /// <typeparam name="T">The POCO type of the target table.</typeparam>
     /// <param name="id">The record's ID.</param>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> has no logical name mapping.</exception>
     public static DataverseReference To<T>(Guid id)
     {
-        var logicalName = DataverseTypeMapping.ResolveEntityLogicalName(typeof(T))
+        var logicalName = AttributeNameResolver.ResolveEntityLogicalName(typeof(T))
             ?? throw new InvalidOperationException(
                 $"Type '{typeof(T).Name}' has no logical name. Apply [DataverseEntity(\"logicalname\", \"entityset\")], " +
-                "register an IDataverseNameResolver, or use new DataverseReference(\"logicalname\", id).");
+                "or use new DataverseReference(\"logicalname\", id).");
         return new DataverseReference(logicalName, id);
     }
 

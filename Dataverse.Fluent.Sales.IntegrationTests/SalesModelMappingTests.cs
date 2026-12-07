@@ -28,8 +28,11 @@ public class SalesModelMappingTests(DataverseTestFixture fixture)
         // of every mapped column (see Dataverse.Fluent.Schema).
         // The enums list the options Dynamics 365 Sales ships. An environment may add its own (DVS015, info), which is
         // not a fault of the model; an enum member that is not an option (DVS014) still fails.
+        // A column that can be updated but not set on create (DVS042, info), such as invoice.totalamount, has no fix: no
+        // marker leaves a property out of creates only, and the model must still write it on update.
         var options = new SchemaValidationOptions();
         options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+        options.IgnoreCodes.Add(SchemaCodes.NotSetOnCreate);
 
         var report = await DataverseSchemaValidator.ValidateAsync(fixture.Client.Transport, [model], options, Ct);
 
@@ -89,6 +92,58 @@ public class SalesModelMappingTests(DataverseTestFixture fixture)
 
         var linked = await fixture.Client.Entity<Contact>(contactId).Select(c => c.ParentCustomerId).RetrieveAsync(Ct);
         Assert.Equal(new DataverseReference("account", account.Id.Value), linked!.ParentCustomerId);
+    }
+
+    // ───────── A partial read written back ─────────
+
+    [Fact]
+    public async Task ARecordReadWithoutItsNames_WrittenBack_KeepsThem()
+    {
+        // Until #177 the names were string.Empty by default, so SetFrom wrote "firstname":"","lastname":"" over the
+        // stored names of a contact read with a $select that left them out. Created records are deleted by the fixture.
+        var lastName = $"Partial {Guid.NewGuid():N}";
+        var created = await fixture.Client.Entity<Contact>()
+            .SetFrom(new Contact { FirstName = "Read", LastName = lastName, JobTitle = "CTO" })
+            .CreateAsync(Ct);
+        var id = created.Id!.Value;
+
+        var contact = (await fixture.Client.Entity<Contact>(id).Select(c => new { c.ContactId, c.JobTitle }).RetrieveAsync(Ct))!;
+        contact.JobTitle = "CEO";
+        await fixture.Client.Entity<Contact>(id).SetFrom(contact).UpdateAsync(Ct);
+
+        var stored = (await fixture.Client.Entity<Contact>(id).Select(c => new { c.FirstName, c.LastName, c.JobTitle }).RetrieveAsync(Ct))!;
+        Assert.Equal("Read", stored.FirstName);
+        Assert.Equal(lastName, stored.LastName);
+        Assert.Equal("CEO", stored.JobTitle);
+    }
+
+    // ───────── State and status reason ─────────
+
+    [Fact]
+    public async Task AStatusReasonSetOnAModel_IsWritten_AndARecordWithItsStateCanBeWrittenBack()
+    {
+        // Until #182 SetFrom never wrote StatusCode, so this lead was created as New. Created records are deleted by the
+        // fixture.
+        var created = await fixture.Client.Entity<Lead>()
+            .SetFrom(new Lead { Subject = $"Status {Guid.NewGuid():N}", LastName = "Status", StatusCode = LeadStatus.Contacted })
+            .CreateAsync(Ct);
+        var id = created.Id!.Value;
+
+        var lead = (await fixture.Client.Entity<Lead>(id).RetrieveAsync(Ct))!;
+        Assert.Equal(LeadState.Open, lead.StateCode);
+        Assert.Equal(LeadStatus.Contacted, lead.StatusCode);
+
+        // Written back with a status reason of the same state; the state is not sent.
+        lead.StatusCode = LeadStatus.New;
+        await fixture.Client.Entity<Lead>(id).SetFrom(lead).UpdateAsync(Ct);
+
+        var stored = (await fixture.Client.Entity<Lead>(id).Select(l => new { l.StateCode, l.StatusCode }).RetrieveAsync(Ct))!;
+        Assert.Equal(LeadState.Open, stored.StateCode);
+        Assert.Equal(LeadStatus.New, stored.StatusCode);
+
+        var partial = (await fixture.Client.Entity<Lead>(id).Select(l => l.Subject).RetrieveAsync(Ct))!;
+        Assert.Null(partial.StateCode);
+        Assert.Null(partial.StatusCode);
     }
 
     // ───────── Date-only columns ─────────

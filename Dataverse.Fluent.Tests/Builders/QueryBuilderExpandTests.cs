@@ -27,7 +27,7 @@ public class QueryBuilderExpandTests
 
         var result = await client.Query<TestAccount>()
             .Expand("contact_customer_accounts")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -45,7 +45,7 @@ public class QueryBuilderExpandTests
 
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -68,7 +68,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Select(c => new { c.FirstName, c.LastName }))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -91,7 +91,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Select("firstname", "lastname"))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -115,7 +115,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Where(c => c.StateCode == 0))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -138,7 +138,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Where("statecode eq 0"))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -162,7 +162,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .OrderBy(c => c.LastName))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -186,7 +186,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .OrderBy(c => c.FirstName, descending: true))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -208,7 +208,7 @@ public class QueryBuilderExpandTests
 
         var result = await client.Query<TestAccount>()
             .Expand<TestContact>("contact_customer_accounts", e => e.Top(5))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -238,7 +238,7 @@ public class QueryBuilderExpandTests
                 .Where(c => c.StateCode == 0)
                 .OrderBy(c => c.LastName)
                 .Top(10))
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -261,7 +261,7 @@ public class QueryBuilderExpandTests
         var result = await client.Query<TestAccount>()
             .Expand("contact_customer_accounts")
             .Expand("opportunity_customer_accounts")
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
@@ -290,7 +290,7 @@ public class QueryBuilderExpandTests
             .Expand<TestContact>("contact_customer_accounts", e => e
                 .Select(c => new { c.FirstName, c.LastName }))
             .Top(5)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

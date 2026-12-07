@@ -5,8 +5,8 @@ using Dataverse.Fluent.Models;
 namespace Dataverse.Fluent.IntegrationTests;
 
 /// <summary>
-/// Integration tests for upsert conflict resolution functionality.
-/// Tests the four conflict resolution strategies: Upsert, PreventUpdate, PreventCreate, and IfUnmodifiedSince.
+/// Integration tests for what a write does when the record does or does not exist: the two upsert strategies
+/// (Upsert and PreventUpdate), and an update that must not create a record or must match an ETag.
 /// </summary>
 [Collection("Dataverse Integration Tests")]
 public class UpsertConflictResolutionTests : IAsyncDisposable
@@ -30,7 +30,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1000000)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(created.AccountId);
 
@@ -40,7 +40,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .WithId(created.AccountId)
             .Set(x => x.Revenue, updatedRevenue)
             .ReturnRepresentation()
-            .UpsertAsync()).Entity;
+            .UpsertAsync(ct: TestContext.Current.CancellationToken)).Entity;
 
         // Assert
         Assert.NotNull(upserted);
@@ -55,15 +55,13 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
         var newAccountId = Guid.NewGuid();
         var accountName = $"Upsert Test - Create {Guid.NewGuid()}";
 
-        // Act: Upsert a non-existing record using PreventUpdate strategy
-        // Note: Standard Upsert (If-Match:*) requires the record to exist
-        // To create a new record with a specific ID, use PreventUpdate (If-None-Match:*)
+        // Act: the default upsert sends no conditional header, so it creates a record that does not exist.
         var upserted = (await _fixture.Client.Entity<Account>()
             .WithId(newAccountId)
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1500000)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventUpdate)).Entity;
+            .UpsertAsync(ct: TestContext.Current.CancellationToken)).Entity;
 
         // Assert
         Assert.NotNull(upserted);
@@ -90,7 +88,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1000000)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventUpdate)).Entity;
+            .UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken)).Entity;
 
         // Assert
         Assert.NotNull(created);
@@ -108,7 +106,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1000000)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(existing.AccountId);
 
@@ -119,7 +117,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
                 .WithId(existing.AccountId)
                 .Set(x => x.Revenue, 2000000)
                 .ReturnRepresentation()
-                .UpsertAsync(UpsertConflictResolution.PreventUpdate);
+                .UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken);
         });
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
@@ -127,35 +125,36 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
         // Verify the original record wasn't modified
         var retrieved = await _fixture.Client.Entity<Account>()
             .WithId(existing.AccountId)
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
         
+        Assert.NotNull(retrieved);
         Assert.Equal(1000000m, retrieved.Revenue);
     }
 
     #endregion
 
-    #region PreventCreate (Update Only) Tests
+    #region Update Only Tests
 
     [Fact]
-    public async Task UpsertAsync_PreventCreate_WithExistingRecord_UpdatesSuccessfully()
+    public async Task UpdateAsync_WithExistingRecord_UpdatesSuccessfully()
     {
         // Arrange: Create an account first
-        var accountName = $"PreventCreate Test - Update {Guid.NewGuid()}";
+        var accountName = $"Update Only Test - Update {Guid.NewGuid()}";
         var existing = (await _fixture.Client.Entity<Account>()
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1000000)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(existing.AccountId);
 
-        // Act: Update with PreventCreate
+        // Act
         var updatedRevenue = 3000000m;
-        var updated = (await _fixture.Client.Entity<Account>()
+        var updated = await _fixture.Client.Entity<Account>()
             .WithId(existing.AccountId)
             .Set(x => x.Revenue, updatedRevenue)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventCreate)).Entity;
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(updated);
@@ -164,55 +163,31 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UpsertAsync_PreventCreate_WithNonExistingRecord_ThrowsNotFound()
+    public async Task UpdateAsync_WithNonExistingRecord_ThrowsNotFound()
     {
         var nonExistentId = Guid.NewGuid();
 
-        // PreventCreate sends If-Match: *, which Dataverse rejects with 404 when the record does not exist.
+        // UpdateAsync sends If-Match: *, which Dataverse rejects with 404 when the record does not exist.
         var exception = await Assert.ThrowsAsync<DataverseException>(async () =>
         {
             await _fixture.Client.Entity<Account>()
                 .WithId(nonExistentId)
                 .Set(x => x.Name, "Should Not Create")
                 .ReturnRepresentation()
-                .UpsertAsync(UpsertConflictResolution.PreventCreate);
+                .UpdateAsync(TestContext.Current.CancellationToken);
         });
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
 
         // And nothing was created.
         var retrieve = await Assert.ThrowsAsync<DataverseException>(() =>
-            _fixture.Client.Entity<Account>(nonExistentId).RetrieveAsync());
+            _fixture.Client.Entity<Account>(nonExistentId).RetrieveAsync(TestContext.Current.CancellationToken));
         Assert.Equal(HttpStatusCode.NotFound, retrieve.StatusCode);
     }
 
     #endregion
 
-    #region Optimistic Concurrency (IfUnmodifiedSince) Tests
-
-    [Fact]
-    public async Task UpsertAsync_IfUnmodifiedSince_WithoutETag_ThrowsInvalidOperation()
-    {
-        // Arrange: Create an account
-        var accountName = $"OptimisticConcurrency Test - No ETag {Guid.NewGuid()}";
-        var existing = (await _fixture.Client.Entity<Account>()
-            .Set(x => x.Name, accountName)
-            .ReturnRepresentation()
-            .CreateAsync()).Entity!;
-
-        _createdAccountIds.Add(existing.AccountId);
-
-        // Act & Assert: Try to use IfUnmodifiedSince without ETag
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await _fixture.Client.Entity<Account>()
-                .WithId(existing.AccountId)
-                .Set(x => x.Revenue, 1000000)
-                .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
-        });
-
-        Assert.Contains("ETag", exception.Message);
-    }
+    #region Optimistic Concurrency (ETag) Tests
 
     // Creates an account and returns its ID and current ETag.
     private async Task<(Guid Id, string ETag)> CreateAccountWithETagAsync(string scenario, decimal revenue)
@@ -238,48 +213,32 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
         => (await _fixture.Client.Entity<Account>(id).Select(x => x.Revenue).RetrieveAsync())!.Revenue;
 
     [Fact]
-    public async Task UpsertAsync_IfUnmodifiedSince_WithValidETag_UpdatesSuccessfully()
+    public async Task UpdateAsync_WithCurrentETag_UpdatesSuccessfully()
     {
         var (id, etag) = await CreateAccountWithETagAsync("ETag Valid", 1000000m);
 
         await _fixture.Client.Entity<Account>(id)
             .WithETag(etag)
             .Set(x => x.Revenue, 2000000m)
-            .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2000000m, await GetRevenueAsync(id));
         Assert.NotEqual(etag, await GetETagAsync(id)); // the write produced a new version
     }
 
     [Fact]
-    public async Task UpsertAsync_IfUnmodifiedSince_WithStaleETag_ThrowsPreconditionFailed()
-    {
-        var (id, staleETag) = await CreateAccountWithETagAsync("ETag Stale", 1000000m);
-
-        // Someone else modifies the record, so the ETag read above is now stale.
-        await _fixture.Client.Entity<Account>(id).Set(x => x.Revenue, 1500000m).UpdateAsync();
-
-        var exception = await Assert.ThrowsAsync<DataverseException>(() =>
-            _fixture.Client.Entity<Account>(id)
-                .WithETag(staleETag)
-                .Set(x => x.Revenue, 9999999m)
-                .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince));
-
-        Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
-        Assert.Equal(1500000m, await GetRevenueAsync(id)); // the stale write was not applied
-    }
-
-    [Fact]
     public async Task UpdateAsync_WithStaleETag_ThrowsPreconditionFailed()
     {
         var (id, staleETag) = await CreateAccountWithETagAsync("ETag Stale Update", 1000000m);
-        await _fixture.Client.Entity<Account>(id).Set(x => x.Revenue, 1500000m).UpdateAsync();
+
+        // Someone else modifies the record, so the ETag read above is now stale.
+        await _fixture.Client.Entity<Account>(id).Set(x => x.Revenue, 1500000m).UpdateAsync(TestContext.Current.CancellationToken);
 
         var exception = await Assert.ThrowsAsync<DataverseException>(() =>
             _fixture.Client.Entity<Account>(id)
                 .WithETag(staleETag)
                 .Set(x => x.Revenue, 9999999m)
-                .UpdateAsync());
+                .UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Equal(1500000m, await GetRevenueAsync(id));
@@ -300,18 +259,19 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .Set(x => x.Name, accountName)
             .Set(x => x.Revenue, 1000000)
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(created.AccountId);
         Assert.Equal(1000000m, created.Revenue);
 
-        // Step 2: Update with PreventCreate (ensure exists - should succeed)
-        var updated = (await _fixture.Client.Entity<Account>()
+        // Step 2: Update only (the record exists, so it succeeds)
+        var updated = await _fixture.Client.Entity<Account>()
             .WithId(created.AccountId)
             .Set(x => x.Revenue, 2000000)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventCreate)).Entity;
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
+        Assert.NotNull(updated);
         Assert.Equal(2000000m, updated.Revenue);
 
         // Step 3: Standard upsert (works for existing record)
@@ -319,8 +279,9 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .WithId(created.AccountId)
             .Set(x => x.Revenue, 3000000)
             .ReturnRepresentation()
-            .UpsertAsync()).Entity; // Default strategy
+            .UpsertAsync(ct: TestContext.Current.CancellationToken)).Entity; // Default strategy
 
+        Assert.NotNull(upserted);
         Assert.Equal(3000000m, upserted.Revenue);
         
         // Note: PreventUpdate behavior on existing records is tested separately in
@@ -329,7 +290,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UpsertAsync_ConcurrentModification_SimulatedConflict()
+    public async Task UpdateAsync_ConcurrentModification_SimulatedConflict()
     {
         // Two writers read the same version; only the first write succeeds.
         var (id, etag) = await CreateAccountWithETagAsync("ETag Concurrent", 1000000m);
@@ -337,23 +298,23 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
         await _fixture.Client.Entity<Account>(id)
             .WithETag(etag)
             .Set(x => x.Revenue, 2000000m)
-            .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
         var exception = await Assert.ThrowsAsync<DataverseException>(() =>
             _fixture.Client.Entity<Account>(id)
                 .WithETag(etag)
                 .Set(x => x.Revenue, 3000000m)
-                .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince));
+                .UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, exception.StatusCode);
         Assert.Equal(2000000m, await GetRevenueAsync(id));
     }
 
     [Fact]
-    public async Task UpsertAsync_RetryPattern_WithOptimisticConcurrency()
+    public async Task UpdateAsync_RetryPattern_WithOptimisticConcurrency()
     {
         var (id, etag) = await CreateAccountWithETagAsync("ETag Retry", 1000000m);
-        await _fixture.Client.Entity<Account>(id).Set(x => x.Revenue, 1500000m).UpdateAsync(); // concurrent change
+        await _fixture.Client.Entity<Account>(id).Set(x => x.Revenue, 1500000m).UpdateAsync(TestContext.Current.CancellationToken); // concurrent change
 
         // Read-modify-write loop: on 412, re-read the current version and try again.
         var attempts = 0;
@@ -365,7 +326,7 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
                 await _fixture.Client.Entity<Account>(id)
                     .WithETag(etag)
                     .Set(x => x.Revenue, 2500000m)
-                    .UpsertAsync(UpsertConflictResolution.IfUnmodifiedSince);
+                    .UpdateAsync(TestContext.Current.CancellationToken);
                 break;
             }
             catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed && attempts < 3)
@@ -400,8 +361,9 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
             .WithId(newId)
             .SetFrom(accountData)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventUpdate)).Entity;
+            .UpsertAsync(UpsertConflictResolution.PreventUpdate, TestContext.Current.CancellationToken)).Entity;
 
+        Assert.NotNull(created);
         _createdAccountIds.Add(created.AccountId);
 
         // Assert
@@ -409,14 +371,15 @@ public class UpsertConflictResolutionTests : IAsyncDisposable
         Assert.Equal(accountData.Name, created.Name);
         Assert.Equal(accountData.Revenue, created.Revenue);
 
-        // Now update with PreventCreate
+        // Now update only
         accountData.Revenue = 3000000;
-        var updated = (await _fixture.Client.Entity<Account>()
+        var updated = await _fixture.Client.Entity<Account>()
             .WithId(created.AccountId)
             .SetFrom(accountData)
             .ReturnRepresentation()
-            .UpsertAsync(UpsertConflictResolution.PreventCreate)).Entity;
+            .UpdateAsync(TestContext.Current.CancellationToken);
 
+        Assert.NotNull(updated);
         Assert.Equal(3000000m, updated.Revenue);
     }
 

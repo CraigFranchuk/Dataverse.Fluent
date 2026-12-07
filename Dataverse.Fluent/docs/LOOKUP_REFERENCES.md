@@ -72,7 +72,9 @@ if (contact.ParentCustomerId?.LogicalName == "account") { /* ... */ }
 - **Reads:** the ID comes from `_parentcustomerid_value`, and the table from its
   `Microsoft.Dynamics.CRM.lookuplogicalname` annotation. Queries, retrieves, FetchXML, delta queries, batch retrieves
   and writes that return the record request that annotation automatically when the type, or a related record it
-  expands, has a polymorphic lookup. A retrieved record can therefore be written back unchanged.
+  expands, has a polymorphic lookup. A retrieved record can therefore be written back unchanged. The two values fill
+  the property through its `set` or `init` accessor, so a positional record works; a property set only by a
+  constructor, with neither accessor, cannot be read and throws `InvalidOperationException`.
 - **Filters** use the ID: `Where(c => c.ParentCustomerId!.Id == accountId)` becomes
   `_parentcustomerid_value eq '...'`, and `c.ParentCustomerId == null` tests for no value. OData cannot filter on
   the table of a lookup, so a filter on `LogicalName` throws `NotSupportedException`.
@@ -158,8 +160,8 @@ place correctly, and rejects a key it cannot send before any request is made:
 
 | Used in | Works | Rejected with `ArgumentException` |
 |---------|-------|----------------------------------|
-| A bind (`SetLookupByAlternateKey`): the key is written as is | spaces, `'`, `&`, `+`, `%`, Unicode, most punctuation | `/`, `\`, `#`, `?` |
-| Addressing a record (`UsingAlternateKey`, `Associate().From(...)`): the key is in the URL | everything else, including spaces, `'`, `#`, `%`, `:`, `*`, Unicode. Keys with `&`, `?` or `+` are sent inside a `$batch`, because IIS rejects them in a URL path | `/`, `\` |
+| A bind (`SetLookupByAlternateKey`) or the record linked by `Associate()...To(key...).AssociateAsync()`: the key is in the JSON body, written as is | spaces, `'`, `&`, `+`, `%`, Unicode, most punctuation | `/`, `\`, `#`, `?` |
+| Addressing a record (`UsingAlternateKey`, `Associate().From(...)`, the record unlinked by `DisassociateAsync`): the key is in the URL | everything else, including spaces, `'`, `#`, `%`, `:`, `*`, Unicode. Keys with `&`, `?` or `+` are sent inside a `$batch`, because IIS rejects them in a URL path | `/`, `\` |
 
 A record whose key contains a rejected character can still be reached by its ID, or found with a filter.
 

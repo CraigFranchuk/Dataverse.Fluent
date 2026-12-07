@@ -2,10 +2,21 @@ namespace Dataverse.Fluent.Schema;
 
 /// <summary>
 /// The codes of the findings <see cref="DataverseSchemaValidator"/> reports. Pass one to
-/// <see cref="SchemaValidationOptions.IgnoreCodes"/> to leave those findings out.
+/// <see cref="SchemaValidationOptions.IgnoreCodes"/> to leave those findings out everywhere, or to
+/// <see cref="SchemaValidationOptions.Ignore"/> to leave them out for one model or property.
 /// </summary>
 public static class SchemaCodes
 {
+    // Read from the constants below, so a new code needs no change here.
+    private static readonly HashSet<string> Known = new(
+        typeof(SchemaCodes).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!),
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether <paramref name="code"/> is one of the codes, ignoring case.</summary>
+    internal static bool IsKnown(string code) => code is not null && Known.Contains(code);
+
     /// <summary>DVS001 (error): the model's table does not exist, or no table has its entity set.</summary>
     public const string TableNotFound = "DVS001";
 
@@ -15,7 +26,16 @@ public static class SchemaCodes
     /// <summary>DVS003 (error): the model's mapping attributes are invalid, so the client cannot use it.</summary>
     public const string InvalidMapping = "DVS003";
 
-    /// <summary>DVS005 (info): the live <c>$select</c> check could not run for the model.</summary>
+    /// <summary>
+    /// DVS004 (error): the model's logical name is the table's in another case (<c>Account</c> for <c>account</c>).
+    /// The client sends the name as the model writes it, where Dataverse compares names with their case. Fixable.
+    /// </summary>
+    public const string LogicalNameCaseMismatch = "DVS004";
+
+    /// <summary>
+    /// DVS005 (info): the live <c>$select</c> check could not run for the model, because the caller cannot read the
+    /// table or the table rejects every retrieve by ID.
+    /// </summary>
     public const string SelectCheckSkipped = "DVS005";
 
     /// <summary>DVS010 (error): the column does not exist on the table.</summary>
@@ -41,6 +61,19 @@ public static class SchemaCodes
     /// the Web API returns as an annotation, not as a property.
     /// </summary>
     public const string CompanionColumn = "DVS016";
+
+    /// <summary>
+    /// DVS017 (error): the property reads an annotation Dataverse does not return, such as a misspelled
+    /// <c>...FormatedValue</c>, so it is never filled.
+    /// </summary>
+    public const string AnnotationNotReturned = "DVS017";
+
+    /// <summary>
+    /// DVS018 (info): a <see cref="string"/> holds a uniqueidentifier, a lookup's value or a date as text. It works,
+    /// but <c>Guid?</c>, <c>DateOnly?</c> or <c>DateTime?</c> holds the value as what it is. Fixable with
+    /// <c>dataverse-fluent fix --change-types</c>.
+    /// </summary>
+    public const string StringOnTypedColumn = "DVS018";
 
     /// <summary>DVS020 (error): the lookup column does not exist, or is not a lookup.</summary>
     public const string LookupNotFound = "DVS020";
@@ -71,10 +104,11 @@ public static class SchemaCodes
     public const string LookupMappedAsColumn = "DVS027";
 
     /// <summary>
-    /// DVS028 (error): a lookup mapped by its value name (<c>_{column}_value</c>) is written under that name, which
-    /// Dataverse rejects with HTTP 400. Fixable.
+    /// DVS028 (info): a lookup the model could write is mapped by its value name (<c>_{column}_value</c>), so it is
+    /// read-only: the client never writes a lookup under that name, which Dataverse rejects. Mapping it with
+    /// <c>[DataverseLookup]</c> reads the same value and writes it. Fixable.
     /// </summary>
-    public const string LookupValueWritten = "DVS028";
+    public const string LookupReadByValueName = "DVS028";
 
     /// <summary>DVS030 (error): the collection navigation property does not exist on the table.</summary>
     public const string CollectionNavigationNotFound = "DVS030";
@@ -97,6 +131,18 @@ public static class SchemaCodes
     /// </summary>
     public const string NotWritable = "DVS041";
 
-    /// <summary>DVS042 (info): <c>SetFrom</c> sends an annotation property, which Dataverse ignores. Fixable.</summary>
-    public const string AnnotationWritten = "DVS042";
+    /// <summary>
+    /// DVS042 (info): the column can be updated but not set on create (<c>statecode</c>), and <c>SetFrom</c> sends it on
+    /// create, where Dataverse ignores it without an error. No marker leaves a property out of creates only, so there is
+    /// no fix: to create a record in another state, update it after the create.
+    /// </summary>
+    public const string NotSetOnCreate = "DVS042";
+
+    /// <summary>
+    /// DVS043 (error): a non-nullable value type (<c>int</c>, <c>bool</c>, <c>Guid</c>, <c>DateTime</c>, an enum) is
+    /// mapped to a column that can be empty. Dataverse returns an empty column as <c>null</c>, so reading a record where
+    /// it is empty fails. An unset <c>bool</c>, number or enum is also written by <c>SetFrom</c> as <c>false</c> or
+    /// <c>0</c> over the column's value.
+    /// </summary>
+    public const string NotNullable = "DVS043";
 }

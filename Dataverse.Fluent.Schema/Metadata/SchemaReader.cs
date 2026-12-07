@@ -85,7 +85,21 @@ internal sealed class SchemaReader : IDisposable
         await _throttle.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await _transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: ct).ConfigureAwait(false);
+            var response = await _transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: ct).ConfigureAwait(false);
+
+            // The reader reads one page. Metadata responses are not expected to be paged (not yet checked against a
+            // live environment, see MetadataPagingContractTests); if one is, the rest of it would be missing, and a
+            // lookup on the next page would look like one without targets. Failing says so (#234).
+            foreach (var property in response)
+            {
+                if (property.Key.EndsWith("@odata.nextLink", StringComparison.Ordinal))
+                {
+                    throw new NotSupportedException(
+                        $"The response to '{url}' is paged ('{property.Key}'), and the schema reader reads one page, so the rest of the metadata would be missing.");
+                }
+            }
+
+            return response;
         }
         finally
         {
@@ -97,7 +111,7 @@ internal sealed class SchemaReader : IDisposable
     {
         var path = $"EntityDefinitions(LogicalName='{Quote(logicalName)}')";
         var definitionTask = GetAsync(path + "?$select=LogicalName,SchemaName,EntitySetName" +
-            "&$expand=Attributes($select=LogicalName,SchemaName,AttributeType,AttributeTypeName,AttributeOf,IsValidForRead,IsValidForCreate,IsValidForUpdate)," +
+            "&$expand=Attributes($select=LogicalName,SchemaName,AttributeType,AttributeTypeName,AttributeOf,IsValidForRead,IsValidForCreate,IsValidForUpdate,RequiredLevel)," +
             "ManyToOneRelationships($select=ReferencingAttribute,ReferencedEntity,ReferencingEntityNavigationPropertyName)," +
             "OneToManyRelationships($select=ReferencingEntity,ReferencedEntityNavigationPropertyName)," +
             "ManyToManyRelationships($select=Entity1LogicalName,Entity2LogicalName,Entity1NavigationPropertyName,Entity2NavigationPropertyName)", ct);
@@ -114,6 +128,10 @@ internal sealed class SchemaReader : IDisposable
 
         var lookupsTask = GetAsync(path + "/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata?$select=LogicalName,Targets", ct);
         var datesTask = GetAsync(path + "/Attributes/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata?$select=LogicalName,DateTimeBehavior", ct);
+
+        // Both have finished before a failure of either leaves: the caller disposes the reader on its way out, and a
+        // request still running would then release a disposed throttle, unobserved (#230).
+        await Task.WhenAll(lookupsTask, datesTask).ConfigureAwait(false);
         var lookups = await lookupsTask.ConfigureAwait(false);
         var dates = await datesTask.ConfigureAwait(false);
 
@@ -151,15 +169,20 @@ internal sealed class SchemaReader : IDisposable
                 (bool?)attribute["IsValidForUpdate"] != false)
             {
                 SchemaName = (string?)attribute["SchemaName"],
+                RequiredLevel = (string?)attribute["RequiredLevel"]?["Value"],
                 DateTimeBehavior = behaviors.GetValueOrDefault(name),
                 Targets = targets.GetValueOrDefault(name) ?? []
             };
         }
 
+        // A relationship without a navigation property name cannot be expanded or bound through this side, so it is
+        // left out: a model cannot name it.
         var manyToOne = Array(definition, "ManyToOneRelationships")
+            .Where(r => (string?)r["ReferencingEntityNavigationPropertyName"] is { Length: > 0 })
             .Select(r => new ManyToOneSchema((string)r["ReferencingAttribute"]!, (string)r["ReferencedEntity"]!, (string)r["ReferencingEntityNavigationPropertyName"]!))
             .ToList();
         var oneToMany = Array(definition, "OneToManyRelationships")
+            .Where(r => (string?)r["ReferencedEntityNavigationPropertyName"] is { Length: > 0 })
             .Select(r => new OneToManySchema((string)r["ReferencingEntity"]!, (string)r["ReferencedEntityNavigationPropertyName"]!))
             .ToList();
 
@@ -170,10 +193,10 @@ internal sealed class SchemaReader : IDisposable
         {
             var entity1 = (string)r["Entity1LogicalName"]!;
             var entity2 = (string)r["Entity2LogicalName"]!;
-            if (string.Equals(entity1, logicalName, StringComparison.OrdinalIgnoreCase))
-                manyToMany.Add(new ManyToManySchema(entity2, (string)r["Entity1NavigationPropertyName"]!));
-            if (string.Equals(entity2, logicalName, StringComparison.OrdinalIgnoreCase))
-                manyToMany.Add(new ManyToManySchema(entity1, (string)r["Entity2NavigationPropertyName"]!));
+            if (string.Equals(entity1, logicalName, StringComparison.OrdinalIgnoreCase) && (string?)r["Entity1NavigationPropertyName"] is { Length: > 0 } navigation1)
+                manyToMany.Add(new ManyToManySchema(entity2, navigation1));
+            if (string.Equals(entity2, logicalName, StringComparison.OrdinalIgnoreCase) && (string?)r["Entity2NavigationPropertyName"] is { Length: > 0 } navigation2)
+                manyToMany.Add(new ManyToManySchema(entity1, navigation2));
         }
 
         return new TableSchema(logicalName, (string)definition["EntitySetName"]!, columns, manyToOne, oneToMany, manyToMany)
@@ -188,7 +211,7 @@ internal sealed class SchemaReader : IDisposable
     /// <summary>The options of a choice column with their labels, or <see langword="null"/> when they cannot be read.</summary>
     public async Task<IReadOnlyList<(int Value, string? Label)>?> GetOptionsAsync(string table, ColumnSchema column, CancellationToken ct)
     {
-        var cast = column.AttributeType switch
+        var cast = column.IsMultiSelectChoice ? "MultiSelectPicklistAttributeMetadata" : column.AttributeType switch
         {
             "State" => "StateAttributeMetadata",
             "Status" => "StatusAttributeMetadata",

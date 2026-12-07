@@ -27,6 +27,7 @@ public sealed class SchemaFinding
         Code = code;
         Severity = severity;
         Model = model;
+        DeclaringModel = property?.DeclaringType is { } declaring && declaring != model && declaring.IsAssignableFrom(model) ? declaring : model;
         Property = property;
         Message = message;
         Suggestion = suggestion;
@@ -39,8 +40,17 @@ public sealed class SchemaFinding
     /// <summary>How serious the finding is.</summary>
     public SchemaSeverity Severity { get; }
 
-    /// <summary>The model that was validated. For a property inherited from a base model, the base model.</summary>
+    /// <summary>
+    /// The model that was validated, which is the one mapped to the table the finding is about. A property inherited
+    /// by several models is reported for each of them.
+    /// </summary>
     public Type Model { get; }
+
+    /// <summary>
+    /// The class whose source declares <see cref="Property"/>: a base class of <see cref="Model"/> for an inherited
+    /// property, otherwise <see cref="Model"/>. It is where <c>dataverse-fluent fix</c> makes the change.
+    /// </summary>
+    public Type DeclaringModel { get; }
 
     /// <summary>The property the finding is about, or <see langword="null"/> for a finding about the whole model.</summary>
     public PropertyInfo? Property { get; }
@@ -77,8 +87,8 @@ public enum SchemaFixKind
     /// <summary>Set <see cref="DataverseLookupAttribute.NavigationProperty"/> to <see cref="SchemaFix.NavigationProperty"/>.</summary>
     SetLookupNavigationProperty,
 
-    /// <summary>Add a <see cref="DataverseLookupTargetAttribute"/> for <see cref="SchemaFix.TargetLogicalName"/>.</summary>
-    AddLookupTarget,
+    /// <summary>Add a <see cref="DataverseLookupTargetAttribute"/> for each of <see cref="SchemaFix.Targets"/>.</summary>
+    AddLookupTargets,
 
     /// <summary>Replace the entity set and navigation property of the <see cref="DataverseLookupTargetAttribute"/> for
     /// <see cref="SchemaFix.TargetLogicalName"/>.</summary>
@@ -88,13 +98,23 @@ public enum SchemaFixKind
     SetReadOnly,
 
     /// <summary>
-    /// Replace the property's <c>[JsonPropertyName("_{column}_value")]</c> or <see cref="DataverseColumnAttribute"/>
-    /// with <see cref="DataverseLookupAttribute"/> for <see cref="SchemaFix.LookupLogicalName"/>,
+    /// Replace the property's <c>[JsonPropertyName]</c> or <see cref="DataverseColumnAttribute"/>, which names the
+    /// lookup by its value name (<c>_{column}_value</c>) or by its logical name, with
+    /// <see cref="DataverseLookupAttribute"/> for <see cref="SchemaFix.LookupLogicalName"/>,
     /// <see cref="SchemaFix.EntitySet"/> and <see cref="SchemaFix.NavigationProperty"/>. When
     /// <see cref="SchemaFix.ReadOnlyFor"/> is not <see cref="DataverseOperation.None"/>, also add that
     /// <see cref="DataverseReadOnlyAttribute"/>: the lookup cannot be written by those operations.
     /// </summary>
-    MapAsLookup
+    MapAsLookup,
+
+    /// <summary>Set the logical name of <see cref="DataverseEntityAttribute"/> to <see cref="SchemaFix.LogicalName"/>.</summary>
+    SetLogicalName,
+
+    /// <summary>
+    /// Declare the property as <see cref="SchemaFix.ClrType"/>. Unlike the other fixes, which change attributes, it
+    /// can break code that uses the property, so <c>dataverse-fluent fix</c> makes it only with <c>--change-types</c>.
+    /// </summary>
+    SetType
 }
 
 /// <summary>
@@ -115,18 +135,26 @@ public sealed class SchemaFix
     /// <summary>The change in words, for example <c>set NavigationProperty = "new_RegionId"</c>.</summary>
     public string Description { get; }
 
+    /// <summary>The table's logical name to set, for <see cref="SchemaFixKind.SetLogicalName"/>.</summary>
+    public string? LogicalName { get; private init; }
+
+    /// <summary>The type to declare the property as, as C# writes it (<c>Guid?</c>), for <see cref="SchemaFixKind.SetType"/>.</summary>
+    public string? ClrType { get; private init; }
+
     /// <summary>The entity set to set, for <see cref="SchemaFixKind.SetEntitySet"/>,
-    /// <see cref="SchemaFixKind.SetLookupTargetEntitySet"/>, <see cref="SchemaFixKind.AddLookupTarget"/>,
+    /// <see cref="SchemaFixKind.SetLookupTargetEntitySet"/>,
     /// <see cref="SchemaFixKind.SetLookupTarget"/> and <see cref="SchemaFixKind.MapAsLookup"/>.</summary>
     public string? EntitySet { get; private init; }
 
     /// <summary>The navigation property to set, for <see cref="SchemaFixKind.SetLookupNavigationProperty"/>,
-    /// <see cref="SchemaFixKind.AddLookupTarget"/>, <see cref="SchemaFixKind.SetLookupTarget"/> and
-    /// <see cref="SchemaFixKind.MapAsLookup"/>.</summary>
+    /// <see cref="SchemaFixKind.SetLookupTarget"/> and <see cref="SchemaFixKind.MapAsLookup"/>.</summary>
     public string? NavigationProperty { get; private init; }
 
-    /// <summary>The target table, for <see cref="SchemaFixKind.AddLookupTarget"/> and <see cref="SchemaFixKind.SetLookupTarget"/>.</summary>
+    /// <summary>The target table, for <see cref="SchemaFixKind.SetLookupTarget"/>.</summary>
     public string? TargetLogicalName { get; private init; }
+
+    /// <summary>The targets to add, for <see cref="SchemaFixKind.AddLookupTargets"/>; empty for any other fix.</summary>
+    public IReadOnlyList<SchemaLookupTarget> Targets { get; private init; } = [];
 
     /// <summary>The lookup column, for <see cref="SchemaFixKind.MapAsLookup"/>.</summary>
     public string? LookupLogicalName { get; private init; }
@@ -138,6 +166,12 @@ public sealed class SchemaFix
     /// <inheritdoc />
     public override string ToString() => Description;
 
+    internal static SchemaFix SetType(string clrType)
+        => new(SchemaFixKind.SetType, $"declare it as {clrType}") { ClrType = clrType };
+
+    internal static SchemaFix SetLogicalName(string logicalName)
+        => new(SchemaFixKind.SetLogicalName, $"set the logical name to \"{logicalName}\"") { LogicalName = logicalName };
+
     internal static SchemaFix SetEntitySet(string entitySet)
         => new(SchemaFixKind.SetEntitySet, $"set the entity set to \"{entitySet}\"") { EntitySet = entitySet };
 
@@ -147,12 +181,11 @@ public sealed class SchemaFix
     internal static SchemaFix SetLookupNavigationProperty(string navigationProperty)
         => new(SchemaFixKind.SetLookupNavigationProperty, $"set NavigationProperty = \"{navigationProperty}\"") { NavigationProperty = navigationProperty };
 
-    internal static SchemaFix AddLookupTarget(string logicalName, string entitySet, string navigationProperty)
-        => new(SchemaFixKind.AddLookupTarget, $"add [DataverseLookupTarget(\"{logicalName}\", \"{entitySet}\", \"{navigationProperty}\")]")
+    internal static SchemaFix AddLookupTargets(params IReadOnlyList<SchemaLookupTarget> targets)
+        => new(SchemaFixKind.AddLookupTargets,
+            "add " + string.Join(", ", targets.Select(t => $"[DataverseLookupTarget(\"{t.LogicalName}\", \"{t.EntitySet}\", \"{t.NavigationProperty}\")]")))
         {
-            TargetLogicalName = logicalName,
-            EntitySet = entitySet,
-            NavigationProperty = navigationProperty
+            Targets = [.. targets]
         };
 
     internal static SchemaFix SetLookupTarget(string logicalName, string entitySet, string navigationProperty)

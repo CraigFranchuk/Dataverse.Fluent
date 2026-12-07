@@ -16,6 +16,11 @@ namespace Dataverse.Fluent;
 /// Setting the property to <see langword="null"/> with <c>Set(x =&gt; x.Lookup, null)</c> clears the lookup.
 /// <c>SetFrom</c> skips lookups that are <see langword="null"/> or <see cref="Guid.Empty"/>.
 /// </para>
+/// <para>
+/// Use <see cref="Nullable{Guid}"/> for a lookup that can be empty. Dataverse returns an empty lookup as
+/// <see langword="null"/>, and reading it into a <see cref="Guid"/> property throws a <c>JsonException</c> that names the
+/// property.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

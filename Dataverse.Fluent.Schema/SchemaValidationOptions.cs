@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace Dataverse.Fluent.Schema;
 
 /// <summary>Options for <see cref="DataverseSchemaValidator"/>.</summary>
@@ -17,10 +19,75 @@ public sealed class SchemaValidationOptions
     public bool CheckChoiceEnums { get; set; } = true;
 
     /// <summary>
-    /// Codes of findings to leave out of the report, for example <c>SchemaCodes.OptionWithoutEnumMember</c>.
-    /// Comparison ignores case.
+    /// Codes of findings to leave out of the report for every model, for example
+    /// <c>SchemaCodes.OptionWithoutEnumMember</c>. Comparison ignores case. A code that is not in
+    /// <see cref="SchemaCodes"/> makes validation throw <see cref="ArgumentException"/>. To leave a finding out for one
+    /// model or property, use <see cref="Ignore"/>.
     /// </summary>
     public ISet<string> IgnoreCodes { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    private readonly List<(string Code, Type Model, string? Property)> _ignored = [];
+
+    /// <summary>
+    /// Leaves findings with <paramref name="code"/> out of the report for one model, or for one of its properties, so
+    /// that one justified exception does not turn the check off everywhere.
+    /// </summary>
+    /// <param name="code">The code to leave out, one of <see cref="SchemaCodes"/>.</param>
+    /// <param name="model">The model. Models derived from it are covered as well, so a base class stands for each model that inherits from it.</param>
+    /// <param name="property">The property's name, or <see langword="null"/> for every finding with the code on the model.</param>
+    /// <returns>The same options, for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="code"/> is not in <see cref="SchemaCodes"/>, or <paramref name="model"/> has no public property named <paramref name="property"/>.</exception>
+    /// <example>
+    /// <code>
+    /// var options = new SchemaValidationOptions()
+    ///     .Ignore(SchemaCodes.MissingLookupTarget, typeof(Incident), nameof(Incident.RegardingObjectId));
+    /// </code>
+    /// </example>
+    public SchemaValidationOptions Ignore(string code, Type model, string? property = null)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(model);
+
+        if (!SchemaCodes.IsKnown(code))
+            throw new ArgumentException($"'{code}' is not a finding code. The codes are the constants of SchemaCodes.", nameof(code));
+
+        if (property is not null && !model.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(p => p.Name == property))
+            throw new ArgumentException($"{model.Name} has no public property named '{property}'.", nameof(property));
+
+        _ignored.Add((code, model, property));
+        return this;
+    }
+
+    /// <summary>Whether a finding with <paramref name="code"/> on <paramref name="model"/> (and <paramref name="property"/>, when it has one) is left out.</summary>
+    internal bool Ignores(string code, Type model, PropertyInfo? property)
+    {
+        if (IgnoreCodes.Contains(code))
+            return true;
+
+        foreach (var ignored in _ignored)
+        {
+            if (string.Equals(ignored.Code, code, StringComparison.OrdinalIgnoreCase)
+                && ignored.Model.IsAssignableFrom(model)
+                && (ignored.Property is null || ignored.Property == property?.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether every one of <paramref name="codes"/> is left out, so the check that reports them has nothing to report.</summary>
+    internal bool IgnoresAll(Type model, PropertyInfo? property, params ReadOnlySpan<string> codes)
+    {
+        foreach (var code in codes)
+        {
+            if (!Ignores(code, model, property))
+                return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// How many tables are read from the environment at the same time. Default: 4.

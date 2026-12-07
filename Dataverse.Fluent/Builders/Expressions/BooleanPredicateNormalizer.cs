@@ -39,11 +39,15 @@ internal sealed class BooleanPredicateNormalizer : ExpressionVisitor
         return base.VisitUnary(node);
     }
 
-    // A bool member in the position of a condition: a column (x.Flag), a nullable one's value (x.Flag.Value) or a
-    // related record's column (x.Parent.Flag). Nullable<T>.HasValue is a condition already ("x ne null").
+    // A bool member in the position of a condition: a column (x.Flag), a nullable one's value (x.Flag.Value) or cast
+    // ((bool)x.Flag), or a related record's column (x.Parent.Flag). The cast is kept in the comparison for its type; the
+    // translators look through it. Nullable<T>.HasValue is a condition already ("x ne null").
     private static Expression AsCondition(Expression expression)
-        => expression is MemberExpression member && member.Type == typeof(bool) && !IsHasValue(member)
-            ? Expression.Equal(member, True)
+        => expression.Type == typeof(bool)
+           && RecordMember.StripConversions(expression) is MemberExpression member
+           && (Nullable.GetUnderlyingType(member.Type) ?? member.Type) == typeof(bool)
+           && !IsHasValue(member)
+            ? Expression.Equal(expression, True)
             : expression;
 
     private static bool IsHasValue(MemberExpression member)

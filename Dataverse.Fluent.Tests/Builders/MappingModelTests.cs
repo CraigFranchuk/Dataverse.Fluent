@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.Builders;
@@ -222,24 +223,26 @@ public class MappingModelTests
             ["contact_customer_accounts"] = new JsonArray(new JsonObject { ["fullname"] = "c" })
         };
 
-        var account = DataverseClient.DeserializeEntity<MappedAccount>(json)!;
+        using var document = JsonDocument.Parse(json.ToJsonString());
+        var account = DataverseClient.DeserializeEntity<MappedAccount>(document.RootElement)!;
 
         Assert.Equal("c", Assert.Single(account.Contacts!).FullName);
     }
 
     [Fact]
-    public async Task DeepInsert_ChildLookupsAreBinds_AndTheirNavigationIsOmitted()
+    public async Task DeepInsert_ChildLookupsAreBinds_AndTheRecordsTheirNavigationHoldsAreCreated()
     {
+        // Until #138 the child's navigation property was left out, so the account it held was silently not created.
         var transport = new FakeTransport("{}");
         var client = new DataverseClient(transport);
 
         await client.DeepInsert(new MappedAccount { Name = "Parent" })
-            .WithRelated(new[] { new MappedContact { FullName = "c", ParentAccountId = AccountId, PrimaryFor = [new MappedAccount()] } }, "contact_customer_accounts")
+            .WithRelated(new[] { new MappedContact { FullName = "c", ParentAccountId = AccountId, PrimaryFor = [new MappedAccount { Name = "Held" }] } }, "contact_customer_accounts")
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
         var child = transport.Requests.Single().Payload!["contact_customer_accounts"]![0]!.AsObject();
         Assert.Equal($"/accounts({AccountId})", (string?)child["parentcustomerid_account@odata.bind"]);
-        Assert.False(child.ContainsKey("account_primary_contact"));
+        Assert.Equal("Held", (string?)child["account_primary_contact"]![0]!["name"]);
     }
 
     [Fact]
@@ -338,11 +341,11 @@ public class MappingModelTests
     }
 
     [Fact]
-    public void ActionRequests_KeepTheirParameterNames()
+    public async Task ActionRequests_KeepTheirParameterNames()
     {
         var client = new DataverseClient(new FakeTransport());
 
-        var request = client.Action<ActionRequest, object>("DoIt").WithRequest(new ActionRequest { Status = 1 }).ToRequest();
+        var request = await client.Action<ActionRequest, object>("DoIt").WithRequest(new ActionRequest { Status = 1 }).ToRequestAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("{\"Status\":1}", request.Payload!.ToJsonString());
     }

@@ -48,6 +48,9 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
         Assert.NotEqual(Guid.Empty, result.Entity!.AccountId);
         Assert.Equal(name, result.Entity.Name);
         Assert.Equal(10m, result.Entity.Revenue);
+        // Dataverse answers 201 with the record and no OData-EntityId header (checked 2026-12-02, #143).
+        Assert.Null(result.Id);
+        Assert.Null(result.EntityUrl);
     }
 
     [Fact]
@@ -125,6 +128,79 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
 
         var after = await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct);
         Assert.Equal(1m, after!.Revenue);
+    }
+
+    [Fact]
+    public async Task ETag_OfADeletedRecord_Is404_NotACreate()
+    {
+        // #143: an update conditional on an ETag must not bring a deleted record back.
+        var id = await CreateAsync();
+        var read = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+
+        var update = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Entity<ValueAccount>(id).WithETag(read.ETag!).Set(x => x.Name, NewName()).UpdateAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
+        var retrieve = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, retrieve.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_OfARecordAlreadyGone_Is404DoesNotExist_WhichDeleteAsyncReportsAsASuccess()
+    {
+        // Not yet run in this form (#349). Until #349 this asserted that DeleteAsync with an ETag threw the 404, which
+        // passed on 2026-12-05; the error code of a direct DELETE had not been asserted.
+        var id = await CreateAsync();
+        var read = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+
+        // What Dataverse answers, with and without If-Match: the code the library takes to mean "already gone".
+        var plain = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, $"accounts({id})", ct: Ct));
+        var conditional = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, $"accounts({id})",
+                headers: new Dictionary<string, string> { ["If-Match"] = read.ETag! }, ct: Ct));
+        Assert.Equal((HttpStatusCode.NotFound, "0x80040217"), (plain.StatusCode, plain.ErrorCode));
+        Assert.Equal((HttpStatusCode.NotFound, "0x80040217"), (conditional.StatusCode, conditional.ErrorCode));
+
+        // So the builders complete without an exception.
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(read.ETag!, Ct);
+    }
+
+    [Fact]
+    public async Task Delete_WithAStaleETag_IsRejected_AndWithTheCurrentOneDeletes()
+    {
+        // #141: Dataverse honours If-Match on a DELETE as on a PATCH.
+        var id = await CreateAsync();
+        var first = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).Set(x => x.Revenue, 1m).UpdateAsync(Ct);
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(first.ETag!, Ct));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, ex.StatusCode);
+        Assert.NotNull(await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+
+        var current = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(current.ETag!, Ct);
+
+        var gone = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_InABatch_KeepsTheETagCondition()
+    {
+        var id = await CreateAsync();
+        var first = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).Set(x => x.Revenue, 1m).UpdateAsync(Ct);
+
+        var result = await _fixture.Client.Batch()
+            .Add(_fixture.Client.Entity<ValueAccount>(id).ToDeleteRequest(first.ETag!))
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, Assert.Single(result.Results).StatusCode);
+        Assert.NotNull(await _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
     }
 
     [Fact]

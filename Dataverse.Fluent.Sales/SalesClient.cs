@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
 using Dataverse.Fluent.Sales.Actions;
@@ -29,6 +30,11 @@ public class SalesClient
     /// </summary>
     public IDataverseClient Dataverse => _dataverse;
 
+    /// <summary>
+    /// Creates a client that sends the Sales actions through <paramref name="dataverse"/>.
+    /// </summary>
+    /// <param name="dataverse">The Dataverse client to send the actions with.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="dataverse"/> is <see langword="null"/>.</exception>
     public SalesClient(IDataverseClient dataverse)
     {
         _dataverse = dataverse ?? throw new ArgumentNullException(nameof(dataverse));
@@ -47,7 +53,8 @@ public class SalesClient
     /// <param name="status">The status reason for the qualified lead. For a status reason the organisation added,
     /// cast its value: <c>(LeadStatus)100000001</c>.</param>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>The response containing references to the created entities.</returns>
+    /// <returns>The records the action created.</returns>
+    /// <exception cref="JsonException">A created record in the response has no type or no primary key.</exception>
     public virtual Task<QualifyLeadResponse> QualifyLeadAsync(
         Guid leadId,
         bool createAccount = true,
@@ -73,7 +80,8 @@ public class SalesClient
     /// <param name="leadId">The ID of the lead to qualify.</param>
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>The response containing references to the created entities.</returns>
+    /// <returns>The records the action created.</returns>
+    /// <exception cref="JsonException">A created record in the response has no type or no primary key.</exception>
     public virtual async Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -88,25 +96,27 @@ public class SalesClient
     }
 
     // QualifyLead returns Collection(mscrm.crmbaseentity): each record carries its type and is keyed by "<logicalname>id".
-    private static List<CreatedEntityReference> ReadCreatedEntities(JsonObject? result)
+    // Until #185 a record that could not be identified was returned with an empty ID; it now throws, naming the action.
+    private static List<DataverseReference> ReadCreatedEntities(JsonObject? result)
     {
-        var created = new List<CreatedEntityReference>();
+        var created = new List<DataverseReference>();
         if (result?["value"] is not JsonArray records)
             return created;
 
         foreach (var record in records.OfType<JsonObject>())
         {
-            var odataType = record["@odata.type"]?.GetValue<string>();
+            var odataType = record["@odata.type"] is JsonValue type && type.TryGetValue<string>(out var t) ? t : null;
             var logicalName = odataType?[(odataType.LastIndexOf('.') + 1)..];
+            if (string.IsNullOrEmpty(logicalName))
+                throw new JsonException("The response of 'QualifyLead' cannot be read: a created record has no @odata.type.");
 
-            Guid id = default;
-            if (logicalName != null && record[logicalName + "id"] is JsonValue key && key.TryGetValue<string>(out var text)
-                && Guid.TryParse(text, out var parsed))
+            if (record[logicalName + "id"] is not JsonValue key || !key.TryGetValue<string>(out var text)
+                || !Guid.TryParse(text, out var id) || id == Guid.Empty)
             {
-                id = parsed;
+                throw new JsonException($"The response of 'QualifyLead' cannot be read: the created {logicalName} has no '{logicalName}id'.");
             }
 
-            created.Add(new CreatedEntityReference { ODataType = odataType, LogicalName = logicalName, Id = id });
+            created.Add(new DataverseReference(logicalName, id));
         }
 
         return created;
@@ -122,6 +132,8 @@ public class SalesClient
     /// <param name="subject">Optional subject for the opportunity close activity.</param>
     /// <param name="actualCloseDate">The actual close date. Defaults to UTC now.</param>
     /// <param name="description">Optional description for the close activity.</param>
+    /// <param name="status">The status reason for the won opportunity: <see cref="OpportunityStatus.Won"/>, or a cast
+    /// value for one the organisation added.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinOpportunityAsync(
         Guid opportunityId,
@@ -129,6 +141,7 @@ public class SalesClient
         string? subject = null,
         DateTime? actualCloseDate = null,
         string? description = null,
+        OpportunityStatus status = OpportunityStatus.Won,
         CancellationToken ct = default)
         => WinOpportunityAsync(
             new WinOpportunityRequest
@@ -139,16 +152,16 @@ public class SalesClient
                     ActualRevenue = actualRevenue,
                     ActualEnd = actualCloseDate ?? DateTime.UtcNow,
                     Description = description,
-                    OpportunityODataBind = $"/opportunities({opportunityId})"
+                    OpportunityId = opportunityId
                 },
-                Status = (int)OpportunityStatus.Won
+                Status = (int)status
             },
             ct);
 
     /// <summary>
     /// Closes an opportunity as won with the WinOpportunity action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The opportunity is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The opportunity is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinOpportunityAsync(WinOpportunityRequest request, CancellationToken ct = default)
     {
@@ -181,7 +194,7 @@ public class SalesClient
                     Subject = subject ?? "Opportunity Lost",
                     ActualEnd = actualCloseDate ?? DateTime.UtcNow,
                     Description = description,
-                    OpportunityODataBind = $"/opportunities({opportunityId})"
+                    OpportunityId = opportunityId
                 },
                 Status = (int)status
             },
@@ -190,7 +203,7 @@ public class SalesClient
     /// <summary>
     /// Closes an opportunity as lost with the LoseOpportunity action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The opportunity is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The opportunity is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task LoseOpportunityAsync(LoseOpportunityRequest request, CancellationToken ct = default)
     {
@@ -207,12 +220,13 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = new CalculatePriceTarget { ODataType = "Microsoft.Dynamics.CRM.opportunity", OpportunityId = opportunityId }
+                Target = DataverseReference.To<Opportunity>(opportunityId)
             },
             ct);
 
     /// <summary>
-    /// Recalculates the price of a record with the CalculatePrice action, sending <paramref name="request"/> as its parameters.
+    /// Recalculates the price of a record with the CalculatePrice action, sending <paramref name="request"/> as its parameters:
+    /// an opportunity, a quote, a sales order, an invoice, or one of their product lines.
     /// </summary>
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
@@ -249,7 +263,7 @@ public class SalesClient
                     Subject = subject,
                     Description = description,
                     TimeSpent = timeSpent,
-                    IncidentODataBind = $"/incidents({incidentId})"
+                    IncidentId = incidentId
                 },
                 Status = (int)status
             },
@@ -258,7 +272,7 @@ public class SalesClient
     /// <summary>
     /// Resolves a case with the CloseIncident action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The case is named by the resolution record's bind.</param>
+    /// <param name="request">The action's parameters. The case is named by the resolution record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CloseIncidentAsync(CloseIncidentRequest request, CancellationToken ct = default)
     {
@@ -289,7 +303,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Quote Won",
                     Description = description,
-                    QuoteODataBind = $"/quotes({quoteId})"
+                    QuoteId = quoteId
                 },
                 Status = (int)status
             },
@@ -298,7 +312,7 @@ public class SalesClient
     /// <summary>
     /// Closes a quote as won with the WinQuote action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The quote is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The quote is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task WinQuoteAsync(WinQuoteRequest request, CancellationToken ct = default)
     {
@@ -328,7 +342,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Quote Closed",
                     Description = description,
-                    QuoteODataBind = $"/quotes({quoteId})"
+                    QuoteId = quoteId
                 },
                 Status = (int)status
             },
@@ -337,7 +351,7 @@ public class SalesClient
     /// <summary>
     /// Closes a quote with the CloseQuote action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The quote is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The quote is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CloseQuoteAsync(CloseQuoteRequest request, CancellationToken ct = default)
     {
@@ -352,6 +366,7 @@ public class SalesClient
     /// <param name="columns">The columns of the created order to return, by logical name. If null, all columns are returned.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created sales order.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual Task<SalesOrder> ConvertQuoteToSalesOrderAsync(
         Guid quoteId,
         IEnumerable<string>? columns = null,
@@ -367,6 +382,7 @@ public class SalesClient
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created sales order.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual async Task<SalesOrder> ConvertQuoteToSalesOrderAsync(ConvertQuoteToSalesOrderRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -376,7 +392,7 @@ public class SalesClient
             .WithRequest(request)
             .ExecuteAsync(ct).ConfigureAwait(false);
 
-        return order ?? new SalesOrder();
+        return Created(order, "ConvertQuoteToSalesOrder");
     }
 
     /// <summary>
@@ -388,7 +404,7 @@ public class SalesClient
         => CalculatePriceAsync(
             new CalculatePriceRequest
             {
-                Target = new CalculatePriceTarget { ODataType = "Microsoft.Dynamics.CRM.quote", QuoteId = quoteId }
+                Target = DataverseReference.To<Quote>(quoteId)
             },
             ct);
 
@@ -416,7 +432,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Order Fulfilled",
                     Description = description,
-                    SalesOrderODataBind = $"/salesorders({salesOrderId})"
+                    SalesOrderId = salesOrderId
                 },
                 Status = (int)status
             },
@@ -425,7 +441,7 @@ public class SalesClient
     /// <summary>
     /// Fulfills a sales order with the FulfillSalesOrder action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The order is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The order is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task FulfillSalesOrderAsync(FulfillSalesOrderRequest request, CancellationToken ct = default)
     {
@@ -459,7 +475,7 @@ public class SalesClient
                 {
                     Subject = subject ?? "Order Canceled",
                     Description = description,
-                    SalesOrderODataBind = $"/salesorders({salesOrderId})"
+                    SalesOrderId = salesOrderId
                 },
                 Status = (int)status
             },
@@ -468,7 +484,7 @@ public class SalesClient
     /// <summary>
     /// Cancels a sales order with the CancelSalesOrder action, sending <paramref name="request"/> as its parameters.
     /// </summary>
-    /// <param name="request">The action's parameters. The order is named by the close record's bind.</param>
+    /// <param name="request">The action's parameters. The order is named by the close record.</param>
     /// <param name="ct">Optional cancellation token.</param>
     public virtual Task CancelSalesOrderAsync(CancelSalesOrderRequest request, CancellationToken ct = default)
     {
@@ -483,6 +499,7 @@ public class SalesClient
     /// <param name="columns">The columns of the created invoice to return, by logical name. If null, all columns are returned.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created invoice.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual Task<Invoice> ConvertSalesOrderToInvoiceAsync(
         Guid salesOrderId,
         IEnumerable<string>? columns = null,
@@ -498,6 +515,7 @@ public class SalesClient
     /// <param name="request">The action's parameters.</param>
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>The created invoice.</returns>
+    /// <exception cref="JsonException">The response holds no record, or cannot be read as one.</exception>
     public virtual async Task<Invoice> ConvertSalesOrderToInvoiceAsync(ConvertSalesOrderToInvoiceRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -507,8 +525,13 @@ public class SalesClient
             .WithRequest(request)
             .ExecuteAsync(ct).ConfigureAwait(false);
 
-        return invoice ?? new Invoice();
+        return Created(invoice, "ConvertSalesOrderToInvoice");
     }
+
+    // Dataverse answers a conversion with the record it created. A response without one (no body, or {}) is not read as
+    // a blank record, whose empty ID the next step would send (#181).
+    private static T Created<T>(T? record, string action) where T : class
+        => record ?? throw new JsonException($"The response of '{action}' cannot be read as {typeof(T).Name}: it holds no record.");
 
     private static ColumnSetPayload ToColumnSet(IEnumerable<string>? columns)
         => columns != null

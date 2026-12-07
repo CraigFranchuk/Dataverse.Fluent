@@ -25,7 +25,25 @@ internal static class PartialEvaluator
     /// member chains, conversions and array initializers are read by walking the tree; any other shape is
     /// compiled.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Computing the value failed. The message names the expression, and the inner exception is the failure itself.
+    /// </exception>
     public static object? EvaluateValue(Expression expression)
+    {
+        try
+        {
+            return EvaluateCore(expression);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Reflection wraps what a getter throws; the caller wants the getter's own exception.
+            var cause = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+            throw new InvalidOperationException(
+                $"The value of '{expression}' in the expression could not be computed: {cause.Message}", cause);
+        }
+    }
+
+    private static object? EvaluateCore(Expression expression)
     {
         switch (expression)
         {
@@ -37,19 +55,23 @@ internal static class PartialEvaluator
 
             case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
                 when IsIdentityLikeConversion(convert):
-                return EvaluateValue(convert.Operand);
+                var converted = EvaluateCore(convert.Operand);
+                // (int)nullable with no value: the cast throws, and null cannot be a constant of a value type.
+                if (converted is null && convert.Type.IsValueType && Nullable.GetUnderlyingType(convert.Type) is null)
+                    throw new InvalidOperationException("Nullable object must have a value.");
+                return converted;
 
             case NewArrayExpression { NodeType: ExpressionType.NewArrayInit } newArray:
                 var array = Array.CreateInstance(newArray.Type.GetElementType()!, newArray.Expressions.Count);
                 for (var i = 0; i < newArray.Expressions.Count; i++)
-                    array.SetValue(EvaluateValue(newArray.Expressions[i]), i);
+                    array.SetValue(EvaluateCore(newArray.Expressions[i]), i);
                 return array;
 
             // On .NET 10+, MemoryExtensions.Contains wraps the source array in ReadOnlySpan<T>.op_Implicit(T[]).
             // A span cannot be boxed, so the wrapped collection is returned instead.
             case MethodCallExpression { Method.Name: "op_Implicit", Arguments.Count: 1 } spanConversion
                 when spanConversion.Type.IsByRefLike:
-                return EvaluateValue(spanConversion.Arguments[0]);
+                return EvaluateCore(spanConversion.Arguments[0]);
 
             default:
                 return Compile(expression);
@@ -86,9 +108,30 @@ internal static class PartialEvaluator
         }
 
         value = (current as ConstantExpression)?.Value;
+        var isRoot = current is null;
         while (chain.Count > 0)
         {
-            value = chain.Pop() switch
+            var next = chain.Pop();
+            if (value is null && !isRoot && !IsStatic(next))
+            {
+                // A boxed Nullable<T> with no value is null: HasValue is false, and Value throws as it does in C#.
+                if (Nullable.GetUnderlyingType(next.DeclaringType!) != null)
+                {
+                    if (next.Name == nameof(Nullable<int>.HasValue))
+                    {
+                        value = false;
+                        continue;
+                    }
+
+                    throw new InvalidOperationException("Nullable object must have a value.");
+                }
+
+                // Reflection reports "Non-static method requires a target", which does not say what was null.
+                throw new InvalidOperationException($"{next.DeclaringType!.Name}.{next.Name} was read from a null reference.");
+            }
+
+            isRoot = false;
+            value = next switch
             {
                 FieldInfo field => field.GetValue(value),
                 PropertyInfo property => property.GetValue(value),
@@ -98,6 +141,13 @@ internal static class PartialEvaluator
 
         return true;
     }
+
+    private static bool IsStatic(MemberInfo member) => member switch
+    {
+        FieldInfo field => field.IsStatic,
+        PropertyInfo property => property.GetMethod?.IsStatic ?? false,
+        _ => false,
+    };
 
     private static object? Compile(Expression expression)
     {
@@ -109,6 +159,28 @@ internal static class PartialEvaluator
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="expression"/> reads the record, that is, refers to a lambda parameter. Such an
+    /// expression has no value until a record is given, so it cannot be evaluated.
+    /// </summary>
+    public static bool DependsOnRecord(Expression expression)
+    {
+        var finder = new ParameterFinder();
+        finder.Visit(expression);
+        return finder.Found;
+    }
+
+    private sealed class ParameterFinder : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            Found = true;
+            return node;
         }
     }
 
@@ -170,6 +242,31 @@ internal static class PartialEvaluator
                 return base.Visit(node);
 
             return node is ConstantExpression ? node : Expression.Constant(EvaluateValue(node), node.Type);
+        }
+
+        // a && b and a || b evaluate b only when a does not decide the result, as C# does, so a guard such as
+        // filter != null && x.Name == filter.Name does not read filter.Name when filter is null.
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.NodeType is not (ExpressionType.AndAlso or ExpressionType.OrElse) || node.Type != typeof(bool))
+                return base.VisitBinary(node);
+
+            var left = Visit(node.Left)!;
+            if (left is ConstantExpression { Value: bool decided } && decided == (node.NodeType == ExpressionType.OrElse))
+                return left;
+
+            return node.Update(left, node.Conversion, Visit(node.Right)!);
+        }
+
+        // condition ? a : b with a condition that does not depend on the record is the branch it selects; the other
+        // branch is not evaluated.
+        protected override Expression VisitConditional(ConditionalExpression node)
+        {
+            var test = Visit(node.Test)!;
+            if (test is ConstantExpression { Value: bool chosen })
+                return Visit(chosen ? node.IfTrue : node.IfFalse)!;
+
+            return node.Update(test, Visit(node.IfTrue)!, Visit(node.IfFalse)!);
         }
     }
 }

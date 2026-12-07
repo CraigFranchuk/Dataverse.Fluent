@@ -24,13 +24,6 @@ namespace Dataverse.Fluent.Schema
         public string? LogicalName { get; init; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.ScaffoldProperty> Properties { get; init; }
     }
-    public sealed class ScaffoldedLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.ScaffoldedLookupTarget>
-    {
-        public ScaffoldedLookupTarget(string LogicalName, string EntitySet, string NavigationProperty) { }
-        public string EntitySet { get; init; }
-        public string LogicalName { get; init; }
-        public string NavigationProperty { get; init; }
-    }
     public sealed class ScaffoldedModel
     {
         public string? EntitySet { get; }
@@ -49,9 +42,11 @@ namespace Dataverse.Fluent.Schema
     }
     public sealed class ScaffoldedProperty
     {
+        public bool CanBeEmpty { get; }
         public string? ClrType { get; }
         public bool ClrTypeIsValueType { get; }
         public bool IsChoice { get; }
+        public bool IsMultiSelectChoice { get; }
         public Dataverse.Fluent.Schema.ScaffoldedPropertyKind Kind { get; }
         public string? LogicalName { get; }
         public string? Message { get; }
@@ -60,7 +55,7 @@ namespace Dataverse.Fluent.Schema
         public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
         public string? SchemaName { get; }
         public string? Suggestion { get; }
-        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.ScaffoldedLookupTarget> Targets { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.SchemaLookupTarget> Targets { get; }
         public bool? TypeFits { get; }
     }
     public enum ScaffoldedPropertyKind
@@ -72,7 +67,7 @@ namespace Dataverse.Fluent.Schema
     }
     public static class SchemaCodes
     {
-        public const string AnnotationWritten = "DVS042";
+        public const string AnnotationNotReturned = "DVS017";
         public const string CollectionNavigationNotFound = "DVS030";
         public const string ColumnNotFound = "DVS010";
         public const string CompanionColumn = "DVS016";
@@ -80,15 +75,18 @@ namespace Dataverse.Fluent.Schema
         public const string EnumValueNotAnOption = "DVS014";
         public const string IncompatibleType = "DVS011";
         public const string InvalidMapping = "DVS003";
+        public const string LogicalNameCaseMismatch = "DVS004";
         public const string LookupMappedAsColumn = "DVS027";
         public const string LookupNavigationPropertyMismatch = "DVS021";
         public const string LookupNotFound = "DVS020";
+        public const string LookupReadByValueName = "DVS028";
         public const string LookupTargetEntitySetMismatch = "DVS022";
         public const string LookupTargetMismatch = "DVS026";
-        public const string LookupValueWritten = "DVS028";
         public const string LossyType = "DVS012";
         public const string MissingLookupTarget = "DVS024";
         public const string NavigationNotFound = "DVS031";
+        public const string NotNullable = "DVS043";
+        public const string NotSetOnCreate = "DVS042";
         public const string NotWritable = "DVS041";
         public const string OptionWithoutEnumMember = "DVS015";
         public const string PolymorphicColumnMappedAsSingleTable = "DVS023";
@@ -96,12 +94,14 @@ namespace Dataverse.Fluent.Schema
         public const string RelatedTypeMismatch = "DVS032";
         public const string SelectCheckSkipped = "DVS005";
         public const string SentOnUpdate = "DVS040";
+        public const string StringOnTypedColumn = "DVS018";
         public const string TableNotFound = "DVS001";
         public const string UnknownLookupTarget = "DVS025";
     }
     public sealed class SchemaFinding
     {
         public string Code { get; }
+        public System.Type DeclaringModel { get; }
         public Dataverse.Fluent.Schema.SchemaFix? Fix { get; }
         public string Location { get; }
         public string Message { get; }
@@ -113,13 +113,16 @@ namespace Dataverse.Fluent.Schema
     }
     public sealed class SchemaFix
     {
+        public string? ClrType { get; }
         public string Description { get; }
         public string? EntitySet { get; }
         public Dataverse.Fluent.Schema.SchemaFixKind Kind { get; }
+        public string? LogicalName { get; }
         public string? LookupLogicalName { get; }
         public string? NavigationProperty { get; }
         public Dataverse.Fluent.DataverseOperation ReadOnlyFor { get; }
         public string? TargetLogicalName { get; }
+        public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Schema.SchemaLookupTarget> Targets { get; }
         public override string ToString() { }
     }
     public enum SchemaFixKind
@@ -127,10 +130,19 @@ namespace Dataverse.Fluent.Schema
         SetEntitySet = 0,
         SetLookupTargetEntitySet = 1,
         SetLookupNavigationProperty = 2,
-        AddLookupTarget = 3,
+        AddLookupTargets = 3,
         SetLookupTarget = 4,
         SetReadOnly = 5,
         MapAsLookup = 6,
+        SetLogicalName = 7,
+        SetType = 8,
+    }
+    public sealed class SchemaLookupTarget : System.IEquatable<Dataverse.Fluent.Schema.SchemaLookupTarget>
+    {
+        public SchemaLookupTarget(string LogicalName, string EntitySet, string NavigationProperty) { }
+        public string EntitySet { get; init; }
+        public string LogicalName { get; init; }
+        public string NavigationProperty { get; init; }
     }
     public sealed class SchemaReport
     {
@@ -162,5 +174,6 @@ namespace Dataverse.Fluent.Schema
         public bool CheckSelect { get; set; }
         public System.Collections.Generic.ISet<string> IgnoreCodes { get; }
         public int MaxDegreeOfParallelism { get; set; }
+        public Dataverse.Fluent.Schema.SchemaValidationOptions Ignore(string code, System.Type model, string? property = null) { }
     }
 }

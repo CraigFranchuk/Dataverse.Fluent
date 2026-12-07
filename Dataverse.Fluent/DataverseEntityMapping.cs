@@ -10,7 +10,7 @@ namespace Dataverse.Fluent;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The mapping comes from the POCO alone (its attributes and any registered <see cref="IDataverseNameResolver"/>);
+/// The mapping comes from the POCO alone, by its attributes;
 /// nothing is read from the environment. <c>Dataverse.Fluent.Schema</c> compares it with the environment's metadata.
 /// </para>
 /// <para>
@@ -39,7 +39,7 @@ public sealed class DataverseEntityMapping
 
     /// <summary>
     /// The entity set the type is read and written through (e.g. "accounts"), or <see langword="null"/> when the type
-    /// is not mapped to a table (no <see cref="DataverseEntityAttribute"/>, <see cref="EntitySetAttribute"/> or resolver).
+    /// is not mapped to a table (no <see cref="DataverseEntityAttribute"/> or <see cref="EntitySetAttribute"/>).
     /// </summary>
     public string? EntitySet { get; }
 
@@ -75,9 +75,22 @@ public sealed class DataverseEntityMapping
         var members = metadata.Members.Select(m => new DataverseMemberMapping(m)).ToList();
         return new DataverseEntityMapping(
             type,
-            DataverseTypeMapping.ResolveEntitySetName(type),
-            DataverseTypeMapping.ResolveEntityLogicalName(type),
+            AttributeNameResolver.ResolveEntitySetName(type),
+            AttributeNameResolver.ResolveEntityLogicalName(type),
             members);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is mapped to a table: <see cref="DataverseEntityAttribute"/> or
+    /// <see cref="EntitySetAttribute"/> gives it an entity set. Unlike <see cref="For(Type)"/>, it reads none of the
+    /// type's properties, so it does not throw for a type whose property mappings are invalid.
+    /// </summary>
+    /// <param name="type">The type to look up.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="type"/> is <see langword="null"/>.</exception>
+    public static bool IsMappedToTable(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return AttributeNameResolver.ResolveEntitySetName(type) is not null;
     }
 }
 
@@ -102,7 +115,11 @@ public enum DataverseMemberKind
     /// <summary>A related record or collection, read from <c>$expand</c> and never written or selected.</summary>
     Navigation,
 
-    /// <summary>Excluded with <c>[JsonIgnore]</c>.</summary>
+    /// <summary>
+    /// Not a column: excluded with <c>[JsonIgnore]</c>; a <c>[JsonExtensionData]</c> property, filled on read; or a
+    /// computed property, with no <c>set</c> or <c>init</c> accessor and no mapping attribute. Never selected or
+    /// written.
+    /// </summary>
     Ignored
 }
 
@@ -125,6 +142,7 @@ public sealed class DataverseMemberMapping
         Lookup = member.Lookup;
         Targets = member.Targets;
         ReadOnlyFor = member.Property.GetCustomAttribute<DataverseReadOnlyAttribute>()?.ExcludeFrom ?? DataverseOperation.None;
+        _isWritable = member.IsWritable;
         (RelatedType, IsCollection) = Kind == DataverseMemberKind.Navigation
             ? EntityTypeMetadata.RelatedRecordType(member.Property.PropertyType)
             : (null, false);
@@ -170,16 +188,19 @@ public sealed class DataverseMemberMapping
 
     /// <summary>
     /// Whether <c>SetFrom</c>, batches, deep inserts and bulk operations send the property when they create a record.
-    /// A column or lookup is sent unless it is marked read-only for <see cref="DataverseOperation.Create"/>.
+    /// A column or lookup is sent unless it is marked read-only for <see cref="DataverseOperation.Create"/>. A column read
+    /// by a name a write cannot set is never sent: an annotation, such as a formatted value or <c>@odata.etag</c>, or a
+    /// lookup's <c>_x_value</c> mapped without <see cref="DataverseLookupAttribute"/>.
     /// </summary>
-    public bool IsWrittenOnCreate => IsWritable && !ReadOnlyFor.HasFlag(DataverseOperation.Create);
+    public bool IsWrittenOnCreate => _isWritable && !ReadOnlyFor.HasFlag(DataverseOperation.Create);
 
     /// <summary>
     /// Whether <c>SetFrom</c>, batches and bulk operations send the property when they update a record (including an
     /// upsert). A column or lookup is sent unless it carries any read-only marker: a create-only marker also keeps it
-    /// out of updates, so its default value is never written over an existing record.
+    /// out of updates, so its default value is never written over an existing record. A column read by a name a write
+    /// cannot set is never sent.
     /// </summary>
-    public bool IsWrittenOnUpdate => IsWritable && ReadOnlyFor == DataverseOperation.None;
+    public bool IsWrittenOnUpdate => _isWritable && ReadOnlyFor == DataverseOperation.None;
 
-    private bool IsWritable => Kind is DataverseMemberKind.Column or DataverseMemberKind.Lookup or DataverseMemberKind.PolymorphicLookup;
+    private readonly bool _isWritable;
 }

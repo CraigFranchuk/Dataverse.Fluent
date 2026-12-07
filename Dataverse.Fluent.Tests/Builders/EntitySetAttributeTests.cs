@@ -34,7 +34,7 @@ public class EntitySetAttributeTests
     }
 
     [Fact]
-    public void Query_WithEntitySetAttribute_UsesAttributeName()
+    public async Task Query_WithEntitySetAttribute_UsesAttributeName()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -45,13 +45,13 @@ public class EntitySetAttributeTests
         );
 
         var query = client.Query<TestOpportunity>();
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }
 
     [Fact]
-    public void Query_ExplicitEntitySet_OverridesAttribute()
+    public async Task Query_ExplicitEntitySet_OverridesAttribute()
     {
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
@@ -62,7 +62,7 @@ public class EntitySetAttributeTests
         );
 
         var query = client.Query<TestOpportunity>("custom_opps");
-        var result = query.GetListAsync().Result;
+        var result = await query.GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

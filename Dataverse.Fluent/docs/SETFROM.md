@@ -53,7 +53,7 @@ var created = await client.Entity<Account>()
 | Operation | Leaves out properties marked |
 |-----------|------------------------------|
 | `CreateAsync`, `UpsertAsync(PreventUpdate)` | `Create` |
-| `UpdateAsync`, `UpsertAsync()`, `UpsertAsync(PreventCreate)`, `UpsertAsync(IfUnmodifiedSince)` | `Create` or `Update` |
+| `UpdateAsync`, `UpsertAsync()` | `Create` or `Update` |
 
 Any operation that can update a record also leaves out properties marked only for `Create`, so a default value such as
 `statecode = 0` is never written over an existing record. A value set explicitly with `Set()` is always sent, even for
@@ -83,14 +83,23 @@ Both also apply the `[DataverseReadOnly]` rules.
 
 ## Overriding a copied value
 
-`Set` after `SetFrom` replaces the copied value:
+A value given with `Set`, `SetLookup` or `SetLookupByAlternateKey` replaces the copied one, whether it comes before or
+after `SetFrom`: `SetFrom` does not copy over a property that was set explicitly. Both of these send `"Override"`:
 
 ```csharp
 await client.Entity<Account>(id)
     .SetFrom(account)
     .Set(a => a.Name, "Override")
     .UpdateAsync();
+
+await client.Entity<Account>(id)
+    .Set(a => a.Name, "Override")
+    .SetFrom(account)
+    .UpdateAsync();
 ```
+
+For a polymorphic lookup, the explicit target replaces the copied one, so only one binding of the column is sent.
+Between two `SetFrom` calls, the later copy wins.
 
 ## Turning the read-only rules off
 

@@ -25,3 +25,6 @@ bld/
 
 ## Visual Studio cache/options
 .vs/
+
+# BenchmarkDotNet results (see Dataverse.Fluent.Benchmarks/BASELINE.md for the recorded ones)
+BenchmarkDotNet.Artifacts/

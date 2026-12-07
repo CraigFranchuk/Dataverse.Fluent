@@ -2,8 +2,8 @@ namespace Dataverse.Fluent;
 
 /// <summary>
 /// Specifies the OData entity set name for a POCO type.
-/// Generic entry points such as <c>Entity&lt;T&gt;()</c> and <c>Query&lt;T&gt;()</c> use this name; without it (or a
-/// registered <see cref="IDataverseNameResolver"/>) the entity set name must be passed explicitly.
+/// Generic entry points such as <c>Entity&lt;T&gt;()</c> and <c>Query&lt;T&gt;()</c> use this name; without it (or
+/// <see cref="DataverseEntityAttribute"/>) the entity set name must be passed explicitly.
 /// </summary>
 /// <example>
 /// <code>

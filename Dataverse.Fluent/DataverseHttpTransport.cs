@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Builders;
 using Dataverse.Fluent.Models;
 using Microsoft.Extensions.Http.Resilience;
@@ -33,7 +34,7 @@ namespace Dataverse.Fluent;
 /// but resilience is your responsibility.
 /// </para>
 /// </remarks>
-public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogging, IDisposable
+public sealed class DataverseHttpTransport : IDataverseTransport, IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly string _baseUrl;
@@ -42,7 +43,10 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
     private readonly bool _includeQueryInTelemetry;
     private bool _disposed;
 
-    ILogger ITransportLogging.Logger => _logger;
+    /// <inheritdoc />
+    /// <remarks>The logger passed when the transport, or the <see cref="DataverseClient"/> that created it, was
+    /// constructed; a logger that writes nothing when none was.</remarks>
+    public ILogger Logger => _logger;
 
     // Set only when the transport authenticates requests itself (caller-supplied HttpClient). When it owns
     // its pipeline, or is created through DI, DataverseAuthenticationHandler authenticates instead.
@@ -84,7 +88,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
 
         if (httpClient is null)
         {
-            _httpClient = CreateHttpClient(options.Resilience, tokens, primaryHandler);
+            _httpClient = CreateHttpClient(options.Resilience, tokens, primaryHandler, _logger);
             _ownsHttpClient = true;
         }
         else
@@ -113,7 +117,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
     }
 
     // Builds the same pipeline as the DI registration: resilience (outer) → authentication → transport.
-    internal static HttpClient CreateHttpClient(DataverseResilienceOptions resilience, DataverseTokenProvider tokens, HttpMessageHandler? primaryHandler)
+    internal static HttpClient CreateHttpClient(DataverseResilienceOptions resilience, DataverseTokenProvider tokens, HttpMessageHandler? primaryHandler, ILogger? logger = null)
     {
         HttpMessageHandler handler = new DataverseAuthenticationHandler(tokens)
         {
@@ -123,7 +127,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
         if (resilience.Enabled)
         {
             var pipeline = new ResiliencePipelineBuilder<HttpResponseMessage>();
-            DataverseResiliencePipeline.Configure(pipeline, resilience);
+            DataverseResiliencePipeline.Configure(pipeline, resilience, logger);
             handler = new ResilienceHandler(pipeline.Build()) { InnerHandler = handler };
         }
 
@@ -179,7 +183,7 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Payload != null && request.Content != null)
+        if (request.HasPayload && request.Content != null)
             throw new ArgumentException("A request has either a JSON Payload or a raw Content, not both.", nameof(request));
 
         using var message = new HttpRequestMessage(request.Method, $"{_baseUrl}/{ToRelativeUrl(request.Url)}");
@@ -194,8 +198,10 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
         if (message.Headers.Accept.Count == 0)
             message.Headers.Accept.Add(JsonMediaType);
 
-        if (request.Payload != null)
-            message.Content = new StringContent(request.Payload.ToJsonString(JsonDefaults.PayloadSerialization), Encoding.UTF8, "application/json");
+        if (request.PayloadUtf8 is { } utf8)
+            message.Content = JsonContent(utf8);
+        else if (request.Payload != null)
+            message.Content = JsonContent(request.Payload);
         else if (request.Content != null)
             message.Content = request.Content;
 
@@ -211,6 +217,20 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
             if (request.Content != null)
                 message.Content = null;
         }
+    }
+
+    // The payload written straight to UTF-8, without a string and a second encoding of it (#329). It must stay a
+    // ByteArrayContent: that is a body DataverseAuthenticationHandler.IsReplayable accepts, so it can be sent again
+    // after a 401 and by a retry.
+    private static ByteArrayContent JsonContent(JsonObject payload)
+        => JsonContent(JsonSerializer.SerializeToUtf8Bytes(payload, JsonDefaults.PayloadSerialization));
+
+    // A body that is already UTF-8 JSON is sent as it is (#336).
+    private static ByteArrayContent JsonContent(byte[] utf8Json)
+    {
+        var content = new ByteArrayContent(utf8Json);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        return content;
     }
 
     // On the inline-authentication path, sets the bearer token (unless the caller set one) and, when the
@@ -329,46 +349,19 @@ public sealed class DataverseHttpTransport : IDataverseTransport, ITransportLogg
         }
     }
 
-    // Converts full absolute nextLink URLs to relative paths safely
+    // The URL relative to the base URL (see RequestUrl). The host of an absolute URL, such as a nextLink, is always
+    // ignored, so the bearer token never goes to another server; one that differs is logged.
     private string ToRelativeUrl(string urlOrPath)
     {
-        if (string.IsNullOrWhiteSpace(urlOrPath))
-            return string.Empty;
-
-        var basePath = new Uri(_baseUrl).AbsolutePath.TrimEnd('/');
-
-        // Only http(s) URLs are absolute here: on Unix "/api/..." also parses as an absolute file:// URI.
-        if (!Uri.TryCreate(urlOrPath, UriKind.Absolute, out var absoluteUri)
-            || (absoluteUri.Scheme != Uri.UriSchemeHttps && absoluteUri.Scheme != Uri.UriSchemeHttp))
-        {
-            // Relative: a rooted path may already carry the API path (/api/data/v9.2/...).
-            return StripBasePath(urlOrPath, basePath).TrimStart('/');
-        }
-
-        // Warn if nextLink points to a different host — always use configured base URL
-        var baseHost = new Uri(_baseUrl).Host;
-        if (!string.Equals(absoluteUri.Host, baseHost, StringComparison.OrdinalIgnoreCase))
+        var relative = RequestUrl.ToRelative(_baseUrl, urlOrPath, out var otherHost);
+        if (otherHost != null)
         {
             _logger.LogWarning(
                 "Received nextLink with host {NextLinkHost} that does not match configured host {BaseUrlHost}. Using configured base URL.",
-                absoluteUri.Host, baseHost);
+                otherHost, new Uri(_baseUrl).Host);
         }
 
-        // For absolute URLs, keep PathAndQuery only — the host is always ignored. The base URL already
-        // carries the API path (e.g. /api/data/v9.2), so strip it to avoid sending it twice.
-        return StripBasePath(absoluteUri.PathAndQuery, basePath).TrimStart('/');
-    }
-
-    private static string StripBasePath(string pathAndQuery, string basePath)
-    {
-        if (basePath.Length > 0 &&
-            pathAndQuery.StartsWith(basePath, StringComparison.OrdinalIgnoreCase) &&
-            (pathAndQuery.Length == basePath.Length || pathAndQuery[basePath.Length] is '/' or '?'))
-        {
-            return pathAndQuery[basePath.Length..];
-        }
-
-        return pathAndQuery;
+        return relative;
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             .Select(a => new { a.AccountId, a.Name })
             .Expand("contact_customer_accounts")
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         // Accounts may or may not have contacts — the query should succeed regardless
@@ -36,7 +36,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             .Expand<Contact>("contact_customer_accounts", e => e
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName }))
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
     }
@@ -50,7 +50,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName })
                 .Top(2))
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         foreach (var account in accounts)
@@ -72,7 +72,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName })
                 .OrderBy(c => c.LastName))
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         foreach (var account in accounts)
@@ -98,7 +98,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName, c.StateCode })
                 .Where(c => c.StateCode == 0))
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
         foreach (var account in accounts)
@@ -122,7 +122,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Top(5))
             .Where(a => a.StateCode == 0)
             .Top(3)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(accounts);
     }
@@ -136,7 +136,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Select(a => new { a.AccountId, a.Name })
             .Top(1)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         if (accounts.Count == 0)
             return; // No accounts to test against, skip
@@ -145,7 +145,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             .WithId(accounts[0].AccountId)
             .Select(a => new { a.AccountId, a.Name })
             .Expand("contact_customer_accounts")
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(account);
         Assert.Equal(accounts[0].AccountId, account.AccountId);
@@ -157,7 +157,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Select(a => new { a.AccountId })
             .Top(1)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         if (accounts.Count == 0)
             return;
@@ -167,7 +167,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             .Select(a => new { a.AccountId, a.Name })
             .Expand<Contact>("contact_customer_accounts", e => e
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName }))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(account);
         Assert.Equal(accounts[0].AccountId, account.AccountId);
@@ -179,7 +179,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
         var accounts = await _fixture.Client.Query<Account>()
             .Select(a => new { a.AccountId })
             .Top(1)
-            .GetListAsync();
+            .GetListAsync(TestContext.Current.CancellationToken);
 
         if (accounts.Count == 0)
             return;
@@ -189,7 +189,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             .Expand<Contact>("contact_customer_accounts", e => e
                 .Select(c => new { c.ContactId, c.FirstName, c.LastName })
                 .Top(2))
-            .RetrieveAsync();
+            .RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(account);
         if (account.Contacts != null)
@@ -214,7 +214,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Set(a => a.Name, accountName)
                 .Set(a => a.Revenue, 100000m)
                 .ReturnRepresentation()
-                .CreateAsync()).Entity!;
+                .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
             Assert.NotNull(account);
             Assert.NotEqual(Guid.Empty, account.AccountId);
@@ -226,7 +226,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Set(c => c.LastName, "ExpandTest")
                 .SetLookup("parentcustomerid_account", "accounts", accountId)
                 .ReturnRepresentation()
-                .CreateAsync()).Entity!;
+                .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
             Assert.NotNull(alice);
             contactIds.Add(alice.ContactId);
@@ -236,7 +236,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Set(c => c.LastName, "ExpandTest")
                 .SetLookup("parentcustomerid_account", "accounts", accountId)
                 .ReturnRepresentation()
-                .CreateAsync()).Entity!;
+                .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
             Assert.NotNull(bob);
             contactIds.Add(bob.ContactId);
@@ -248,7 +248,7 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
                 .Expand<Contact>("contact_customer_accounts", e => e
                     .Select(c => new { c.ContactId, c.FirstName, c.LastName })
                     .OrderBy(c => c.FirstName))
-                .RetrieveAsync();
+                .RetrieveAsync(TestContext.Current.CancellationToken);
 
             Assert.NotNull(retrieved);
             Assert.NotNull(retrieved.Contacts);
@@ -261,13 +261,13 @@ public class ExpandTests : IClassFixture<DataverseTestFixture>
             // Clean up: delete contacts first, then account
             foreach (var contactId in contactIds)
             {
-                try { await _fixture.Client.Entity<Contact>().WithId(contactId).DeleteAsync(); }
+                try { await _fixture.Client.Entity<Contact>().WithId(contactId).DeleteAsync(TestContext.Current.CancellationToken); }
                 catch { /* best effort cleanup */ }
             }
 
             if (accountId != Guid.Empty)
             {
-                try { await _fixture.Client.Entity<Account>().WithId(accountId).DeleteAsync(); }
+                try { await _fixture.Client.Entity<Account>().WithId(accountId).DeleteAsync(TestContext.Current.CancellationToken); }
                 catch { /* best effort cleanup */ }
             }
         }

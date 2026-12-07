@@ -61,6 +61,34 @@ internal sealed record ColumnSchema(
     /// <summary>The column's schema name (<c>FollowupBy</c>, <c>new_RegionId</c>), when the metadata gives one.</summary>
     public string? SchemaName { get; init; }
 
+    /// <summary>
+    /// Whether the Web API returns the column as a property. One whose metadata says it cannot be read, and an activity
+    /// party list (<c>to</c>, <c>cc</c>, <c>requiredattendees</c>), which the metadata does say can be read, are not
+    /// properties: a <c>$select</c> naming one fails.
+    /// </summary>
+    /// <remarks>
+    /// Checked 2026-12-03 (UnreadableColumnContractTests): <c>contacts(id)?$select=isprivate</c> (<c>IsValidForRead</c>
+    /// false) and <c>emails(id)?$select=to</c> (<c>PartyList</c>, <c>IsValidForRead</c> true) both answer 400 "Could not
+    /// find a property named …", where a selectable column answers 404 for an ID that does not exist.
+    /// </remarks>
+    public bool IsProperty => IsValidForRead && AttributeType != "PartyList";
+
+    /// <summary>
+    /// The column's requirement level: <c>None</c>, <c>Recommended</c>, <c>ApplicationRequired</c> or
+    /// <c>SystemRequired</c>; <see langword="null"/> when the metadata does not give one.
+    /// </summary>
+    public string? RequiredLevel { get; init; }
+
+    // Columns Dataverse fills on every record, though their requirement level does not say so. AlwaysFilledColumnContractTests
+    // checks each one against a live environment.
+    private static readonly HashSet<string> AlwaysFilled = new(StringComparer.Ordinal) { "createdon", "modifiedon", "statuscode", "versionnumber" };
+
+    /// <summary>
+    /// Whether the column can be empty: its requirement level is known and is not a required one, and it is not one of
+    /// the columns Dataverse always fills (<c>createdon</c>, <c>modifiedon</c>, <c>statuscode</c>, <c>versionnumber</c>).
+    /// </summary>
+    public bool CanBeEmpty => RequiredLevel is "None" or "Recommended" && !AlwaysFilled.Contains(LogicalName);
+
     /// <summary>For a date and time column, its behaviour: <c>UserLocal</c>, <c>DateOnly</c> or <c>TimeZoneIndependent</c>.</summary>
     public string? DateTimeBehavior { get; init; }
 

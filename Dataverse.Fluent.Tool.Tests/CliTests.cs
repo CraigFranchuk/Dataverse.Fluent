@@ -17,16 +17,62 @@ public class CliTests
         });
 
         var error = new StringWriter();
-        var exit = await root.Parse(args).InvokeAsync(new InvocationConfiguration { Error = error, Output = new StringWriter() }, TestContext.Current.CancellationToken);
+        // The path Program takes.
+        var exit = await Cli.InvokeAsync(root, args, new InvocationConfiguration { Error = error, Output = new StringWriter() }, TestContext.Current.CancellationToken);
         return (exit, captured, fix, error.ToString());
     }
+
+    // 1 is the code for findings: a CI step would read a mistyped option as a model that failed its check (#263).
+    [Theory]
+    [InlineData("validate", "App.csproj", "--url", "https://org.crm.dynamics.com", "--warning-as-errors")]
+    [InlineData("validate", "--url")]
+    [InlineData("fix", "App.csproj", "--url", "https://org.crm.dynamics.com", "--dry-runn")]
+    [InlineData("validat", "App.csproj")]
+    [InlineData]
+    public async Task ArgumentsThatDoNotParse_EndWithTheCodeForARunThatDidNotHappen(params string[] args)
+    {
+        var (exit, settings, _, error) = await RunAsync(args);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.NotEmpty(error);
+    }
+
+    // With no project given, the mistyped option was taken for it, and the run failed later with
+    // "'--warning-as-errors' does not exist".
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task AMistypedOption_IsNotTakenForTheProject(string command)
+    {
+        var (exit, settings, _, error) = await RunAsync(command, "--url", "https://org.crm.dynamics.com", "--warning-as-errors");
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.Contains("'--warning-as-errors' is not an option of this command.", error);
+    }
+
+    [Fact]
+    public async Task AProjectWhoseNameStartsWithADash_IsGivenWithItsDirectory()
+    {
+        var (exit, settings, _, _) = await RunAsync("validate", "--url", "https://org.crm.dynamics.com", "./-app");
+
+        Assert.Equal(7, exit);
+        Assert.Equal("./-app", settings!.Target);
+    }
+
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("validate", "--help")]
+    public async Task Help_IsNotAFailure(params string[] args)
+        => Assert.Equal(ExitCodes.Success, (await RunAsync(args)).Exit);
 
     [Fact]
     public async Task Validate_ReadsEveryOption()
     {
         var (exit, settings, fix, _) = await RunAsync(
             "validate", "src/App/App.csproj", "--url", "https://org.crm.dynamics.com/", "--interactive", "--tenant-id", "t",
-            "--type", "Account", "--type", "Contact", "--resolver", "My.Resolver", "--ignore", "DVS015", "--warnings-as-errors",
+            "--type", "Account", "--type", "Contact", "--ignore", "DVS015", "--warnings-as-errors",
             "--no-select-check", "-c", "Release", "-f", "net10.0", "--no-build", "--api-version", "v9.1", "--verbose");
 
         Assert.Equal(7, exit);
@@ -37,7 +83,6 @@ public class CliTests
         Assert.True(settings.Interactive);
         Assert.Equal("t", settings.TenantId);
         Assert.Equal(["Account", "Contact"], settings.Types);
-        Assert.Equal("My.Resolver", settings.Resolver);
         Assert.Equal(["DVS015"], settings.Ignore);
         Assert.True(settings.WarningsAsErrors);
         Assert.True(settings.NoSelectCheck);
@@ -66,8 +111,17 @@ public class CliTests
         Assert.True(fix);
         Assert.Equal(".", settings!.Target);
         Assert.True(settings.DryRun);
+        Assert.False(settings.ChangeTypes);
         Assert.Equal("Debug", settings.Configuration);
         Assert.Equal("https://org.crm.dynamics.com/api/data/v9.2", settings.WebApiUrl);
+    }
+
+    [Fact]
+    public async Task Fix_TakesChangeTypes()
+    {
+        var (_, settings, _, _) = await RunAsync("fix", "--url", "https://org.crm.dynamics.com", "--change-types");
+
+        Assert.True(settings!.ChangeTypes);
     }
 
     [Fact]
@@ -76,6 +130,51 @@ public class CliTests
         var (_, settings, _, _) = await RunAsync("validate", "--url", "https://org.crm.dynamics.com/api/data/v9.0");
 
         Assert.Equal("https://org.crm.dynamics.com/api/data/v9.0", settings!.WebApiUrl);
+    }
+
+    // Sets an environment variable for a test, and puts back what it was. No other test class reads DATAVERSE_URL, and
+    // the tests of one class run one at a time.
+    private sealed class EnvironmentVariable : IDisposable
+    {
+        private readonly string _name;
+        private readonly string? _before;
+
+        public EnvironmentVariable(string name, string? value)
+        {
+            (_name, _before) = (name, Environment.GetEnvironmentVariable(name));
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        public void Dispose() => Environment.SetEnvironmentVariable(_name, _before);
+    }
+
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task TheUrl_IsDATAVERSE_URL_UnlessOneIsGiven(string command)
+    {
+        using var url = new EnvironmentVariable(Cli.UrlVariable, "https://fromenv.crm.dynamics.com");
+
+        var (exit, settings, _, _) = await RunAsync(command, "App.csproj");
+        Assert.Equal(7, exit);
+        Assert.Equal("https://fromenv.crm.dynamics.com/api/data/v9.2", settings!.WebApiUrl);
+
+        (_, settings, _, _) = await RunAsync(command, "App.csproj", "--url", "https://org.crm.dynamics.com");
+        Assert.Equal("https://org.crm.dynamics.com/api/data/v9.2", settings!.WebApiUrl);
+    }
+
+    [Theory]
+    [InlineData("validate")]
+    [InlineData("fix")]
+    public async Task WithoutAUrl_NothingRuns(string command)
+    {
+        using var url = new EnvironmentVariable(Cli.UrlVariable, null);
+
+        var (exit, settings, _, error) = await RunAsync(command, "App.csproj");
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Null(settings);
+        Assert.Equal($"error: pass --url, or set {Cli.UrlVariable}.", error.Trim());
     }
 
     [Fact]

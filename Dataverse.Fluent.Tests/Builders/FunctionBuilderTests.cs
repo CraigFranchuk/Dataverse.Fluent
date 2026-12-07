@@ -100,7 +100,7 @@ public class FunctionBuilderTests
         );
 
         var function = client.Function<WhoAmIResponse>("WhoAmI");
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(userId, result.UserId);
@@ -129,7 +129,7 @@ public class FunctionBuilderTests
         var function = client.Function<RetrieveVersionResponse>("RetrieveVersion")
             .WithParameter("AccessMode", "Online");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("9.2.24011.00167", result.Version);
@@ -159,7 +159,7 @@ public class FunctionBuilderTests
             .WithParameter("ProductId", productId)
             .WithParameter("Quantity", 5);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(149.99m, result.Price);
@@ -187,7 +187,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Parameter", null);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Null handled", result.Result);
@@ -215,7 +215,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("IsActive", true);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Boolean handled", result.Result);
@@ -244,7 +244,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("StartDate", testDate);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("DateTime handled", result.Result);
@@ -273,7 +273,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("EntityId", testGuid);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Guid handled", result.Result);
@@ -303,7 +303,7 @@ public class FunctionBuilderTests
             .WithParameter("IntValue", 42)
             .WithParameter("DecimalValue", 99.99m);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Numeric handled", result.Result);
@@ -334,7 +334,7 @@ public class FunctionBuilderTests
         var function = client.ForEntity<TestAccount>(accountId)
             .Function<CustomFunctionResponse>("GetRelatedCount");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(5, result.Count);
@@ -364,7 +364,7 @@ public class FunctionBuilderTests
             .Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Filter", "active");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Bound with params", result.Result);
@@ -393,7 +393,7 @@ public class FunctionBuilderTests
         var function = client.ForEntity<TestAccount>(entityId, "customentities")
             .Function<CustomFunctionResponse>("CustomFunction");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Custom EntitySet", result.Result);
@@ -426,7 +426,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("FailingFunction")
             .WithParameter("Test", "value");
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => function.ExecuteAsync());
+        var exception = await Assert.ThrowsAsync<DataverseException>(() => function.ExecuteAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal("0x80040217", exception.ErrorCode);
@@ -462,7 +462,7 @@ public class FunctionBuilderTests
 
         var function = client.Function<CustomFunctionResponse>("EmptyFunction");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(result);
     }
@@ -490,7 +490,7 @@ public class FunctionBuilderTests
             .WithParameter("Param", "first")
             .WithParameter("Param", "second");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Override handled", result.Result);
@@ -518,7 +518,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Text", "Hello & goodbye");
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("Special chars handled", result.Result);
@@ -547,7 +547,7 @@ public class FunctionBuilderTests
         var function = client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("OffsetDate", testDateOffset);
 
-        var result = await function.ExecuteAsync();
+        var result = await function.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal("DateTimeOffset handled", result.Result);
@@ -566,7 +566,7 @@ public class FunctionBuilderTests
         await client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Name", "hello world")
             .WithParameter("Amount", 1.5m)
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("/CustomFunction(Name=@p1,Amount=@p2)", captured!.AbsolutePath);
         Assert.Equal("?@p1=%27hello%20world%27&@p2=1.5", captured.Query);
@@ -583,7 +583,7 @@ public class FunctionBuilderTests
 
         await client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Text", "O'Brien & Co #1+2")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Single quotes are doubled per the OData literal rule; '&', '#', '+' and spaces survive intact.
         Assert.EndsWith("CustomFunction(Text='O''Brien & Co #1+2')", resolved);
@@ -604,7 +604,7 @@ public class FunctionBuilderTests
         {
             await client.Function<CustomFunctionResponse>("CustomFunction")
                 .WithParameter("Amount", 1.5m)
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -625,7 +625,7 @@ public class FunctionBuilderTests
 
         await client.Function<CustomFunctionResponse>("CustomFunction")
             .WithParameter("Target", new Dictionary<string, string> { ["@odata.id"] = "accounts(00000000-0000-0000-0000-000000000001)" })
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.EndsWith("CustomFunction(Target={\"@odata.id\":\"accounts(00000000-0000-0000-0000-000000000001)\"})", resolved);
     }

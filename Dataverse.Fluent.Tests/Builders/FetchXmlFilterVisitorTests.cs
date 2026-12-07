@@ -62,6 +62,27 @@ namespace Dataverse.Fluent.Tests.Builders
             Assert.Contains($"value=\"{expected}\"", filter);
         }
 
+        // A char was written as a plain value, so %, _ and [ stayed wildcards: Contains('%') was like "%%%" (#51).
+        [Fact]
+        public void ToFetchXmlFilter_WithACharAsTheText_EscapesLikeWildcardsAndXml()
+        {
+            Assert.Contains("value=\"%[%]%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains('%')));
+            Assert.Contains("value=\"[_]%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.StartsWith('_')));
+            Assert.Contains("value=\"%[[]\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.EndsWith('[')));
+            Assert.Contains("value=\"%&amp;%\"", new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains('&')));
+        }
+
+        // Null text was sent as the text "null" (like "%null%"); string.Contains(null) throws.
+        [Fact]
+        public void ToFetchXmlFilter_StringFunctionWithNullText_Throws()
+        {
+            string? text = null;
+
+            var ex = Assert.Throws<ArgumentNullException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => a.Name.Contains(text!)));
+
+            Assert.Contains("the text given to Contains is null", ex.Message);
+        }
+
         [Fact]
         public void ToFetchXmlFilter_WithStartsWith_EscapesWildcardsAndXml()
         {
@@ -167,6 +188,16 @@ namespace Dataverse.Fluent.Tests.Builders
                 new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => !a.DoNotEmail));
             Assert.Equal("<filter type=\"and\"><condition attribute=\"numberofemployees\" operator=\"gt\" value=\"1\" /><condition attribute=\"creditonhold\" operator=\"eq\" value=\"1\" /></filter>",
                 new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => a.Employees > 1 && a.CreditOnHold!.Value));
+        }
+
+        // A cast was not recognised: the attribute name was sent as text, and !(bool)x lost its negation (#47).
+        [Fact]
+        public void ToFetchXmlFilter_CastBoolean_IsAnEqualsTrueCondition()
+        {
+            Assert.Equal("<condition attribute=\"creditonhold\" operator=\"eq\" value=\"1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => (bool)a.CreditOnHold!));
+            Assert.Equal("<condition attribute=\"creditonhold\" operator=\"ne\" value=\"1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((FlagAccount a) => !(bool)a.CreditOnHold!));
         }
 
         private sealed class FlagAccount
@@ -323,6 +354,31 @@ namespace Dataverse.Fluent.Tests.Builders
                 visitor.ToFetchXmlFilter((TestAccount a) => statuses.Contains(a.StateCode)));
         }
 
+        // A null was written as <value>null</value>, which matches a text column holding "null" (#52). OData throws too.
+        [Fact]
+        public void ToFetchXmlFilter_ContainsWithANullValue_Throws()
+        {
+            var names = new List<string?> { "a", null };
+            var numbers = new int?[] { 1, null };
+
+            var ex = Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => names.Contains(a.Name)));
+            Assert.Contains("cannot contain null", ex.Message);
+            Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => !names.Contains(a.Name)));
+            Assert.Throws<NotSupportedException>(() =>
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => numbers.Contains(a.StateCode)));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_ContainsWithTheTextNull_IsAValue()
+        {
+            var names = new List<string> { "null" };
+
+            Assert.Equal("<condition attribute=\"name\" operator=\"in\"><value>null</value></condition>",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((TestAccount a) => names.Contains(a.Name)));
+        }
+
         // ────────── Inline array literals ──────────
 
         [Fact]
@@ -415,6 +471,68 @@ namespace Dataverse.Fluent.Tests.Builders
         {
             [System.Text.Json.Serialization.JsonPropertyName("numberofemployees")]
             public int? Employees { get; set; }
+        }
+
+        // ────────── Comparing two columns ──────────
+
+        // A column on the value side was sent as value="creditlimit", the column's name as text: an error on a number
+        // column, and a silent match on a text column holding that text (#46).
+        [Fact]
+        public void ToFetchXmlFilter_ColumnComparedWithColumn_UsesValueOf()
+        {
+            Assert.Equal("<condition attribute=\"revenue\" operator=\"gt\" valueof=\"creditlimit\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Revenue > a.CreditLimit));
+            Assert.Equal("<condition attribute=\"name\" operator=\"eq\" valueof=\"telephone1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Name == a.Phone));
+            Assert.Equal("<condition attribute=\"creditlimit\" operator=\"lt\" valueof=\"revenue\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.CreditLimit < a.Revenue));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_NegatedColumnComparison_KeepsValueOf()
+        {
+            Assert.Equal("<condition attribute=\"revenue\" operator=\"le\" valueof=\"creditlimit\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => !(a.Revenue > a.CreditLimit)));
+        }
+
+        [Fact]
+        public void ToFetchXmlFilter_ColumnComparedWithValue_StillUsesValue()
+        {
+            Assert.Equal("<condition attribute=\"name\" operator=\"eq\" value=\"telephone1\" />",
+                new FetchXmlFilterVisitor().ToFetchXmlFilter((ColumnAccount a) => a.Name == "telephone1"));
+        }
+
+        [Theory]
+        [InlineData("Contains")]
+        [InlineData("StartsWith")]
+        [InlineData("EndsWith")]
+        public void ToFetchXmlFilter_StringFunctionWithAColumnAsTheText_Throws(string function)
+        {
+            System.Linq.Expressions.Expression<Func<ColumnAccount, bool>> filter = function switch
+            {
+                "Contains" => a => a.Name.Contains(a.Phone!),
+                "StartsWith" => a => a.Name.StartsWith(a.Phone!),
+                _ => a => a.Name.EndsWith(a.Phone!),
+            };
+
+            var ex = Assert.Throws<NotSupportedException>(() => new FetchXmlFilterVisitor().ToFetchXmlFilter(filter));
+
+            Assert.Contains($"another column with {function}", ex.Message);
+        }
+
+        private class ColumnAccount
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("name")]
+            public string Name { get; set; } = string.Empty;
+
+            [System.Text.Json.Serialization.JsonPropertyName("telephone1")]
+            public string? Phone { get; set; }
+
+            [System.Text.Json.Serialization.JsonPropertyName("revenue")]
+            public decimal? Revenue { get; set; }
+
+            [System.Text.Json.Serialization.JsonPropertyName("creditlimit")]
+            public decimal? CreditLimit { get; set; }
         }
     }
 }

@@ -18,6 +18,26 @@ environment's `$metadata`. Calling one the wrong way returns 404.
 Request and response types are plain classes. Parameter names are case-sensitive and usually PascalCase, so map
 them with `[JsonPropertyName]` or name the properties to match.
 
+## Response types
+
+The response type decides how the response is read, for actions and functions alike:
+
+| Response type | Read from |
+|---------------|-----------|
+| A class, e.g. `WhoAmIResponse` | The response object |
+| A collection (`List<T>`, `T[]`) or a single value (`int`, `string`, `Guid`) | The response's `value` property, where Dataverse puts a collection or a single value |
+| `JsonObject`, `JsonElement` or `object` | The response as raw JSON (`object` gives a `JsonElement`) |
+
+```csharp
+// systemusers(<id>)/Microsoft.Dynamics.CRM.RetrieveUserQueues(...) answers {"@odata.context": ..., "value": [...]}
+List<Queue>? queues = await client.ForEntity<SystemUser>(userId)
+    .Function<List<Queue>>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync();
+```
+
+The result is `null` (or the type's default) when the response has no body or is an empty object, which Dataverse
+returns for an action without a result. A response that cannot be read as the type throws `JsonException` naming the
+operation and the type.
+
 ## Unbound functions
 
 ```csharp
@@ -31,17 +51,27 @@ public class WhoAmIResponse
 var me = await client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync();
 ```
 
-Parameters are added with `WithParameter(name, value)`. Strings, numbers, booleans, GUIDs, dates (in UTC, unquoted) and
-`DateOnly` are written as OData literals; any other object, such as a string array, is sent as JSON. An entity
-reference is an object with `@odata.id`:
+Parameters are added with `WithParameter(name, value)`. Strings, characters, numbers, booleans, GUIDs, dates (in UTC,
+unquoted), `DateOnly` and `TimeOnly` are written as OData literals; any other object, such as a string array, is sent
+as JSON. NaN and infinity throw `NotSupportedException`.
+
+A record is passed as a `DataverseReference`, for functions and actions alike: `DataverseReference.To<Account>(id)`
+for a mapped type, or `new DataverseReference("campaign", id)` for any table. The library sends what Dataverse needs to
+find the record (its table and its primary key), so no OData is written by hand. A property of a request class can be a
+`DataverseReference` too.
 
 ```csharp
-// CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(...)"}&@p2='opendeals'
 var account = await client.Function<RollupAccount>("CalculateRollupField")
-    .WithParameter("Target", new Dictionary<string, string> { ["@odata.id"] = $"accounts({accountId})" })
+    .WithParameter("Target", DataverseReference.To<Account>(accountId))
     .WithParameter("FieldName", "opendeals")
     .ExecuteAsync();
 ```
+
+The primary key column is not always `<table>id` (a task's is `activityid`), so the library reads it from the
+environment's metadata the first time a table is passed, and keeps it for that environment. That is one extra request per
+table, made by `ExecuteAsync` or `ToRequestAsync`. A table the environment does not have throws
+`InvalidOperationException` naming the parameter and the table. A reference read without its table (a lookup read
+without its `lookuplogicalname` annotation) throws `ArgumentException` when it is passed.
 
 An enum parameter is written as its Dataverse enum member, `Microsoft.Dynamics.CRM.{Type}'{Member}'`; Dataverse rejects
 the integer value. Declare a C# enum with the same type and member names as the Dataverse enum, and mark it `[Flags]`
@@ -108,8 +138,8 @@ await client.Action<WinOpportunityRequest>("WinOpportunity")
     .ExecuteAsync();
 ```
 
-`WithParameter(r => r.Property, value)` uses the name the serializer writes for the property, so it always matches
-`WithRequest`.
+`WithParameter(r => r.Property, value)` uses the name the serializer writes for the property and a `[JsonConverter]`
+on it, so it sends what `WithRequest` sends.
 
 `Action<TRequest>(name)` is for an action that returns nothing. For one that returns a value, name the response type
 as well: `Action<TRequest, TResponse>(name)`.
@@ -133,7 +163,7 @@ parameter (a choice column of a record) is still written as its integer value.
 public enum AccessRights { None = 0, ReadAccess = 1, WriteAccess = 2 }
 
 var link = await client.Action<SharedLinkRequest, SharedLinkResponse>("GenerateSharedLink")
-    .WithParameter(p => p.Target, new JsonObject { ["accountid"] = accountId, ["@odata.type"] = "Microsoft.Dynamics.CRM.account" })
+    .WithParameter(p => p.Target, DataverseReference.To<Account>(accountId))
     .WithParameter(p => p.SharedRights, AccessRights.ReadAccess)
     .ExecuteAsync();
 ```
@@ -156,12 +186,16 @@ collection of the created records.
 
 ## In a batch
 
-`ToRequest()` builds an action's request without sending it, so it can run inside a batch changeset:
+`ToRequestAsync()` builds an action's or a function's request without sending it, so it can run inside a batch. It is
+asynchronous because a record parameter may need its table's primary key read first (see above); with no record
+parameter it sends nothing. An action joins the current changeset; a function is a GET, so it is added at the top level
+of the batch:
 
 ```csharp
-await client.Batch()
-    .Add(client.Action<WinOpportunityRequest>("WinOpportunity").WithRequest(request).ToRequest())
-    .ExecuteAsync();
+var win = await client.Action<WinOpportunityRequest>("WinOpportunity").WithRequest(request).ToRequestAsync();
+var count = await client.Function<JsonObject>("RetrieveTotalRecordCount").WithParameter("EntityNames", new[] { "account" }).ToRequestAsync();
+
+var result = await client.Batch().Add(win).Add(count).ExecuteAsync();
 ```
 
 ## Errors

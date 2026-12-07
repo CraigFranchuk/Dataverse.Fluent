@@ -25,8 +25,8 @@ public class MultiEnvironmentTests
 
         var source = scope.ServiceProvider.GetRequiredKeyedService<IDataverseClient>("source");
         var target = scope.ServiceProvider.GetRequiredKeyedService<IDataverseClient>("target");
-        await source.Query<TestAccount>().GetListAsync();
-        await target.Query<TestAccount>().GetListAsync();
+        await source.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+        await target.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(SourceUrl, source.Transport.BaseUrl);
         Assert.Equal(TargetUrl, target.Transport.BaseUrl);
@@ -164,8 +164,8 @@ public class MultiEnvironmentTests
         services.AddDataverseClient(SourceUrl, credential).ConfigurePrimaryHttpMessageHandler(() => primary);
         using var provider = services.BuildServiceProvider();
 
-        await provider.GetRequiredService<DataverseClient>().Query<TestAccount>().GetListAsync();
-        await provider.GetRequiredService<DataverseClient>().Query<TestAccount>().GetListAsync();
+        await provider.GetRequiredService<DataverseClient>().Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
+        await provider.GetRequiredService<DataverseClient>().Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         // One token for both requests: the cache is shared across client instances of the registration.
         Assert.Equal(["credential-token-1", "credential-token-1"], primary.AuthorizationTokens);

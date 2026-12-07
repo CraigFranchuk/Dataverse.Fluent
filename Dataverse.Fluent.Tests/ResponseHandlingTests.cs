@@ -44,7 +44,7 @@ public class ResponseHandlingTests
             (HttpStatusCode.OK, $"{{\"value\":[{{\"name\":\"a\"}}],\"@odata.nextLink\":\"{BaseUrl}/testaccounts?$skiptoken=2\"}}"),
             (HttpStatusCode.OK, "{\"value\":[{\"name\":\"b\"}]}"));
 
-        var results = await client.Query<TestAccount>().GetAllAsync(pageSize: 1);
+        var results = await client.Query<TestAccount>().GetAllAsync(pageSize: 1, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(["a", "b"], results.Select(r => r.Name));
         Assert.Equal(2, contents.Count);
@@ -56,7 +56,7 @@ public class ResponseHandlingTests
     {
         var (client, contents) = Create((HttpStatusCode.OK, "{\"a\":1}"));
 
-        var json = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts");
+        var json = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "testaccounts", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(1, json["a"]!.GetValue<int>());
         Assert.True(contents.Single().Disposed);
@@ -67,7 +67,7 @@ public class ResponseHandlingTests
     {
         var (client, contents) = Create((HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"bad\"}}"));
 
-        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Query<TestAccount>().GetListAsync());
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("0x1", ex.ErrorCode);
         Assert.True(contents.Single().Disposed);
@@ -78,8 +78,8 @@ public class ResponseHandlingTests
     {
         var (client, _) = Create((HttpStatusCode.OK, "{\"name\":\"Contoso\"}"), (HttpStatusCode.NoContent, ""));
 
-        var account = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)");
-        var none = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Patch, "testaccounts(1)", new JsonObject());
+        var account = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)", ct: TestContext.Current.CancellationToken);
+        var none = await client.Transport.ExecuteRequestAsync<TestAccount>(HttpMethod.Patch, "testaccounts(1)", new JsonObject(), ct: TestContext.Current.CancellationToken);
 
         Assert.Equal("Contoso", account!.Name);
         Assert.Null(none);
@@ -91,7 +91,7 @@ public class ResponseHandlingTests
         // A transport implements only SendAsync; the typed ExecuteRequestAsync is an extension over it.
         IDataverseTransport fake = new JsonOnlyTransport(new JsonObject { ["name"] = "Fabrikam" });
 
-        var account = await fake.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)");
+        var account = await fake.ExecuteRequestAsync<TestAccount>(HttpMethod.Get, "testaccounts(1)", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal("Fabrikam", account!.Name);
     }

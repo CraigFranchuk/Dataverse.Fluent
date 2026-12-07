@@ -2,7 +2,8 @@
 
 FetchXML queries with the fluent builder and as raw XML. The POCO type needs an entity set mapping
 (`[DataverseEntity]` or `[EntitySet]`), which the query URL uses; `[DataverseEntity]` also supplies the table's
-logical name for the `<entity>` element. Queries without `top`, `page` or `aggregate` are paged automatically.
+logical name for the `<entity>` element. Queries without `top` or `page` are paged automatically, aggregates
+included.
 
 ## Table of Contents
 - [Basic Queries](#basic-queries)
@@ -75,6 +76,19 @@ var nonZeroRevenue = await client.FetchBuilder<Account>()
     .ExecuteAsync();
 ```
 
+### Comparing Two Columns
+
+```csharp
+// <condition attribute="revenue" operator="gt" valueof="creditlimit" />
+var accounts = await client.FetchBuilder<Account>()
+    .AddAllAttributes()
+    .AddFilter(a => a.Revenue > a.CreditLimit)
+    .ExecuteAsync();
+```
+
+A record where either column is empty matches none of `==`, `!=`, `>`, `>=`, `<` and `<=`. A column cannot be the text
+of `Contains`, `StartsWith` or `EndsWith`: Dataverse does not support it, so the filter throws `NotSupportedException`.
+
 ### String Operations
 
 ```csharp
@@ -145,6 +159,13 @@ var accounts = await client.FetchBuilder<Account>()
     .AddFilter(a => (a.StateCode == 0 && a.Revenue > 1000000) || 
                      (a.StateCode == 1 && a.Revenue > 5000000))
     .ExecuteAsync();
+
+// A list known only at run time: a <filter type="or"> inside the query's and filter
+var prefixes = new[] { "Con", "Fab" };
+var named = await client.FetchBuilder<Account>()
+    .AddFilter(a => a.StateCode == 0)
+    .AddFilterAny(prefixes.Select(p => (Expression<Func<Account, bool>>)(a => a.Name.StartsWith(p))))
+    .ExecuteAsync();
 ```
 
 ## Ordering
@@ -196,6 +217,10 @@ var page2 = await client.FetchBuilder<Account>()
     .Page(page: 2, pageSize: 100)
     .ExecuteAsync();
 ```
+
+`Top` takes 1 to 5,000, the most Dataverse accepts; leave it out to page through every row. `Top` and `Page` cannot be
+combined: Dataverse refuses the pair, so the builder throws when the second is set. Without any `AddAttribute`, the query
+returns every column that has a value, as `AddAllAttributes()` does.
 
 ### Stream All Results with Automatic Pagination
 
@@ -291,6 +316,32 @@ var totals = await client.Fetch<AccountTotals>("""
     </fetch>
     """).ExecuteAsync();
 ```
+
+For the groups with the largest values, order by an alias and take the top: `Aggregate<T>()` cannot, because Dataverse
+refuses `$orderby` with OData `$apply`.
+
+```csharp
+[EntitySet("accounts")]
+public class AccountsByName
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("count")] public int Count { get; set; }
+}
+
+var largest = await client.Fetch<AccountsByName>("""
+    <fetch aggregate='true' top='10'>
+      <entity name='account'>
+        <attribute name='name' alias='name' groupby='true' />
+        <attribute name='accountid' alias='count' aggregate='count' />
+        <order alias='count' descending='true' />
+      </entity>
+    </fetch>
+    """).ExecuteAsync();
+```
+
+An aggregate with more than 5,000 groups is read page by page, like any other query. Dataverse refuses an aggregate over
+more than 50,000 rows (error `0x8004e023`): filter the rows first. It leaves an aggregate over rows with no value out of
+the row, so give such properties nullable types, or a non-nullable one reads `0`.
 
 ### With Options
 

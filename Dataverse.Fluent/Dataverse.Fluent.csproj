@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>A fluent, strongly typed client for the Microsoft Dataverse Web API: LINQ-style queries, CRUD, upserts, batches, FetchXML, delta queries, actions and functions, with write-safe retries and no metadata download.</Description>
-    <PackageTags>dataverse;dynamics;crm;fluent;api;client</PackageTags>
+    <PackageTags>dataverse;dynamics;crm;fluent;api;client;odata;fetchxml;webapi;powerplatform;dynamics365</PackageTags>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Dataverse.Fluent.Tests" />
+    <!-- Test-only: checks that the fake resolves URLs as RequestUrl does. The Testing package itself does not use internals. -->
+    <InternalsVisibleTo Include="Dataverse.Fluent.Testing.Tests" />
   </ItemGroup>
 
   <ItemGroup>

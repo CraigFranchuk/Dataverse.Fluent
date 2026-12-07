@@ -25,6 +25,7 @@ Highest priority first:
 | `Dataverse:ClientId` | Yes | App registration (client) id |
 | `Dataverse:ClientSecret` | `ClientCredentials` only | Client secret |
 | `Dataverse:AccountAlternateKeyColumn` | No | A text column on Account with a single-column alternate key. Without it the alternate-key tests are skipped; see [Environment-specific tests](#environment-specific-tests) |
+| `Dataverse:IncidentMultiSelectColumn` | No | A multi-select choice column on Incident (Case) with at least two options. Without it the multi-select tests are skipped; see [Environment-specific tests](#environment-specific-tests) |
 
 ### User secrets
 
@@ -40,6 +41,7 @@ dotnet user-secrets set "Dataverse:TenantId" "<tenant-id>"
 dotnet user-secrets set "Dataverse:ClientId" "<client-id>"
 dotnet user-secrets set "Dataverse:ClientSecret" "<client-secret>"
 dotnet user-secrets set "Dataverse:AccountAlternateKeyColumn" "<column>"   # optional
+dotnet user-secrets set "Dataverse:IncidentMultiSelectColumn" "<column>"  # optional
 
 dotnet user-secrets list     # verify
 dotnet user-secrets remove "Dataverse:ClientSecret"   # remove one
@@ -137,7 +139,7 @@ sequentially and share a single authenticated client.
 | `BatchTests` | Batches of creates, updates, mixed operations, deep insert, continue-on-error, custom batch id, cancellation |
 | `AssociationTests` | Associating and disassociating records |
 | `DeepOperationsTests` | Deep insert of parents with children |
-| `UpsertConflictResolutionTests` | Upsert, `PreventUpdate`, `PreventCreate`, `IfUnmodifiedSince` |
+| `UpsertConflictResolutionTests` | Upsert, `PreventUpdate`, update only, and ETag concurrency on updates |
 | `AnnotationTests` | Notes and file attachments |
 | `FetchXmlTests` | Fluent and raw FetchXML, paging, options |
 | `DeltaQueryTests` | Change tracking on Competitor: tokens, changes, deletions, paging, formatted values |
@@ -162,6 +164,14 @@ Nothing is deleted if a run is killed before the fixture is disposed, or if the 
 privilege. Remove such leftovers by name (for example `FDC-IT-<guid>` or `Test Account ... <guid>`), never by
 creator: the application user may also create real records.
 
+### Request totals
+
+When the run ends, the fixture prints one line with the number of requests, the time they took in total, the number
+of retries, and the time the shared client spent waiting before a retry. Each retry of the shared client is also
+printed as it happens, with its status code and wait. Compare the line between two runs before concluding that a
+change made the client slower: a run that Dataverse throttled shows retries and waiting time. The counts cover every
+client in the process; the waiting time covers the fixture's client only.
+
 ## Environment-specific tests
 
 The tests use only standard tables, so they run against any Dataverse environment. Two groups need something an
@@ -171,6 +181,9 @@ environment does not have by default, and are skipped without it:
   `[Trait("Requires", "AccountAlternateKey")]` run when `Dataverse:AccountAlternateKeyColumn` names a text column with
   an active single-column alternate key on Account. If the setting names a column without an active key, the tests
   fail with a message saying so, rather than skipping.
+- **Multi-select choices.** No standard table has a multi-select choice column out of the box. `MultiSelectTests` and
+  `Contracts/MultiSelectContractTests` run when `Dataverse:IncidentMultiSelectColumn` names one on Incident (Case)
+  with at least two options; they create an account and a case, and read the column's options from metadata.
 - **Change tracking.** `DeltaQueryTests` need the Sales competitor table, with change tracking enabled.
 
 **Contract tests** (`Contracts/`, `[Trait("Category", "Contract")]`) check Dataverse's own behaviour that the library
@@ -204,7 +217,7 @@ environment and Dataverse version. If `DeepOperationsTests` fail with a navigati
 relationship schema name in the Power Apps maker portal or `$metadata` and update the test.
 
 **ETags must come from Dataverse.** Dataverse rejects a fabricated ETag (for example one built from
-`ModifiedOn.Ticks`) with HTTP 500 instead of 412, so the `IfUnmodifiedSince` tests read a real one with
+`ModifiedOn.Ticks`) with HTTP 500 instead of 412, so the ETag tests read a real one with
 `RetrieveWithMetadataAsync()`. See [UPSERT_CONFLICT_RESOLUTION.md](../Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md).
 
 **Request options need privileges.** The `RequestOptionsTests` that bypass business logic need

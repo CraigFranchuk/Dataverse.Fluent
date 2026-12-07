@@ -12,7 +12,8 @@ public sealed class DataverseCreateResult<T>
     /// </summary>
     /// <remarks>
     /// Dataverse does not return the <c>OData-EntityId</c> header when <c>Prefer: return=representation</c>
-    /// is used, so this is <see langword="null"/> in that case; read the key from <see cref="Entity"/> instead.
+    /// is used (it answers 201 with the record; checked 2026-12-02), so this is <see langword="null"/> in that case;
+    /// read the key from <see cref="Entity"/> instead.
     /// </remarks>
     public Guid? Id { get; }
 
@@ -22,7 +23,8 @@ public sealed class DataverseCreateResult<T>
     public T? Entity { get; }
 
     /// <summary>
-    /// The raw <c>OData-EntityId</c> URL of the created record, when returned.
+    /// The raw <c>OData-EntityId</c> URL of the created record, when returned: <see langword="null"/> with
+    /// <c>ReturnRepresentation()</c>, as <see cref="Id"/> is.
     /// </summary>
     public string? EntityUrl { get; }
 

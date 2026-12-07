@@ -1,13 +1,379 @@
+namespace Dataverse.Fluent.Builders
+{
+    public sealed class ActionBuilder
+    {
+        public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync<TResponse>(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.ActionBuilder WithParameter(string parameterName, object? value) { }
+    }
+    public sealed class ActionBuilder<TRequest>
+        where TRequest :  class
+    {
+        public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter(string parameterName, object? value) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithRequest(TRequest request) { }
+    }
+    public sealed class ActionBuilder<TRequest, TResponse>
+        where TRequest :  class
+    {
+        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter(string parameterName, object? value) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithRequest(TRequest request) { }
+    }
+    public sealed class AggregateBuilder<T>
+    {
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Average<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Count(string alias) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> CountDistinct<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>> GetListAsync<TResult>(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> keySelector) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(string filter) { }
+        public Dataverse.Fluent.Builders.AggregateBuilder<T> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
+    }
+    public sealed class AnnotationBuilder
+    {
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> CreateAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "FileName",
+                "MimeType",
+                "Content"})]
+        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>?> DownloadFileAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, System.Guid entityId, string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, string keyName, object keyValue, string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T>(System.Guid entityId)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
+            where T :  class { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder ReturnRepresentation(bool returnIt = true) { }
+        public System.Threading.Tasks.Task UpdateAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, System.IO.Stream content, string? mimeType = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, byte[] content, string? mimeType = null) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithId(System.Guid annotationId) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithNoteText(string? noteText) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithSubject(string? subject) { }
+        public Dataverse.Fluent.Builders.AnnotationBuilder WithoutFile() { }
+    }
+    public class AssociationBuilder
+    {
+        public System.Threading.Tasks.Task AssociateAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task DisassociateAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Guid id) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(System.Guid id) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource>(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> From<TSource, TKey>(System.Linq.Expressions.Expression<System.Func<TSource, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Guid id) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(System.Guid id) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget, TKey>(System.Linq.Expressions.Expression<System.Func<TTarget, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder Via(string navigationProperty) { }
+        public Dataverse.Fluent.Builders.AssociationBuilder ViaSingleValued(string navigationProperty) { }
+    }
+    public sealed class AssociationBuilder<TSource> : Dataverse.Fluent.Builders.AssociationBuilder
+    {
+        public Dataverse.Fluent.Builders.AssociationBuilder<TSource> Via(System.Linq.Expressions.Expression<System.Func<TSource, object?>> navigation) { }
+    }
+    public sealed class BatchBuilder
+    {
+        public Dataverse.Fluent.Builders.BatchBuilder Add(Dataverse.Fluent.DataverseRequest request) { }
+        public Dataverse.Fluent.Builders.BatchBuilder Add(Dataverse.Fluent.DataverseRequest request, out Dataverse.Fluent.Models.BatchReference reference) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddAssociate(string entitySet1, System.Guid id1, string navigationProperty, string entitySet2, System.Guid id2) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, out Dataverse.Fluent.Models.BatchReference reference, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, System.Collections.Generic.IReadOnlyDictionary<string, Dataverse.Fluent.Models.BatchReference> lookupBindings, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, System.Collections.Generic.IReadOnlyDictionary<string, Dataverse.Fluent.Models.BatchReference> lookupBindings, out Dataverse.Fluent.Models.BatchReference reference, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddDeepInsert<T>(T parent, string navigationProperty, params object[] children)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddDelete(string entitySet, System.Guid id) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddDelete<T>(System.Guid id, string? entitySet = null) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddGet(string relativeUrl) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(System.Guid id, params string[] select) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(string entitySet, System.Guid id, params string[] select) { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddUpdate<T>(System.Guid id, T entity, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder AddUpsert<T>(System.Guid id, T entity, string? entitySet = null)
+            where T :  class { }
+        public Dataverse.Fluent.Builders.BatchBuilder ContinueOnError(bool value = true) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BatchResult> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.BatchBuilder NewChangeset() { }
+    }
+    public sealed class BulkBuilder<T>
+        where T :  class
+    {
+        public Dataverse.Fluent.Builders.BulkBuilder<T> ChunkSize(int size) { }
+        public Dataverse.Fluent.Builders.BulkBuilder<T> ContinueOnError(bool value = true) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> CreateAsync(System.Collections.Generic.IEnumerable<T> entities, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.BulkBuilder<T> MaxDegreeOfParallelism(int maxDegreeOfParallelism) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpdateAsync(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, System.Guid?>> primaryKey, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertAsync(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, System.Guid?>> primaryKey, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertByAlternateKeyAsync<TKey>(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, TKey>> alternateKey, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class CollectionExpandBuilder<TRelated>
+    {
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, System.Collections.Generic.IEnumerable<TNext>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, TNext?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Expand<TNext>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> OrderBy(string orderBy) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keySelector, bool descending = false) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> SelectAll() { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Top(int top) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> Where(string filter) { }
+        public Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<TRelated, bool>>> predicates) { }
+    }
+    public static class DataverseFunctions
+    {
+        public static bool Above(object? property, System.Guid value) { }
+        public static bool AboveOrEqual(object? property, System.Guid value) { }
+        public static bool ContainValues(object? property, params object[] values) { }
+        public static bool DoesNotContainValues(object? property, params object[] values) { }
+        public static bool EqualBusinessId(object? property) { }
+        public static bool EqualUserId(object? property) { }
+        public static bool EqualUserOrUserTeams(object? property) { }
+        public static bool EqualUserTeams(object? property) { }
+        public static bool In(object? property, params object[] values) { }
+        public static bool LastXDays(object? property, int count) { }
+        public static bool NextXDays(object? property, int count) { }
+        public static bool NotEqualBusinessId(object? property) { }
+        public static bool NotEqualUserId(object? property) { }
+        public static bool NotIn(object? property, params object[] values) { }
+        public static bool NotUnder(object? property, System.Guid value) { }
+        public static bool OlderThanXDays(object? property, int count) { }
+        public static bool OlderThanXMonths(object? property, int count) { }
+        public static bool OlderThanXYears(object? property, int count) { }
+        public static bool ThisMonth(object? property) { }
+        public static bool ThisWeek(object? property) { }
+        public static bool ThisYear(object? property) { }
+        public static bool Today(object? property) { }
+        public static bool Tomorrow(object? property) { }
+        public static bool Under(object? property, System.Guid value) { }
+        public static bool UnderOrEqual(object? property, System.Guid value) { }
+        public static bool Yesterday(object? property) { }
+    }
+    public sealed class DeepInsertBuilder<T>
+    {
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseCreateResult<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> ReturnRepresentation(bool returnIt = true) { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithPrefer(string preferValue) { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Collections.Generic.IEnumerable<TRelated> relatedEntities, string relationshipName)
+            where TRelated :  class { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Collections.Generic.IEnumerable<TRelated> relatedEntities)
+            where TRelated :  class { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, TRelated relatedEntity)
+            where TRelated :  class { }
+        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(TRelated relatedEntity, string relationshipName)
+            where TRelated :  class { }
+    }
+    public sealed class DeltaBuilder<T>
+    {
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DeltaResults<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> SelectAll() { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaLink) { }
+        public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.DeltaBuilder<T> WithHeaders(System.Collections.Generic.IDictionary<string, string> headers) { }
+    }
+    public sealed class EntityBuilder<T>
+    {
+        public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task DeleteAsync(string etag, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnMinimal() { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> SelectAll() { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set(string logicalName, object? value) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty? value) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.DataverseRequest ToDeleteRequest() { }
+        public Dataverse.Fluent.DataverseRequest ToDeleteRequest(string etag) { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> WithId(System.Guid id) { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> WithPrefer(string preferValue) { }
+    }
+    public sealed class EntityFluentBuilder<T>
+    {
+        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
+            where TRequest :  class { }
+        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
+    }
+    public sealed class EntityReadBuilder<T>
+    {
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> SelectAll() { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> WithId(System.Guid id) { }
+        public Dataverse.Fluent.Builders.EntityReadBuilder<T> WithPrefer(string preferValue) { }
+    }
+    public sealed class EntityWriteBuilder<T>
+    {
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseCreateResult<T>> CreateAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnMinimal() { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set(string logicalName, object? value) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty? value) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.DataverseRequest ToCreateRequest() { }
+        public Dataverse.Fluent.DataverseRequest ToUpdateRequest() { }
+        public Dataverse.Fluent.DataverseRequest ToUpsertRequest(Dataverse.Fluent.UpsertConflictResolution conflictResolution = 0) { }
+        public System.Threading.Tasks.Task<T?> UpdateAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseUpsertResult<T>> UpsertAsync(Dataverse.Fluent.UpsertConflictResolution conflictResolution = 0, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithId(System.Guid id) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithPrefer(string preferValue) { }
+    }
+    public sealed class ExpandBuilder<TRelated>
+    {
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, System.Collections.Generic.IEnumerable<TNext>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(System.Linq.Expressions.Expression<System.Func<TRelated, TNext?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Expand<TNext>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TNext>>? configure = null) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> SelectAll() { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> Where(string filter) { }
+        public Dataverse.Fluent.Builders.ExpandBuilder<TRelated> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<TRelated, bool>>> predicates) { }
+    }
+    public sealed class FetchBuilder<T>
+    {
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAllAttributes() { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttribute<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilterAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
+        public string BuildFetchXml() { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> NoLock(bool enabled = true) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Page(int page, int pageSize) { }
+        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Top(int count) { }
+    }
+    public class FetchXmlOptions
+    {
+        public FetchXmlOptions() { }
+        public bool IncludeFormattedValues { get; set; }
+        public int MaxPageSize { get; set; }
+        public bool NoLock { get; set; }
+        public static Dataverse.Fluent.Builders.FetchXmlOptions Default { get; }
+    }
+    public sealed class FunctionBuilder<TResponse>
+    {
+        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> WithParameter(string parameterName, object? value) { }
+    }
+    public sealed class QueryBuilder<T>
+    {
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Count(bool include = true) { }
+        public System.Threading.Tasks.Task<long> CountAsync(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand(string expand) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetAllAsync(int pageSize = 5000, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetListAsync(System.Threading.CancellationToken ct = default) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Items",
+                "TotalCount"})]
+        public System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.List<T>, long>> GetListWithCountAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(Dataverse.Fluent.Models.PagedResult<T> previousPage, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetPagedAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetPagedAsync(string? continuationToken, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> OrderBy(string orderBy) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> keySelector, bool descending = false) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> PageSize(int pageSize) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Select(params string[] properties) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> SelectAll() { }
+        [System.Obsolete("Dataverse does not support $skip. Page with PageSize() and GetPagedAsync()/GetNex" +
+            "tPageAsync(), or use StreamAsync().", true)]
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Skip(int skip) { }
+        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Top(int top) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> Where(string filter) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<T> WhereAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
+    }
+}
 namespace Dataverse.Fluent
 {
-    public sealed class AttributeNameResolver : Dataverse.Fluent.IDataverseNameResolver
-    {
-        public static readonly Dataverse.Fluent.AttributeNameResolver Instance;
-        public AttributeNameResolver() { }
-        public string? ResolveEntityLogicalName(System.Type type) { }
-        public string? ResolveEntitySetName(System.Type type) { }
-        public string? ResolvePropertyName(System.Reflection.MemberInfo member) { }
-    }
     [System.Flags]
     public enum BusinessLogicBypass
     {
@@ -22,12 +388,17 @@ namespace Dataverse.Fluent
         public DataverseClient(string baseUrl, Azure.Core.TokenCredential credential, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public DataverseClient(string baseUrl, System.Func<System.Threading.Tasks.Task<string>> tokenProvider, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseClient>? logger = null) { }
         public Dataverse.Fluent.IDataverseTransport Transport { get; }
+        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
+        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class { }
         public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
             where TRequest :  class { }
         public Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null) { }
         public Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default) { }
         public Dataverse.Fluent.Builders.AssociationBuilder Associate() { }
         public Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default) { }
+        public Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class { }
         public Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null) { }
         public void Dispose() { }
@@ -37,16 +408,8 @@ namespace Dataverse.Fluent
         public Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null) { }
         public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null) { }
-    }
-    public static class DataverseClientExtensions
-    {
-        public static Dataverse.Fluent.Builders.ActionBuilder Action(this Dataverse.Fluent.IDataverseClient client, string actionName) { }
-        public static Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(this Dataverse.Fluent.IDataverseClient client, string actionName)
-            where TRequest :  class { }
-        public static Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(this Dataverse.Fluent.IDataverseClient client, string? entitySet = null, string? entityLogicalName = null)
-            where T :  class { }
-        public static Dataverse.Fluent.IDataverseClient WithOptions(this Dataverse.Fluent.IDataverseClient client, Dataverse.Fluent.DataverseRequestOptions options) { }
-        public static Dataverse.Fluent.IDataverseClient WithOptions(this Dataverse.Fluent.IDataverseClient client, System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options) { }
+        public Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure) { }
     }
     public sealed class DataverseClientOptions
     {
@@ -80,11 +443,13 @@ namespace Dataverse.Fluent
         public System.Type Type { get; }
         public static Dataverse.Fluent.DataverseEntityMapping For(System.Type type) { }
         public static Dataverse.Fluent.DataverseEntityMapping For<T>() { }
+        public static bool IsMappedToTable(System.Type type) { }
     }
     public sealed class DataverseHttpTransport : Dataverse.Fluent.IDataverseTransport, System.IDisposable
     {
         public DataverseHttpTransport(Dataverse.Fluent.DataverseClientOptions options, System.Net.Http.HttpClient? httpClient = null, Microsoft.Extensions.Logging.ILogger<Dataverse.Fluent.DataverseHttpTransport>? logger = null) { }
         public string BaseUrl { get; }
+        public Microsoft.Extensions.Logging.ILogger Logger { get; }
         public void Dispose() { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default) { }
     }
@@ -215,12 +580,6 @@ namespace Dataverse.Fluent
         public static System.Threading.Tasks.Task<TResult?> ExecuteRequestAsync<TResult>(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpMethod method, string requestUrl, System.Text.Json.Nodes.JsonObject? payload = null, System.Collections.Generic.IDictionary<string, string>? headers = null, System.Threading.CancellationToken ct = default) { }
         public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendRequestAsync(this Dataverse.Fluent.IDataverseTransport transport, System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct = default) { }
     }
-    public static class DataverseTypeMapping
-    {
-        public static void ClearResolvers() { }
-        public static bool IsMapped(System.Type type) { }
-        public static void RegisterResolver(Dataverse.Fluent.IDataverseNameResolver resolver) { }
-    }
     [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
     public sealed class EntitySetAttribute : System.Attribute
     {
@@ -237,12 +596,17 @@ namespace Dataverse.Fluent
     public interface IDataverseClient
     {
         Dataverse.Fluent.IDataverseTransport Transport { get; }
+        Dataverse.Fluent.Builders.ActionBuilder Action(string actionName);
+        Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
+            where TRequest :  class;
         Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
             where TRequest :  class;
         Dataverse.Fluent.Builders.AggregateBuilder<T> Aggregate<T>(string? entitySet = null);
         Dataverse.Fluent.Builders.AnnotationBuilder Annotation(System.Guid? annotationId = default);
         Dataverse.Fluent.Builders.AssociationBuilder Associate();
         Dataverse.Fluent.Builders.BatchBuilder Batch(System.Guid? batchId = default);
+        Dataverse.Fluent.Builders.BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+            where T :  class;
         Dataverse.Fluent.Builders.DeepInsertBuilder<T> DeepInsert<T>(T parentEntity, string? entitySet = null);
         Dataverse.Fluent.Builders.DeltaBuilder<T> Delta<T>(string? entitySet = null);
         Dataverse.Fluent.Builders.EntityBuilder<T> Entity<T>(System.Guid? id = default, string? entitySet = null);
@@ -251,21 +615,18 @@ namespace Dataverse.Fluent
         Dataverse.Fluent.Builders.EntityFluentBuilder<T> ForEntity<T>(System.Guid entityId, string? entitySet = null);
         Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName);
         Dataverse.Fluent.Builders.QueryBuilder<T> Query<T>(string? entitySet = null);
+        Dataverse.Fluent.IDataverseClient WithOptions(Dataverse.Fluent.DataverseRequestOptions options);
+        Dataverse.Fluent.IDataverseClient WithOptions(System.Action<Dataverse.Fluent.DataverseRequestOptions> configure);
     }
     public interface IDataverseClientFactory
     {
         Dataverse.Fluent.IDataverseClient CreateClient();
         Dataverse.Fluent.IDataverseClient CreateClient(string name);
     }
-    public interface IDataverseNameResolver
-    {
-        string? ResolveEntityLogicalName(System.Type type);
-        string? ResolveEntitySetName(System.Type type);
-        string? ResolvePropertyName(System.Reflection.MemberInfo member);
-    }
     public interface IDataverseTransport
     {
         string BaseUrl { get; }
+        Microsoft.Extensions.Logging.ILogger Logger { get; }
         System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default);
     }
     public static class ServiceCollectionExtensions
@@ -282,351 +643,6 @@ namespace Dataverse.Fluent
     {
         Upsert = 0,
         PreventUpdate = 1,
-        PreventCreate = 2,
-        IfUnmodifiedSince = 3,
-    }
-}
-namespace Dataverse.Fluent.Builders
-{
-    public sealed class ActionBuilder
-    {
-        public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync<TResponse>(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
-        public Dataverse.Fluent.Builders.ActionBuilder WithParameter(string parameterName, object? value) { }
-    }
-    public sealed class ActionBuilder<TRequest>
-        where TRequest :  class
-    {
-        public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter(string parameterName, object? value) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> WithRequest(TRequest request) { }
-    }
-    public sealed class ActionBuilder<TRequest, TResponse>
-        where TRequest :  class
-    {
-        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.DataverseRequest ToRequest() { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter(string parameterName, object? value) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithParameter<TProperty>(System.Linq.Expressions.Expression<System.Func<TRequest, TProperty>> propertyExpression, TProperty value) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> WithRequest(TRequest request) { }
-    }
-    public sealed class AggregateBuilder<T>
-    {
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Average<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Count(string alias) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> CountDistinct<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
-        public System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>> GetListAsync<TResult>(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> keySelector) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
-        public Dataverse.Fluent.Builders.AggregateBuilder<T> Where(string filter) { }
-    }
-    public sealed class AnnotationBuilder
-    {
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> CreateAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task DeleteAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "FileName",
-                "MimeType",
-                "Content"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>> DownloadFileAsync(System.Threading.CancellationToken ct = default) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "FileName",
-                "MimeType",
-                "Content"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<string, string, byte[]>> DownloadFileAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, System.Guid entityId, string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding(string entityType, string keyName, object keyValue, string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T>(System.Guid entityId)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder Regarding<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
-            where T :  class { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.Annotation> RetrieveAsync(System.Guid annotationId, System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder ReturnRepresentation(bool returnIt = true) { }
-        public System.Threading.Tasks.Task UpdateAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithAlternateKey<T, TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, System.IO.Stream stream, string? mimeType = null) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithFile(string fileName, byte[] content, string? mimeType = null) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Builders.AnnotationBuilder> WithFileAsync(string fileName, System.IO.Stream stream, string? mimeType = null, System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithId(System.Guid annotationId) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithNoteText(string? noteText) { }
-        public Dataverse.Fluent.Builders.AnnotationBuilder WithSubject(string subject) { }
-    }
-    public sealed class AssociationBuilder
-    {
-        public System.Threading.Tasks.Task AssociateAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task DisassociateAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, System.Guid id) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From(string entitySet, string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(System.Guid id) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource>(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder From<TSource, TKey>(System.Linq.Expressions.Expression<System.Func<TSource, TKey>> keyExpression, TKey keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, System.Guid id) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To(string entitySet, string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(System.Guid id) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget>(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder To<TTarget, TKey>(System.Linq.Expressions.Expression<System.Func<TTarget, TKey>> keyExpression, TKey keyValue) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder Via(string navigationProperty) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder Via<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, object?>> navigation) { }
-        public Dataverse.Fluent.Builders.AssociationBuilder ViaSingleValued(string navigationProperty) { }
-    }
-    public sealed class BatchBuilder
-    {
-        public Dataverse.Fluent.Builders.BatchBuilder Add(Dataverse.Fluent.DataverseRequest request) { }
-        public Dataverse.Fluent.Builders.BatchBuilder Add(Dataverse.Fluent.DataverseRequest request, out Dataverse.Fluent.Models.BatchReference reference) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddAssociate(string entitySet1, System.Guid id1, string navigationProperty, string entitySet2, System.Guid id2) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, out Dataverse.Fluent.Models.BatchReference reference, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, System.Collections.Generic.IReadOnlyDictionary<string, Dataverse.Fluent.Models.BatchReference> lookupBindings, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddCreate<T>(T entity, System.Collections.Generic.IReadOnlyDictionary<string, Dataverse.Fluent.Models.BatchReference> lookupBindings, out Dataverse.Fluent.Models.BatchReference reference, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddDeepInsert<T>(T parent, string navigationProperty, params object[] children)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddDelete(string entitySet, System.Guid id) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddDelete<T>(System.Guid id, string? entitySet = null) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddGet(string relativeUrl) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddRetrieve<T>(System.Guid id, string? entitySet = null, params string[] select) { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddUpdate<T>(System.Guid id, T entity, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder AddUpsert<T>(System.Guid id, T entity, string? entitySet = null)
-            where T :  class { }
-        public Dataverse.Fluent.Builders.BatchBuilder ContinueOnError(bool value = true) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BatchResult> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.BatchBuilder NewChangeset() { }
-    }
-    public sealed class BulkBuilder<T>
-        where T :  class
-    {
-        public Dataverse.Fluent.Builders.BulkBuilder<T> ChunkSize(int size) { }
-        public Dataverse.Fluent.Builders.BulkBuilder<T> ContinueOnError(bool value = true) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> CreateAsync(System.Collections.Generic.IEnumerable<T> entities, System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.BulkBuilder<T> MaxDegreeOfParallelism(int maxDegreeOfParallelism) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpdateAsync(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, System.Guid?>> primaryKey, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertAsync(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, System.Guid?>> primaryKey, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BulkResult> UpsertByAlternateKeyAsync<TKey>(System.Collections.Generic.IEnumerable<T> entities, System.Linq.Expressions.Expression<System.Func<T, TKey>> alternateKey, System.Threading.CancellationToken ct = default) { }
-    }
-    public static class DataverseFunctions
-    {
-        public static bool Above(object? property, System.Guid value) { }
-        public static bool AboveOrEqual(object? property, System.Guid value) { }
-        public static bool ContainValues(object? property, params object[] values) { }
-        public static bool DoesNotContainValues(object? property, params object[] values) { }
-        public static bool EqualBusinessId(object? property) { }
-        public static bool EqualUserId(object? property) { }
-        public static bool EqualUserOrUserTeams(object? property) { }
-        public static bool EqualUserTeams(object? property) { }
-        public static bool In(object? property, params object[] values) { }
-        public static bool LastXDays(object? property, int count) { }
-        public static bool NextXDays(object? property, int count) { }
-        public static bool NotEqualBusinessId(object? property) { }
-        public static bool NotEqualUserId(object? property) { }
-        public static bool NotIn(object? property, params object[] values) { }
-        public static bool NotUnder(object? property, System.Guid value) { }
-        public static bool OlderThanXDays(object? property, int count) { }
-        public static bool OlderThanXMonths(object? property, int count) { }
-        public static bool OlderThanXYears(object? property, int count) { }
-        public static bool ThisMonth(object? property) { }
-        public static bool ThisWeek(object? property) { }
-        public static bool ThisYear(object? property) { }
-        public static bool Today(object? property) { }
-        public static bool Tomorrow(object? property) { }
-        public static bool Under(object? property, System.Guid value) { }
-        public static bool UnderOrEqual(object? property, System.Guid value) { }
-        public static bool Yesterday(object? property) { }
-    }
-    public sealed class DeepInsertBuilder<T>
-    {
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseCreateResult<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> ReturnRepresentation(bool returnIt = true) { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithPrefer(string preferValue) { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Collections.Generic.IEnumerable<TRelated> relatedEntities, string relationshipName)
-            where TRelated :  class { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Collections.Generic.IEnumerable<TRelated> relatedEntities)
-            where TRelated :  class { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, TRelated relatedEntity)
-            where TRelated :  class { }
-        public Dataverse.Fluent.Builders.DeepInsertBuilder<T> WithRelated<TRelated>(TRelated relatedEntity, string relationshipName)
-            where TRelated :  class { }
-    }
-    public sealed class DeltaBuilder<T>
-    {
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DeltaResults<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> IncludeFormattedValues(bool include = true) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> Since(string deltaToken) { }
-        public System.Collections.Generic.IAsyncEnumerable<Dataverse.Fluent.Models.DeltaResults<T>> StreamAsync(int pageSize = 2000, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.DeltaBuilder<T> WithHeaders(System.Collections.Generic.IDictionary<string, string> headers) { }
-    }
-    public sealed class EntityBuilder<T>
-    {
-        public System.Threading.Tasks.Task DeleteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
-        public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnMinimal() { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> SelectAll() { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set(string logicalName, object? value) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty? value) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object>>[] exclude) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.DataverseRequest ToDeleteRequest() { }
-        public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
-        public Dataverse.Fluent.Builders.EntityBuilder<T> WithId(System.Guid id) { }
-        public Dataverse.Fluent.Builders.EntityBuilder<T> WithPrefer(string preferValue) { }
-    }
-    public sealed class EntityFluentBuilder<T>
-    {
-        public Dataverse.Fluent.Builders.ActionBuilder Action(string actionName) { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest> Action<TRequest>(string actionName)
-            where TRequest :  class { }
-        public Dataverse.Fluent.Builders.ActionBuilder<TRequest, TResponse> Action<TRequest, TResponse>(string actionName)
-            where TRequest :  class { }
-        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> Function<TResponse>(string functionName) { }
-    }
-    public sealed class EntityReadBuilder<T>
-    {
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
-        public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> SelectAll() { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> WithId(System.Guid id) { }
-        public Dataverse.Fluent.Builders.EntityReadBuilder<T> WithPrefer(string preferValue) { }
-    }
-    public sealed class EntityWriteBuilder<T>
-    {
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseCreateResult<T>> CreateAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnMinimal() { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set(string logicalName, object? value) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> Set<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty? value) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object>>[] exclude) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
-        public Dataverse.Fluent.DataverseRequest ToCreateRequest() { }
-        public Dataverse.Fluent.DataverseRequest ToUpdateRequest() { }
-        public Dataverse.Fluent.DataverseRequest ToUpsertRequest(Dataverse.Fluent.UpsertConflictResolution conflictResolution = 0) { }
-        public System.Threading.Tasks.Task<T?> UpdateAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseUpsertResult<T>> UpsertAsync(Dataverse.Fluent.UpsertConflictResolution conflictResolution = 0, System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> UsingAlternateKey<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> propertyExpression, TProperty keyValue) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithId(System.Guid id) { }
-        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithPrefer(string preferValue) { }
-    }
-    public sealed class ExpandBuilder<TParent, TRelated>
-    {
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> OrderBy(string orderBy) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keySelector, bool descending = false) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<TRelated, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Top(int top) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Where(System.Linq.Expressions.Expression<System.Func<TRelated, bool>> predicate) { }
-        public Dataverse.Fluent.Builders.ExpandBuilder<TParent, TRelated> Where(string filter) { }
-    }
-    public sealed class FetchBuilder<T>
-    {
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAllAttributes() { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttribute<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate, string filterOperator = "and") { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
-        public string BuildFetchXml() { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
-        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> NoLock(bool enabled = true) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> Page(int page, int pageSize) { }
-        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.FetchBuilder<T> Top(int count) { }
-    }
-    public class FetchXmlOptions
-    {
-        public FetchXmlOptions() { }
-        public bool IncludeFormattedValues { get; set; }
-        public int MaxPageSize { get; set; }
-        public bool NoLock { get; set; }
-        public static Dataverse.Fluent.Builders.FetchXmlOptions Default { get; }
-    }
-    public sealed class FunctionBuilder<TResponse>
-    {
-        public System.Threading.Tasks.Task<TResponse?> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.FunctionBuilder<TResponse> WithParameter(string parameterName, object? value) { }
-    }
-    public sealed class QueryBuilder<T>
-    {
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Count(bool include = true) { }
-        public System.Threading.Tasks.Task<long> CountAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand(string expand) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<T, TRelated>>? configure = null) { }
-        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetAllAsync(int pageSize = 5000, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetListAsync(System.Threading.CancellationToken ct = default) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "Items",
-                "TotalCount"})]
-        public System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.List<T>, long?>> GetListWithCountAsync(System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(Dataverse.Fluent.Models.PagedResult<T> previousPage, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetNextPageAsync(string nextLink, System.Threading.CancellationToken ct = default) { }
-        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.PagedResult<T>> GetPagedAsync(System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> IncludeFormattedValues(bool include = true) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> OrderBy(string orderBy) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> keySelector, bool descending = false) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> PageSize(int pageSize) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Select(params string[] properties) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
-        [System.Obsolete("Dataverse does not support $skip. Page with PageSize() and GetPagedAsync()/GetNex" +
-            "tPageAsync(), or use StreamAsync().", true)]
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Skip(int skip) { }
-        public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(int pageSize = 2000, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct = default) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Top(int top) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
-        public Dataverse.Fluent.Builders.QueryBuilder<T> Where(string filter) { }
     }
 }
 namespace Dataverse.Fluent.Models
@@ -667,17 +683,26 @@ namespace Dataverse.Fluent.Models
     public class BatchOperationException : System.AggregateException
     {
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Models.BatchOperationResult> FailedOperations { get; }
+        public override string Message { get; }
+    }
+    public enum BatchOperationOutcome
+    {
+        Succeeded = 0,
+        Failed = 1,
+        RolledBack = 2,
+        NotExecuted = 3,
+        ChangesetFailed = 4,
     }
     public class BatchOperationResult
     {
-        public BatchOperationResult(int contentId, System.Net.HttpStatusCode statusCode, string body, System.Guid? entityId = default, string? location = null, bool wasRolledBack = false) { }
+        public BatchOperationResult(int contentId, System.Net.HttpStatusCode statusCode, string body, System.Guid? entityId = default, string? location = null, Dataverse.Fluent.Models.BatchOperationOutcome? outcome = default) { }
         public string Body { get; }
         public int ContentId { get; }
         public System.Guid? EntityId { get; }
         public bool IsSuccess { get; }
         public string? Location { get; }
+        public Dataverse.Fluent.Models.BatchOperationOutcome Outcome { get; }
         public System.Net.HttpStatusCode StatusCode { get; }
-        public bool WasRolledBack { get; }
         public T? GetEntity<T>() { }
     }
     public readonly struct BatchReference
@@ -709,6 +734,10 @@ namespace Dataverse.Fluent.Models
         NotSent = 0,
         Succeeded = 1,
         Failed = 2,
+    }
+    public sealed class BulkOperationCanceledException : System.OperationCanceledException
+    {
+        public Dataverse.Fluent.Models.BulkResult Result { get; }
     }
     public sealed class BulkOperationException : System.AggregateException
     {
@@ -768,7 +797,7 @@ namespace Dataverse.Fluent.Models
         public DeltaResults() { }
         public System.Collections.Generic.List<Dataverse.Fluent.Models.EntityReference> Deleted { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("@odata.deltaLink")]
-        public string? DeltaToken { get; set; }
+        public string? DeltaLink { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("@odata.nextLink")]
         public string? NextLink { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("value")]
@@ -785,8 +814,10 @@ namespace Dataverse.Fluent.Models
     }
     public class PagedResult<T>
     {
-        public PagedResult(System.Collections.Generic.List<T> items, string? nextLink, long? totalCount, int? pageSize = default) { }
+        public PagedResult(System.Collections.Generic.List<T> items, string? nextLink, long? totalCount, int? pageSize = default, bool includesFormattedValues = false) { }
+        public string? ContinuationToken { get; }
         public bool HasMorePages { get; }
+        public bool IncludesFormattedValues { get; }
         public System.Collections.Generic.List<T> Items { get; }
         public string? NextLink { get; }
         public int? PageSize { get; }

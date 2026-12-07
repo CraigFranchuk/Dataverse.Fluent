@@ -15,10 +15,10 @@ public class Product
     public virtual Guid ProductId { get; set; }
 
     [JsonPropertyName("name")]
-    public virtual string Name { get; set; } = string.Empty;
+    public virtual string? Name { get; set; }
 
     [JsonPropertyName("productnumber")]
-    public virtual string ProductNumber { get; set; } = string.Empty;
+    public virtual string? ProductNumber { get; set; }
 
     [JsonPropertyName("description")]
     public virtual string? Description { get; set; }
@@ -75,14 +75,24 @@ public class Product
     [JsonPropertyName("modifiedon")]
     public virtual DateTime ModifiedOn { get; set; }
 
-    /// <summary>The state. A new product is a draft or active, according to the organisation's settings.</summary>
-    [DataverseReadOnly(DataverseOperation.Create)]
+    // Checked on 2026-12-03 (#182): Dataverse rejects statecode on a resolved case even when it is unchanged ("use
+    // the CloseIncidentRequest message instead"), so SetFrom never writes the state. statuscode can be written on
+    // create and update, and an unchanged one is accepted on every table, closed records included.
+    /// <summary>
+    /// The state, or <see langword="null"/> when it was not read. A new product is a draft or active, according to the
+    /// organisation's settings. <c>SetFrom</c> never writes it: change it with the table's action, or with
+    /// <c>Set(x =&gt; x.StateCode, state)</c> together with a status reason of that state.
+    /// </summary>
+    [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
     [JsonPropertyName("statecode")]
-    public virtual ProductState StateCode { get; set; }
+    public virtual ProductState? StateCode { get; set; }
 
-    [DataverseReadOnly(DataverseOperation.Create)]
+    /// <summary>
+    /// The status reason, or <see langword="null"/> when it was not read. <c>SetFrom</c> writes it when it is set; on
+    /// a create it must be a status reason of the state a new record starts in.
+    /// </summary>
     [JsonPropertyName("statuscode")]
-    public virtual ProductStatus StatusCode { get; set; }
+    public virtual ProductStatus? StatusCode { get; set; }
 
     [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
     [JsonPropertyName("versionnumber")]
@@ -98,7 +108,11 @@ public class Product
     [DataverseLookup("defaultuomscheduleid", "uomschedules")]
     public virtual Guid? DefaultUomScheduleId { get; set; }
 
-    /// <summary>The default price list. It can be set only once the product exists.</summary>
+    /// <summary>
+    /// The default price list. Dataverse accepts it only once the product exists (<c>IsValidForCreate</c> is false,
+    /// checked 2026-12-03), so <c>SetFrom</c> never sends it: set it with
+    /// <c>Set(p =&gt; p.PriceLevelId, priceListId)</c> on an update.
+    /// </summary>
     [DataverseReadOnly(DataverseOperation.Create)]
     [DataverseLookup("pricelevelid", "pricelevels")]
     public virtual Guid? PriceLevelId { get; set; }

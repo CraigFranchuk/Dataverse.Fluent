@@ -10,6 +10,7 @@ namespace Dataverse.Fluent;
 /// POST, PATCH, PUT, DELETE and <c>$batch</c> requests are retried only when Dataverse is known not to
 /// have processed them (HTTP 429 service-protection responses, or failures to establish the connection).
 /// A write that times out or fails with a 5xx is not re-sent, because it may already have been applied.
+/// A <c>$batch</c> that holds only GET operations is retried like a GET.
 /// </remarks>
 public class DataverseResilienceOptions
 {

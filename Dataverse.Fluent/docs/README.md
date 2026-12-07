@@ -1,6 +1,7 @@
 # Documentation
 
-Start with the [package README](../README.md) for installation and the quick start.
+Start with the [package README](../README.md) for installation and the quick start. Upgrading from 1.x? See
+[Migrating to 2.0](MIGRATING_TO_2.0.md).
 
 ## Fundamentals
 
@@ -10,7 +11,7 @@ Start with the [package README](../README.md) for installation and the quick sta
 | [API Reference](API_REFERENCE.md) | Entry points, builders and mapping attributes |
 | [Best Practices](BEST_PRACTICES.md) | Production guidance |
 | [Design Philosophy](DESIGN_PHILOSOPHY.md) | Why there is no metadata dependency |
-| [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md) | Bring your own generated types via `IDataverseNameResolver` |
+| [Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md) | How a class maps to a table, a class you cannot edit, partial POCOs |
 | [Schema Validation](SCHEMA_VALIDATION.md) | Check models against an environment in a test or with the `dataverse-fluent` tool, and fix them |
 | [Error Handling](ERROR_HANDLING.md) | `DataverseException` and what is retried for you |
 
@@ -19,7 +20,7 @@ Start with the [package README](../README.md) for installation and the quick sta
 | Guide | Covers |
 |-------|--------|
 | [Actions and Functions](ACTIONS_AND_FUNCTIONS.md) | Bound and unbound actions and functions |
-| [Delta Queries](DELTA_QUERIES.md) | Change tracking with delta tokens |
+| [Delta Queries](DELTA_QUERIES.md) | Change tracking with delta links |
 | [FetchXML Examples](FETCHXML_EXAMPLES.md) | Fluent and raw FetchXML |
 | [Lookup Fields](LOOKUP_REFERENCES.md) | Mapping lookups, and setting them by ID or alternate key |
 | [SetFrom](SETFROM.md) | Copying POCOs and excluding read-only properties |

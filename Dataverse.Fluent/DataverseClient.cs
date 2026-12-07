@@ -1,5 +1,5 @@
+using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Azure.Core;
 using Dataverse.Fluent.Builders;
 using Dataverse.Fluent.Models;
@@ -197,54 +197,66 @@ public class DataverseClient : IDataverseClient, IDisposable
         => new(_transport, fetchXml, options ?? FetchXmlOptions.Default);
 
     /// <summary>
-    /// Centralized deserialization of a <see cref="JsonObject"/> to <typeparamref name="T"/>.
-    /// Returns <c>default</c> for empty response bodies.
+    /// Centralized deserialization of one record to <typeparamref name="T"/>, read from the element's own bytes.
+    /// Returns <c>default</c> when the element is not a JSON object, or is an empty one (<c>{}</c>), as for a response
+    /// without a body.
     /// </summary>
-    internal static T? DeserializeEntity<T>(JsonObject json)
+    internal static T? DeserializeEntity<T>(JsonElement json)
     {
-        if (json.Count == 0)
+        if (json.ValueKind != JsonValueKind.Object)
             return default;
+
+        using (var properties = json.EnumerateObject())
+        {
+            if (!properties.MoveNext())
+                return default;
+        }
 
         return json.Deserialize<T>(Builders.JsonDefaults.CaseInsensitive);
     }
 
-    /// <summary>
-    /// The OData annotation name used by Dataverse to surface display/formatted values.
-    /// </summary>
-    private const string FormattedValueAnnotation = "OData.Community.Display.V1.FormattedValue";
+    // The end of a formatted value's property name, "@OData.Community.Display.V1.FormattedValue", in UTF-8.
+    private static readonly byte[] FormattedValueSuffix = Encoding.UTF8.GetBytes("@" + ODataPaging.FormattedValueAnnotation);
 
     /// <summary>
-    /// Deserializes a <see cref="JsonObject"/> into a metadata-aware envelope, surfacing the
+    /// Deserializes one record into a metadata-aware envelope, surfacing the
     /// <c>@odata.etag</c> annotation and any formatted values without requiring the POCO to
     /// model OData annotations.
     /// </summary>
-    internal static DataverseEntityResult<T> DeserializeEntityResult<T>(JsonObject json)
+    internal static DataverseEntityResult<T> DeserializeEntityResult<T>(JsonElement json)
     {
         var entity = DeserializeEntity<T>(json);
+
+        // A response without a record (no body, or not an object) has no annotations either.
+        if (json.ValueKind != JsonValueKind.Object)
+            return new DataverseEntityResult<T>(entity, null, EmptyFormattedValues);
 
         string? etag = null;
         Dictionary<string, string>? formattedValues = null;
 
-        foreach (var property in json)
+        foreach (var property in json.EnumerateObject())
         {
-            if (property.Key == "@odata.etag")
+            if (property.NameEquals("@odata.etag"))
             {
-                etag = property.Value?.GetValue<string>();
+                etag = property.Value.GetString();
                 continue;
             }
 
-            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue".
-            var annotationIndex = property.Key.IndexOf('@');
-            if (annotationIndex > 0 &&
-                property.Key.AsSpan(annotationIndex + 1).Equals(FormattedValueAnnotation, StringComparison.Ordinal))
+            // Formatted values arrive as "<logicalname>@OData.Community.Display.V1.FormattedValue". The name is matched as
+            // UTF-8, and only the logical name of such an annotation is made a string.
+            var name = Builders.RawPropertyName.Of(property);
+            if (!name.EndsWith(FormattedValueSuffix))
+                continue;
+
+            var logicalName = name[..^FormattedValueSuffix.Length];
+            if (logicalName.IsEmpty || logicalName.Contains((byte)'@'))
+                continue;
+
+            var value = property.Value.GetString();
+            if (value != null)
             {
-                var logicalName = property.Key[..annotationIndex];
-                var value = property.Value?.GetValue<string>();
-                if (value != null)
-                {
-                    formattedValues ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    formattedValues[logicalName] = value;
-                }
+                formattedValues ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                formattedValues[Encoding.UTF8.GetString(logicalName)] = value;
             }
         }
 
@@ -301,6 +313,58 @@ public class DataverseClient : IDataverseClient, IDisposable
     /// </code>
     /// </example>
     public AssociationBuilder Associate() => new(_transport);
+
+    /// <inheritdoc />
+    public ActionBuilder<TRequest> Action<TRequest>(string actionName)
+        where TRequest : class
+        => new(_transport, actionName);
+
+    /// <inheritdoc />
+    public ActionBuilder Action(string actionName) => new(_transport, actionName);
+
+    /// <inheritdoc />
+    public BulkBuilder<T> Bulk<T>(string? entitySet = null, string? entityLogicalName = null)
+        where T : class
+        => new(_transport, entitySet, entityLogicalName);
+
+    /// <inheritdoc />
+    public IDataverseClient WithOptions(DataverseRequestOptions options) => WithOptions(this, options);
+
+    /// <inheritdoc />
+    public IDataverseClient WithOptions(Action<DataverseRequestOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var options = RequestOptionsTransport.CurrentOptions(_transport);
+        configure(options);
+        return WithOptions(options);
+    }
+
+    /// <summary>
+    /// The default <see cref="IDataverseClient.WithOptions(DataverseRequestOptions)"/>: a client over
+    /// <paramref name="client"/>'s transport that sends exactly <paramref name="options"/>, replacing any it sent, or
+    /// <paramref name="client"/> itself when that changes nothing.
+    /// </summary>
+    internal static IDataverseClient WithOptions(IDataverseClient client, DataverseRequestOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var transport = client.Transport;
+        if (transport is null)
+        {
+            // Validated either way; options that send nothing need no transport.
+            if (options.BuildHeaders().Count == 0)
+                return client;
+
+            throw new InvalidOperationException(
+                $"{client.GetType().Name} has no Transport, so WithOptions has nothing to send its headers through. " +
+                "A mock of IDataverseClient has none: to test code that uses WithOptions, fake IDataverseTransport and pass " +
+                "it to new DataverseClient(transport).");
+        }
+
+        var scoped = RequestOptionsTransport.WithOptions(transport, options);
+        return ReferenceEquals(scoped, transport) ? client : new DataverseClient(scoped);
+    }
 
 
     /// <summary>

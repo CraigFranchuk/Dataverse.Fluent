@@ -40,7 +40,10 @@ public class ValidatorTests
             .Lookup("originid", "Lookup", ("incident", "originid"))
             .CreateOnly("originid")
             .OneToMany("Incident_Tasks", "task")
-            .ManyToMany("knowledgearticle_incidents", "knowledgearticle");
+            .ManyToMany("knowledgearticle_incidents", "knowledgearticle")
+            // As Dataverse has them: a primary key and a state are never empty.
+            .Required("incidentid", "SystemRequired")
+            .Required("statecode", "SystemRequired");
 
         return environment;
     }
@@ -287,6 +290,46 @@ public class ValidatorTests
         Assert.Equal(SchemaSeverity.Error, finding.Severity);
     }
 
+    [DataverseEntity("Incident", "incident")]
+    public class LogicalNameInAnotherCase
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("nosuchcolumn")]
+        public string? Missing { get; set; }
+    }
+
+    // The metadata lookup may find the table whatever the case of the name, but the client sends the name as the model
+    // writes it (#228). The table is still checked: its entity set and its columns.
+    [Fact]
+    public async Task ALogicalNameInAnotherCase_IsReported_WithTheTablesName()
+    {
+        var environment = Environment();
+        environment.MatchesNamesIgnoringCase = true;
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
+
+        var finding = Single(report, SchemaCodes.LogicalNameCaseMismatch);
+        Assert.Equal(SchemaSeverity.Error, finding.Severity);
+        Assert.Null(finding.Property);
+        Assert.Equal("The table's logical name is 'incident', not 'Incident': names are compared with their case.", finding.Message);
+        Assert.Equal((SchemaFixKind.SetLogicalName, "incident"), (finding.Fix!.Kind, finding.Fix.LogicalName));
+
+        Assert.Equal("The entity set of 'incident' is 'incidents', not 'incident'.", Single(report, SchemaCodes.EntitySetMismatch).Message);
+        Single(report, SchemaCodes.ColumnNotFound, nameof(LogicalNameInAnotherCase.Missing));
+    }
+
+    // An environment that compares names with their case does not find the table at all.
+    [Fact]
+    public async Task ALogicalNameInAnotherCase_IsNotFound_WhereNamesAreMatchedWithTheirCase()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LogicalNameInAnotherCase));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.TableNotFound, "Table 'Incident' does not exist.", "Did you mean 'incident'?"), (finding.Code, finding.Message, finding.Suggestion));
+    }
+
     [Fact]
     public async Task EntitySetMismatch_IsFixable()
     {
@@ -321,6 +364,35 @@ public class ValidatorTests
         Assert.All(report.Findings, f => Assert.Equal((SchemaCodes.InvalidMapping, SchemaSeverity.Error), (f.Code, f.Severity)));
         Assert.Contains("requires a Guid", report.Findings.Single(f => f.Model == typeof(BadLookupType)).Message);
         Assert.Contains("is not mapped to a table", report.Findings.Single(f => f.Model == typeof(NotAModel)).Message);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class TwoPropertiesWithOneName
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("title")]
+        public string? Subject { get; set; }
+
+        [JsonPropertyName("nosuchcolumn")]
+        public string? Missing { get; set; }
+    }
+
+    // The client cannot read or write such a model (#224), so it is reported once, against the model, and its
+    // properties are not checked: the live $select check used to keep the first of the two and pass.
+    [Fact]
+    public async Task TwoPropertiesWithOneName_AreReportedOnce_AgainstTheModel()
+    {
+        var environment = Environment();
+
+        var finding = Assert.Single((await environment.ValidateAsync(typeof(TwoPropertiesWithOneName))).Findings);
+
+        Assert.Equal((SchemaCodes.InvalidMapping, SchemaSeverity.Error), (finding.Code, finding.Severity));
+        Assert.Equal(typeof(TwoPropertiesWithOneName), finding.Model);
+        Assert.Null(finding.Property);
+        Assert.Equal("TwoPropertiesWithOneName.Title and TwoPropertiesWithOneName.Subject are both mapped to 'title'. " +
+            "A name can be mapped by one property: remove one of them, or exclude it with [JsonIgnore].", finding.Message);
     }
 
     [DataverseEntity("incident", "incidents")]
@@ -390,7 +462,7 @@ public class ValidatorTests
         public int? IsEscalated { get; set; }
 
         [JsonPropertyName("requestedroles")]
-        public int[]? RequestedRoles { get; set; }
+        public List<string>? RequestedRoles { get; set; }
 
         [JsonPropertyName("title")]
         [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -409,7 +481,7 @@ public class ValidatorTests
         Assert.Equal("Use decimal?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.Revenue)).Suggestion);
         Assert.Equal("Use int?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.Quantity)).Suggestion);
         Assert.Equal("Use bool?.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.IsEscalated)).Suggestion);
-        Assert.Equal("Use string.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.RequestedRoles)).Suggestion);
+        Assert.Equal("Use List<int>? or a list of an enum.", Single(report, SchemaCodes.IncompatibleType, nameof(TypeMistakes.RequestedRoles)).Suggestion);
 
         var lossy = Single(report, SchemaCodes.LossyType, nameof(TypeMistakes.Discount));
         Assert.Equal(SchemaSeverity.Warning, lossy.Severity);
@@ -590,7 +662,11 @@ public class ValidatorTests
         [DataverseLookup("customerid")]
         [DataverseLookupTarget("account", "accounts", "customerid_account")]
         public DataverseReference? MissingContact { get; set; }
+    }
 
+    [DataverseEntity("incident", "incidents")]
+    public class PolymorphicWrongTargets
+    {
         [DataverseLookup("customerid")]
         [DataverseLookupTarget("account", "account", "customerid")]
         [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
@@ -601,19 +677,134 @@ public class ValidatorTests
     [Fact]
     public async Task PolymorphicLookupMistakes_AreReported()
     {
-        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(PolymorphicMistakes));
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(PolymorphicMistakes), typeof(PolymorphicWrongTargets));
 
-        var missing = Single(report, SchemaCodes.MissingLookupTarget, nameof(PolymorphicMistakes.MissingContact)).Fix!;
-        Assert.Equal((SchemaFixKind.AddLookupTarget, "contact", "contacts", "customerid_contact"),
-            (missing.Kind, missing.TargetLogicalName, missing.EntitySet, missing.NavigationProperty));
+        var missing = Single(report, SchemaCodes.MissingLookupTarget, nameof(PolymorphicMistakes.MissingContact));
+        Assert.Equal("'customerid' can also point at contact; a retrieved record pointing at it cannot be written back.", missing.Message);
+        Assert.Equal(SchemaFixKind.AddLookupTargets, missing.Fix!.Kind);
+        Assert.Equal([new SchemaLookupTarget("contact", "contacts", "customerid_contact")], missing.Fix.Targets);
 
-        var wrong = Single(report, SchemaCodes.LookupTargetMismatch, nameof(PolymorphicMistakes.WrongTargets));
+        var wrong = Single(report, SchemaCodes.LookupTargetMismatch, nameof(PolymorphicWrongTargets.WrongTargets));
         Assert.Equal("Target account of 'customerid': its entity set is 'accounts', not 'account', and it is written through 'customerid_account', not 'customerid'.", wrong.Message);
         Assert.Equal((SchemaFixKind.SetLookupTarget, "account", "accounts", "customerid_account"),
             (wrong.Fix!.Kind, wrong.Fix.TargetLogicalName, wrong.Fix.EntitySet, wrong.Fix.NavigationProperty));
 
         Assert.Equal("'customerid' cannot point at lead; it can point at account, contact.",
-            Single(report, SchemaCodes.UnknownLookupTarget, nameof(PolymorphicMistakes.WrongTargets)).Message);
+            Single(report, SchemaCodes.UnknownLookupTarget, nameof(PolymorphicWrongTargets.WrongTargets)).Message);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class IdsAndDatesAsText
+    {
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [JsonPropertyName("incidentid")]
+        public string? Id { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_ownerid_value")]
+        public string? OwnerId { get; set; }
+
+        [JsonPropertyName("followupby")]
+        public string? FollowUpBy { get; set; }
+
+        [JsonPropertyName("duedate")]
+        public string? DueDate { get; set; }
+    }
+
+    // Dataverse sends an ID, a lookup's value and a date as JSON strings, and the client reads each into a string
+    // (#227): a mapping that works is not an error or a warning. It is a hint, with the type that holds the value (#241).
+    [Fact]
+    public async Task AStringOnAnId_ALookupValue_OrADate_IsAHint_ToDeclareTheTypedForm()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(IdsAndDatesAsText));
+
+        Assert.All(report.Findings, f => Assert.Equal((SchemaCodes.StringOnTypedColumn, SchemaSeverity.Info), (f.Code, f.Severity)));
+        Assert.Equal(
+            [(nameof(IdsAndDatesAsText.Id), "Guid?"), (nameof(IdsAndDatesAsText.OwnerId), "Guid?"), (nameof(IdsAndDatesAsText.FollowUpBy), "DateTime?"), (nameof(IdsAndDatesAsText.DueDate), "DateOnly?")],
+            report.Findings.Select(f => (f.Property!.Name, f.Fix!.ClrType)));
+        Assert.All(report.Findings, f => Assert.Equal(SchemaFixKind.SetType, f.Fix!.Kind));
+
+        var id = Single(report, SchemaCodes.StringOnTypedColumn, nameof(IdsAndDatesAsText.Id));
+        Assert.Equal("'incidentid' is a uniqueidentifier column: string holds its text, Guid? holds its value.", id.Message);
+        Assert.Equal("declare it as Guid?", id.Fix!.Description);
+        Assert.Equal("'ownerid' is a lookup, read as an ID: string holds its text, Guid? holds its value.",
+            Single(report, SchemaCodes.StringOnTypedColumn, nameof(IdsAndDatesAsText.OwnerId)).Message);
+
+        // A hint never fails the run.
+        report.ThrowIfAny(SchemaSeverity.Warning);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class TextOnTextAndConverted
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("requestedroles")]
+        public string? Roles { get; set; }
+
+        [JsonPropertyName("followupby")]
+        [JsonConverter(typeof(DateTextConverter))]
+        public string? FollowUpBy { get; set; }
+    }
+
+    public sealed class DateTextConverter : JsonConverter<string>
+    {
+        public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) => reader.GetString();
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, string value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value);
+    }
+
+    // Text on a text column, on a multi-select choice, or behind a converter the model chose: nothing to hint at.
+    [Fact]
+    public async Task AStringOnText_OrWithAConverter_IsNoHint()
+        => None(await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(TextOnTextAndConverted)));
+
+    [DataverseEntity("incident", "incidents")]
+    public class Regarding
+    {
+        [DataverseLookup("regardingobjectid")]
+        [DataverseLookupTarget("account", "accounts", "regardingobjectid_account")]
+        public DataverseReference? RegardingObjectId { get; set; }
+    }
+
+    private static readonly string[] Regardable = ["account", "contact", "task", "knowledgearticle", "new_region", "lead", "queue", "team"];
+
+    private static FakeEnvironment RegardingEnvironment(int targets)
+    {
+        var environment = new FakeEnvironment();
+        var incident = environment.Table("incident", "incidents").Column("incidentid", "Uniqueidentifier");
+        incident.Lookup("regardingobjectid", "Lookup", [.. Regardable.Take(targets).Select(t => (t, $"regardingobjectid_{t}"))]);
+        foreach (var table in Regardable.Take(targets))
+            environment.Table(table, table + "s").Column(table + "id", "Uniqueidentifier");
+        return environment;
+    }
+
+    // One mapping decision is one warning, however many tables the environment lets the lookup point at (#225).
+    [Fact]
+    public async Task ALookupMissingSeveralTargets_IsOneFinding_ThatNamesThemAndAddsThemAll()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false };
+
+        var finding = Assert.Single((await RegardingEnvironment(5).ValidateAsync(options, typeof(Regarding))).Findings);
+
+        Assert.Equal((SchemaCodes.MissingLookupTarget, SchemaSeverity.Warning), (finding.Code, finding.Severity));
+        Assert.Equal("'regardingobjectid' can also point at contact, task, knowledgearticle and new_region; " +
+            "a retrieved record pointing at one of them cannot be written back.", finding.Message);
+        Assert.Equal(
+            [
+                new SchemaLookupTarget("contact", "contacts", "regardingobjectid_contact"),
+                new SchemaLookupTarget("task", "tasks", "regardingobjectid_task"),
+                new SchemaLookupTarget("knowledgearticle", "knowledgearticles", "regardingobjectid_knowledgearticle"),
+                new SchemaLookupTarget("new_region", "new_regions", "regardingobjectid_new_region")
+            ],
+            finding.Fix!.Targets);
+        Assert.StartsWith("add [DataverseLookupTarget(\"contact\", \"contacts\", \"regardingobjectid_contact\")], [DataverseLookupTarget(\"task\",", finding.Fix.Description);
+
+        // Past five names the message counts the rest; the fix still carries every target.
+        var many = Assert.Single((await RegardingEnvironment(8).ValidateAsync(options, typeof(Regarding))).Findings);
+        Assert.StartsWith("'regardingobjectid' can also point at contact, task, knowledgearticle, new_region and 3 more;", many.Message);
+        Assert.Equal(7, many.Fix!.Targets.Count);
     }
 
     [DataverseEntity("incident", "incidents")]
@@ -631,10 +822,6 @@ public class ValidatorTests
         [JsonPropertyName("_customerid_value")]
         public Guid? CustomerValue { get; set; }
 
-        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
-        [JsonPropertyName("_customerid_value")]
-        public Guid? CustomerValueReadOnly { get; set; }
-
         [JsonPropertyName("primarycontactid@OData.Community.Display.V1.FormattedValue")]
         [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
         public string? PrimaryContactName { get; set; }
@@ -646,35 +833,126 @@ public class ValidatorTests
         public Guid? OriginValue { get; set; }
     }
 
+    [DataverseEntity("incident", "incidents")]
+    public class LookupValueMarkedReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_customerid_value")]
+        public Guid? CustomerValueReadOnly { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsUnderTheirOwnNames
+    {
+        [JsonPropertyName("new_regionid")]
+        public Guid? RegionId { get; set; }
+
+        [JsonPropertyName("originid")]
+        public Guid? OriginId { get; set; }
+
+        [JsonPropertyName("createdby")]
+        public Guid? CreatedBy { get; set; }
+
+        [JsonPropertyName("primarycontactid")]
+        public string? PrimaryContactId { get; set; }
+
+        [JsonPropertyName("customerid")]
+        public Guid? CustomerId { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupUnderItsOwnName_MarkedReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("originid")]
+        public Guid? OriginId { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsUnderTheirOwnNames_Fixed
+    {
+        [DataverseLookup("new_regionid", "new_regions", NavigationProperty = "new_RegionId")]
+        public Guid? RegionId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.Update)]
+        [DataverseLookup("originid", "incidents")]
+        public Guid? OriginId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [DataverseLookup("createdby", "systemusers")]
+        public Guid? CreatedBy { get; set; }
+    }
+
+    // The fix is the mapping DVS028 gives, navigation property included: following the old suggestion gave DVS021 on
+    // the next run (#229).
+    [Fact]
+    public async Task ALookupMappedAsAColumn_CarriesTheFixThatMapsIt_AndTheFixedModelHasNoFindings()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false };
+        var report = await Environment().ValidateAsync(options, typeof(LookupsUnderTheirOwnNames), typeof(LookupUnderItsOwnName_MarkedReadOnly));
+        SchemaFinding Of(string property)
+            => Assert.Single(report.Findings, f => f.Code == SchemaCodes.LookupMappedAsColumn && f.Model == typeof(LookupsUnderTheirOwnNames) && f.Property?.Name == property);
+
+        var region = Of(nameof(LookupsUnderTheirOwnNames.RegionId));
+        Assert.Null(region.Suggestion);
+        Assert.Equal((SchemaFixKind.MapAsLookup, "new_regionid", "new_regions", "new_RegionId", DataverseOperation.None),
+            (region.Fix!.Kind, region.Fix.LookupLogicalName, region.Fix.EntitySet, region.Fix.NavigationProperty, region.Fix.ReadOnlyFor));
+        Assert.Equal("map it with [DataverseLookup(\"new_regionid\", \"new_regions\", NavigationProperty = \"new_RegionId\")]", region.Fix.Description);
+
+        // A lookup that an operation cannot write is kept out of it, unless the property is marked already.
+        Assert.Equal(DataverseOperation.Update, Of(nameof(LookupsUnderTheirOwnNames.OriginId)).Fix!.ReadOnlyFor);
+        Assert.Equal(DataverseOperation.CreateAndUpdate, Of(nameof(LookupsUnderTheirOwnNames.CreatedBy)).Fix!.ReadOnlyFor);
+        Assert.Equal(DataverseOperation.None,
+            Assert.Single(report.Findings, f => f.Model == typeof(LookupUnderItsOwnName_MarkedReadOnly)).Fix!.ReadOnlyFor);
+
+        // [DataverseLookup] with an entity set maps a Guid, so on another type the mapping is advice.
+        var text = Of(nameof(LookupsUnderTheirOwnNames.PrimaryContactId));
+        Assert.Null(text.Fix);
+        Assert.Equal("Declare it as Guid? and map it with [DataverseLookup(\"primarycontactid\", \"contacts\")].", text.Suggestion);
+
+        // A lookup to several tables needs a decision: which tables to map.
+        var customer = Of(nameof(LookupsUnderTheirOwnNames.CustomerId));
+        Assert.Null(customer.Fix);
+        Assert.Equal("Map it as a DataverseReference with [DataverseLookup(\"customerid\")] and a [DataverseLookupTarget] for each of account, contact.", customer.Suggestion);
+
+        None(await Environment().ValidateAsync(options, typeof(LookupsUnderTheirOwnNames_Fixed)));
+    }
+
     [Fact]
     public async Task LookupsMappedAsColumns_AreReported()
     {
-        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsAsColumns));
+        var report = await Environment().ValidateAsync(
+            new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsAsColumns), typeof(LookupValueMarkedReadOnly));
 
-        Assert.Equal("Map it with [DataverseLookup(\"primarycontactid\", \"contacts\")].",
-            Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactId)).Suggestion);
+        var asColumn = Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactId));
+        Assert.Null(asColumn.Suggestion);
+        Assert.Equal("map it with [DataverseLookup(\"primarycontactid\", \"contacts\")]", asColumn.Fix!.Description);
         Assert.Equal("Use '_primarycontactid_value@OData.Community.Display.V1.FormattedValue'.",
             Single(report, SchemaCodes.LookupMappedAsColumn, nameof(LookupsAsColumns.PrimaryContactName)).Suggestion);
 
-        var contact = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.PrimaryContactValue)).Fix!;
+        // Read-only by its value name: a hint, with the fix that maps it so it can be written.
+        var hint = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.PrimaryContactValue));
+        Assert.Equal(SchemaSeverity.Info, hint.Severity);
+        var contact = hint.Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, "primarycontactid", "contacts", "primarycontactid"),
             (contact.Kind, contact.LookupLogicalName, contact.EntitySet, contact.NavigationProperty));
         Assert.Equal("map it with [DataverseLookup(\"new_regionid\", \"new_regions\", NavigationProperty = \"new_RegionId\")]",
-            Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.RegionValue)).Fix!.Description);
+            Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.RegionValue)).Fix!.Description);
 
-        // A lookup Dataverse sets itself cannot be bound either, so the fix stops the write instead.
-        var createdBy = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.CreatedByValue)).Fix!;
-        Assert.Equal((SchemaFixKind.SetReadOnly, DataverseOperation.CreateAndUpdate), (createdBy.Kind, createdBy.ReadOnlyFor));
+        // A lookup Dataverse sets itself is read by its value name on purpose: no hint.
+        Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(LookupsAsColumns.CreatedByValue));
 
         // A lookup that can only be set on create is mapped and kept out of updates by the one fix.
-        var origin = Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.OriginValue)).Fix!;
+        var origin = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.OriginValue)).Fix!;
         Assert.Equal((SchemaFixKind.MapAsLookup, DataverseOperation.Update), (origin.Kind, origin.ReadOnlyFor));
         Assert.Equal("map it with [DataverseLookup(\"originid\", \"incidents\")] and [DataverseReadOnly(DataverseOperation.Update)]", origin.Description);
         Assert.Equal(DataverseOperation.None, contact.ReadOnlyFor);
 
         // A polymorphic lookup has no single bind to switch to.
-        Assert.Null(Single(report, SchemaCodes.LookupValueWritten, nameof(LookupsAsColumns.CustomerValue)).Fix);
-        Assert.DoesNotContain(report.Findings, f => f.Property?.Name == nameof(LookupsAsColumns.CustomerValueReadOnly));
+        var customer = Single(report, SchemaCodes.LookupReadByValueName, nameof(LookupsAsColumns.CustomerValue));
+        Assert.Null(customer.Fix);
+        Assert.Equal("Map it as a DataverseReference with [DataverseLookup(\"customerid\")] and a [DataverseLookupTarget] per table.", customer.Suggestion);
+        Assert.DoesNotContain(report.Findings, f => f.Model == typeof(LookupValueMarkedReadOnly));
     }
 
     // ───────── Navigation properties ─────────
@@ -756,6 +1034,138 @@ public class ValidatorTests
         public string? ETag { get; set; }
     }
 
+    public enum CaseCategory
+    {
+        Billing = 100000000,
+        Shipping = 100000001,
+        Retired = 100000009
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class MultiSelectCase
+    {
+        [JsonPropertyName("categories")]
+        public List<CaseCategory>? Categories { get; set; }
+
+        [JsonPropertyName("tags")]
+        public int[]? Tags { get; set; }
+    }
+
+    [Fact]
+    public async Task AMultiSelectColumn_MapsAsAList_AndItsEnumMembersAreChecked()
+    {
+        var environment = Environment();
+        environment["incident"].MultiSelect("categories", 100000000, 100000001).MultiSelect("tags", 1, 2);
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(MultiSelectCase));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.EnumValueNotAnOption, nameof(MultiSelectCase.Categories)), (finding.Code, finding.Property!.Name));
+        Assert.Contains("Retired = 100000009", finding.Message, StringComparison.Ordinal);
+    }
+
+    public enum CasePriority
+    {
+        High = 1
+    }
+
+    public enum CaseState
+    {
+        Active = 0
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class NonNullableValues
+    {
+        // A column that can be empty: reading a record where it is empty fails. A bool, number or choice that SetFrom
+        // sends is also written as false or 0 when it is not set.
+        [JsonPropertyName("isescalated")]
+        public bool IsEscalated { get; set; }
+
+        [JsonPropertyName("quantity")]
+        public int Quantity { get; set; }
+
+        [JsonPropertyName("prioritycode")]
+        public CasePriority Priority { get; set; }
+
+        // Never sent, so only the read is reported.
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("score")]
+        public double Score { get; set; }
+
+        // SetFrom leaves an unset date or Guid out, so only the read is reported.
+        [JsonPropertyName("followupby")]
+        public DateTime FollowUpBy { get; set; }
+
+        [JsonPropertyName("duedate")]
+        public DateOnly DueDate { get; set; }
+
+        [DataverseLookup("primarycontactid", "contacts")]
+        public Guid PrimaryContactId { get; set; }
+
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("_createdby_value")]
+        public Guid CreatedBy { get; set; }
+
+        // A JsonElement holds a JSON null, but the client fails the read of one into a non-nullable property all the same.
+        [JsonPropertyName("title")]
+        public System.Text.Json.JsonElement Title { get; set; }
+
+        // Not reported: nullable, a column that is never empty, or a property with its own converter.
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("createdon")]
+        public DateTime CreatedOn { get; set; }
+
+        [JsonPropertyName("discount")]
+        public decimal? Discount { get; set; }
+
+        [JsonPropertyName("statecode")]
+        public CaseState State { get; set; }
+
+        [JsonPropertyName("incidentid")]
+        [DataverseReadOnly(DataverseOperation.Update)]
+        public Guid IncidentId { get; set; }
+
+        [JsonPropertyName("revenue")]
+        public decimal Revenue { get; set; }
+
+        [JsonPropertyName("description")]
+        [JsonConverter(typeof(CaseIdConverter))]
+        public CaseId Description { get; set; }
+    }
+
+    [Fact]
+    public async Task ANonNullableValueType_OnAColumnThatCanBeEmpty_IsReported()
+    {
+        var environment = Environment();
+        environment["incident"].Required("revenue").Required("quantity", "Recommended");
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(NonNullableValues));
+
+        var escalated = Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.IsEscalated));
+        Assert.Equal(SchemaSeverity.Error, escalated.Severity);
+        Assert.Equal("'isescalated' can be empty, but bool cannot: reading a record where it is empty fails. When the property is not set, SetFrom also writes false over the column's value.", escalated.Message);
+        Assert.Equal("Declare it as bool?.", escalated.Suggestion);
+        Assert.Contains("writes 0", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Quantity)).Message);
+        Assert.Contains("CasePriority cannot", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Priority)).Message);
+
+        // Only the read fails: the property is never sent, or SetFrom leaves its default out.
+        Assert.Equal("'score' can be empty, but double cannot: reading a record where it is empty fails.",
+            Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.Score)).Message);
+        Assert.Equal("'followupby' can be empty, but DateTime cannot: reading a record where it is empty fails.",
+            Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.FollowUpBy)).Message);
+        Assert.Equal("Declare it as Guid?.", Single(report, SchemaCodes.NotNullable, nameof(NonNullableValues.PrimaryContactId)).Suggestion);
+
+        Assert.Equal(
+            [
+                nameof(NonNullableValues.IsEscalated), nameof(NonNullableValues.Quantity), nameof(NonNullableValues.Priority), nameof(NonNullableValues.Score),
+                nameof(NonNullableValues.FollowUpBy), nameof(NonNullableValues.DueDate), nameof(NonNullableValues.PrimaryContactId), nameof(NonNullableValues.CreatedBy),
+                nameof(NonNullableValues.Title)
+            ],
+            report.Findings.Where(f => f.Code == SchemaCodes.NotNullable).Select(f => f.Property!.Name));
+        Assert.All(report.AtLeast(SchemaSeverity.Warning), f => Assert.Equal(SchemaCodes.NotNullable, f.Code));
+    }
+
     [Fact]
     public async Task ColumnsDataverseIgnores_AreReported_WithTheMarkerToAdd()
     {
@@ -767,9 +1177,37 @@ public class ValidatorTests
         Assert.Contains("on create", Single(report, SchemaCodes.NotWritable, nameof(UnmarkedSystemColumns.VersionNumber)).Message);
         Assert.Equal(DataverseOperation.CreateAndUpdate, Single(report, SchemaCodes.NotWritable, nameof(UnmarkedSystemColumns.CreatedBy)).Fix!.ReadOnlyFor);
 
-        var annotation = Single(report, SchemaCodes.AnnotationWritten, nameof(UnmarkedSystemColumns.CreatedOnText));
-        Assert.Equal(SchemaSeverity.Info, annotation.Severity);
-        Assert.Equal(SchemaSeverity.Info, Single(report, SchemaCodes.AnnotationWritten, nameof(UnmarkedSystemColumns.ETag)).Severity);
+        // Annotations are never written, so there is nothing to mark.
+        Assert.DoesNotContain(report.Findings, f => f.Property?.Name is nameof(UnmarkedSystemColumns.CreatedOnText) or nameof(UnmarkedSystemColumns.ETag));
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class States
+    {
+        [JsonPropertyName("statecode")]
+        public int StateCode { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class StatesReadOnly
+    {
+        [DataverseReadOnly(DataverseOperation.CreateAndUpdate)]
+        [JsonPropertyName("statecode")]
+        public int StateCode { get; set; }
+    }
+
+    // Dataverse ignores a column that cannot be set on create when a create sends it (checked 2026-12-03,
+    // CreateOnlyColumnContractTests). No marker leaves it out of creates only, so the hint has no fix.
+    [Fact]
+    public async Task AColumnThatCannotBeSetOnCreate_SentOnCreate_IsAHintWithoutAFix()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(States), typeof(StatesReadOnly));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.NotSetOnCreate, SchemaSeverity.Info, typeof(States)), (finding.Code, finding.Severity, finding.Model));
+        Assert.Equal("'statecode' cannot be set on create, but SetFrom sends it on create, where Dataverse ignores it without an error.", finding.Message);
+        Assert.Equal("To create a record with another value, update it after the create.", finding.Suggestion);
+        Assert.Null(finding.Fix);
     }
 
     // ───────── The live $select check ─────────
@@ -823,13 +1261,209 @@ public class ValidatorTests
     public async Task SelectCheck_NarrowsDownARejectionThatNamesNoColumn()
     {
         var environment = Environment();
-        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select")!.Split(',').Contains("score")
+        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select")?.Split(',').Contains("score") == true
             ? FakeEnvironment.Error(HttpStatusCode.BadRequest, "Term 'score' is not valid in a $select or $expand expression.")
             : FakeEnvironment.Error(HttpStatusCode.NotFound, "Does Not Exist"));
 
         var report = await environment.ValidateAsync(typeof(Selected));
 
         Assert.Equal(nameof(Selected.Score), Single(report, SchemaCodes.RejectedBySelect).Property!.Name);
+
+        // The retrieve itself is proved once, without a $select, before a column is blamed.
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
+    }
+
+    // A 400 that names no column, for every column: the retrieve is proved once, the list is halved down to single
+    // columns, and each of them is reported.
+    [Fact]
+    public async Task SelectCheck_ReportsEveryColumn_WhenEachIsRejectedWithoutBeingNamed()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = r => throw (r.GetQueryOption("$select") is null
+            ? FakeEnvironment.Error(HttpStatusCode.NotFound, "Does Not Exist")
+            : FakeEnvironment.Error(HttpStatusCode.BadRequest, "The query is not valid."));
+
+        var report = await environment.ValidateAsync(typeof(Selected));
+
+        Assert.Equal(
+            [nameof(Selected.PrimaryContactId), nameof(Selected.Quantity), nameof(Selected.Score), nameof(Selected.Title)],
+            report.Findings.Select(f => f.Property?.Name).Order(StringComparer.Ordinal));
+        Assert.All(report.Findings, f => Assert.Equal(SchemaCodes.RejectedBySelect, f.Code));
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal) && r.GetQueryOption("$select") is null);
+    }
+
+    private const string Fifty = "abcdefghijklmnopqrstuvwxyabcdefghijklmnopqrstuvwxy";
+    private const string Long = Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty + Fifty;
+
+    // Thirteen columns of 501 characters: more than one $select holds (SelectCheck.MaxSelectLength), so eleven go in
+    // the first request and two in the second.
+    [DataverseEntity("new_wide", "new_wides")]
+    public class Wide
+    {
+        [JsonPropertyName("a" + Long)]
+        public string? A { get; set; }
+
+        [JsonPropertyName("b" + Long)]
+        public string? B { get; set; }
+
+        [JsonPropertyName("c" + Long)]
+        public string? C { get; set; }
+
+        [JsonPropertyName("d" + Long)]
+        public string? D { get; set; }
+
+        [JsonPropertyName("e" + Long)]
+        public string? E { get; set; }
+
+        [JsonPropertyName("f" + Long)]
+        public string? F { get; set; }
+
+        [JsonPropertyName("g" + Long)]
+        public string? G { get; set; }
+
+        [JsonPropertyName("h" + Long)]
+        public string? H { get; set; }
+
+        [JsonPropertyName("i" + Long)]
+        public string? I { get; set; }
+
+        [JsonPropertyName("j" + Long)]
+        public string? J { get; set; }
+
+        [JsonPropertyName("k" + Long)]
+        public string? K { get; set; }
+
+        [JsonPropertyName("l" + Long)]
+        public string? L { get; set; }
+
+        [JsonPropertyName("m" + Long)]
+        public string? M { get; set; }
+    }
+
+    private static FakeEnvironment WideEnvironment()
+    {
+        var environment = Environment();
+        var table = environment.Table("new_wide", "new_wides");
+        foreach (var member in DataverseEntityMapping.For<Wide>().Members)
+            table.Column(member.Name, "String");
+        return environment;
+    }
+
+    private static List<string[]> WideSelects(FakeEnvironment environment)
+        => [.. environment.Transport.Requests.Where(r => r.Path.StartsWith("new_wides(", StringComparison.Ordinal)).Select(r => r.GetQueryOption("$select")!.Split(','))];
+
+    [Fact]
+    public async Task SelectCheck_SplitsColumnsThatDoNotFitOneRequest()
+    {
+        var environment = WideEnvironment();
+
+        None(await environment.ValidateAsync(typeof(Wide)));
+
+        var selects = WideSelects(environment);
+        Assert.Equal([11, 2], selects.Select(s => s.Length));
+        Assert.Equal(13, selects.SelectMany(s => s).Distinct().Count());
+        Assert.All(selects, s => Assert.True(string.Join(",", s).Length <= 6000));
+    }
+
+    [Fact]
+    public async Task SelectCheck_ReportsARejectedColumn_InALaterRequest()
+    {
+        var environment = WideEnvironment();
+        environment["new_wide"].RejectedInSelect.Add("m" + Long);
+
+        var report = await environment.ValidateAsync(typeof(Wide));
+
+        Assert.Equal(nameof(Wide.M), Single(report, SchemaCodes.RejectedBySelect).Property!.Name);
+        Assert.Equal([11, 2, 1], WideSelects(environment).Select(s => s.Length));
+    }
+
+    // A check that cannot run stops: the columns of the next request are not tried, and it is reported once.
+    [Fact]
+    public async Task SelectCheck_ThatStopsInOneRequest_DoesNotSendTheNext()
+    {
+        var environment = WideEnvironment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.Forbidden, "Principal user is missing prvReadnew_wide privilege.");
+
+        var report = await environment.ValidateAsync(typeof(Wide));
+
+        Assert.Equal(SchemaCodes.SelectCheckSkipped, Assert.Single(report.Findings).Code);
+        Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("new_wides(", StringComparison.Ordinal));
+    }
+
+    // Fails the lookups request of a table read at once, and holds its date behaviours request until released.
+    private sealed class FailingLookupsTransport(IDataverseTransport inner) : IDataverseTransport
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _running;
+
+        public int Running => _running;
+
+        public bool DatesFinished { get; private set; }
+
+        public string BaseUrl => inner.BaseUrl;
+
+        public void Release() => _release.SetResult();
+
+        public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _running);
+            try
+            {
+                if (request.Url.Contains("LookupAttributeMetadata", StringComparison.Ordinal))
+                    throw FakeEnvironment.Error(HttpStatusCode.ServiceUnavailable, "Lookups failed.");
+
+                if (request.Url.Contains("DateTimeAttributeMetadata", StringComparison.Ordinal))
+                {
+                    await _release.Task.WaitAsync(ct);
+                    DatesFinished = true;
+                }
+
+                return await inner.SendAsync(request, ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _running);
+            }
+        }
+    }
+
+    // The two requests run together. When one fails, the other has finished before the failure leaves, so nothing is
+    // still running when the validator disposes its reader (#230).
+    [Fact]
+    public async Task AFailedTableRead_LeavesNoRequestRunning()
+    {
+        var transport = new FailingLookupsTransport(Environment().Transport);
+
+        var validation = DataverseSchemaValidator.ValidateAsync(transport, [typeof(Case)], new SchemaValidationOptions { CheckSelect = false }, TestContext.Current.CancellationToken);
+
+        // The failure waits for the request that is still running.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(validation.IsCompleted);
+
+        transport.Release();
+        var ex = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => validation);
+
+        Assert.Contains("Lookups failed.", ex.Message);
+        Assert.True(transport.DatesFinished);
+        Assert.Equal(0, transport.Running);
+    }
+
+    [Fact]
+    public async Task SelectCheck_DoesNotBlameTheColumns_ForATableThatRejectsEveryRetrieve()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.BadRequest,
+            "The 'Retrieve' method does not support entities of type 'incident'.", "0x80040800");
+
+        var report = await environment.ValidateAsync(typeof(Selected));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.SelectCheckSkipped, SchemaSeverity.Info), (finding.Code, finding.Severity));
+        Assert.Equal("The live $select check could not run: a retrieve from 'incidents' answers 400 whatever it selects: " +
+            "The 'Retrieve' method does not support entities of type 'incident'.", finding.Message);
+
+        // The retrieve with the columns, then the one without: no column is tried on its own.
+        Assert.Equal(2, environment.Transport.Requests.Count(r => r.Path.StartsWith("incidents(", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -842,6 +1476,176 @@ public class ValidatorTests
 
         Assert.Equal(SchemaSeverity.Info, finding.Severity);
         Assert.Contains("prvReadIncident", finding.Message);
+    }
+
+    // A check skipped because the environment was busy would make the result depend on chance, so the failure is
+    // thrown, as one from a metadata request is (#231).
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task SelectCheck_ThatFailsOnTheServer_Throws(HttpStatusCode status)
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(status, "Service unavailable.");
+
+        var ex = await Assert.ThrowsAsync<Dataverse.Fluent.Models.DataverseException>(() => environment.ValidateAsync(typeof(Selected)));
+
+        Assert.Equal(status, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task SelectCheck_ThatIsNotAuthorized_IsReportedAsInfo()
+    {
+        var environment = Environment();
+        environment.RetrieveOverride = _ => throw FakeEnvironment.Error(HttpStatusCode.Unauthorized, "The user is not a member of the organization.");
+
+        Assert.Equal(SchemaSeverity.Info, Single(await environment.ValidateAsync(typeof(Selected)), SchemaCodes.SelectCheckSkipped).Severity);
+    }
+
+    // ───────── Smaller defects (#232) ─────────
+
+    [DataverseEntity("incident", "incidents")]
+    public class LookupsWithoutTargets
+    {
+        [DataverseLookup("objectid", "accounts")]
+        public Guid? ObjectId { get; set; }
+
+        [DataverseLookup("regardingid")]
+        [DataverseLookupTarget("account", "accounts", "regardingid_account")]
+        public DataverseReference? RegardingId { get; set; }
+    }
+
+    // The metadata names no table for the lookup, so there is nothing to hold the mapped table against: no
+    // "'accounts' is not the entity set of a table 'objectid' can point at ()".
+    [Fact]
+    public async Task ALookupWhoseMetadataNamesNoTargets_IsNotHeldAgainstThem()
+    {
+        var environment = Environment();
+        environment["incident"].Lookup("objectid", "Lookup").Lookup("regardingid", "Lookup");
+
+        None(await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(LookupsWithoutTargets)));
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class CollectionBinds
+    {
+        [JsonPropertyName("Incident_Tasks@odata.bind")]
+        public List<string>? Tasks { get; set; }
+
+        [JsonPropertyName("knowledgearticle_incidents@odata.bind")]
+        public List<string>? Articles { get; set; }
+
+        [JsonPropertyName("Incident_Task@odata.bind")]
+        public List<string>? Misspelled { get; set; }
+    }
+
+    [Fact]
+    public async Task ABindOnACollectionNavigationProperty_IsFound()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(CollectionBinds));
+
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal((SchemaCodes.NavigationNotFound, nameof(CollectionBinds.Misspelled), "Did you mean 'Incident_Tasks'?"),
+            (finding.Code, finding.Property!.Name, finding.Suggestion));
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class MisspelledBind
+    {
+        [JsonPropertyName("primarycontactd@odata.bind")]
+        public string? Contact { get; set; }
+
+        [JsonPropertyName("Incident_Task")]
+        public List<Person>? Tasks { get; set; }
+    }
+
+    // Validation used to end in a NullReferenceException while it looked for a similar name.
+    [Fact]
+    public async Task ARelationshipWithoutANavigationPropertyName_IsLeftOut()
+    {
+        var environment = Environment();
+        environment["incident"].ManyToOne("new_hiddenid", "account", null!).OneToMany(null!, "annotation").ManyToMany(null!, "queue");
+
+        var report = await environment.ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(MisspelledBind), typeof(Case));
+
+        Assert.Equal("Did you mean 'primarycontactid'?", Single(report, SchemaCodes.NavigationNotFound, nameof(MisspelledBind.Contact)).Suggestion);
+        Assert.DoesNotContain(report.Findings, f => f.Model == typeof(Case));
+    }
+
+    public enum WidePriority : long { High = 1, Normal = 2, Low = 3, Wrapped = 4294967297 }
+
+    public enum HugePriority : ulong { High = 1, Normal = 2, Low = 3, Huge = ulong.MaxValue }
+
+    [DataverseEntity("incident", "incidents")]
+    public class EnumsOutsideInt
+    {
+        [JsonPropertyName("prioritycode")]
+        public WidePriority? Priority { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class EnumAboveLong
+    {
+        [JsonPropertyName("prioritycode")]
+        public HugePriority? Priority { get; set; }
+    }
+
+    // 4294967297 is 1 when cut to an int: it was taken for the option 1. ulong.MaxValue threw OverflowException.
+    [Fact]
+    public async Task AnEnumMemberOutsideTheIntRange_IsNotAnOption()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(EnumsOutsideInt), typeof(EnumAboveLong));
+
+        Assert.Equal("WidePriority has members that are not options of 'prioritycode': Wrapped = 4294967297.",
+            Assert.Single(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption && f.Model == typeof(EnumsOutsideInt)).Message);
+        Assert.Equal("HugePriority has members that are not options of 'prioritycode': Huge = 18446744073709551615.",
+            Assert.Single(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption && f.Model == typeof(EnumAboveLong)).Message);
+        Assert.DoesNotContain(report.Findings, f => f.Code == SchemaCodes.OptionWithoutEnumMember);
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class AnnotationMistakes
+    {
+        [JsonPropertyName("prioritycode@OData.Community.Display.V1.FormatedValue")]
+        public string? Misspelled { get; set; }
+
+        [JsonPropertyName("_title_value@OData.Community.Display.V1.FormattedValue")]
+        public string? ValueOfAColumn { get; set; }
+
+        [JsonPropertyName("prioritycodename@OData.Community.Display.V1.FormattedValue")]
+        public string? OfACompanion { get; set; }
+
+        // Right: any case is read, and an annotation the validator does not know is not taken for a misspelling.
+        [JsonPropertyName("prioritycode@odata.community.display.v1.formattedvalue")]
+        public string? AnotherCase { get; set; }
+
+        [JsonPropertyName("prioritycode@Some.Other.annotation")]
+        public string? Unknown { get; set; }
+
+        [JsonPropertyName("_primarycontactid_value@Microsoft.Dynamics.CRM.associatednavigationproperty")]
+        public string? ContactNavigation { get; set; }
+    }
+
+    // Only the annotated column was checked, so each of these passed and was never filled.
+    [Fact]
+    public async Task AnAnnotationDataverseDoesNotReturn_IsReported()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(AnnotationMistakes));
+
+        Assert.Equal(3, report.Findings.Count);
+        Assert.All(report.Findings, f => Assert.Equal(SchemaSeverity.Error, f.Severity));
+
+        var misspelled = Single(report, SchemaCodes.AnnotationNotReturned, nameof(AnnotationMistakes.Misspelled));
+        Assert.Equal("Dataverse returns no annotation 'OData.Community.Display.V1.FormatedValue' on 'prioritycode', so the property is never filled.", misspelled.Message);
+        Assert.Equal("Did you mean 'prioritycode@OData.Community.Display.V1.FormattedValue'?", misspelled.Suggestion);
+
+        var value = Single(report, SchemaCodes.LookupNotFound, nameof(AnnotationMistakes.ValueOfAColumn));
+        Assert.Equal("'_title_value@OData.Community.Display.V1.FormattedValue' annotates the value of a lookup, but 'title' is a String column, so the property is never filled.", value.Message);
+        Assert.Equal("Use 'title@OData.Community.Display.V1.FormattedValue'.", value.Suggestion);
+
+        Assert.Equal("Read 'prioritycode@OData.Community.Display.V1.FormattedValue' instead.",
+            Single(report, SchemaCodes.CompanionColumn, nameof(AnnotationMistakes.OfACompanion)).Suggestion);
     }
 
     [Fact]
@@ -865,6 +1669,22 @@ public class ValidatorTests
         None(await Environment().ValidateAsync(options, typeof(ColumnMistakes)));
     }
 
+    // A column the model names wrongly is already reported (or ignored) as DVS010, so it is left out of the live
+    // check: it does not come back as DVS013.
+    [Fact]
+    public async Task AnIgnoredColumnNotFound_DoesNotComeBack_FromTheSelectCheck()
+    {
+        var environment = Environment();
+        environment["incident"].RejectedInSelect.Add("titel");
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add(SchemaCodes.ColumnNotFound);
+
+        None(await environment.ValidateAsync(options, typeof(DerivedCaseA)));
+
+        var retrieve = Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal));
+        Assert.Equal("description", retrieve.GetQueryOption("$select"));
+    }
+
     [DataverseEntity("incident", "incidents")]
     public class BaseCase
     {
@@ -885,13 +1705,163 @@ public class ValidatorTests
     }
 
     [Fact]
-    public async Task AnInheritedProperty_IsReportedOnce_AgainstTheModelThatDeclaresIt()
+    public async Task AnInheritedProperty_IsReportedForEachModel_AndNamesTheClassThatDeclaresIt()
     {
         var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(DerivedCaseA), typeof(DerivedCaseB));
 
-        var inherited = Single(report, SchemaCodes.ColumnNotFound, nameof(BaseCase.Title));
-        Assert.Equal(typeof(BaseCase), inherited.Model);
-        Assert.Equal("BaseCase.Title", inherited.Location);
-        Assert.Equal(typeof(DerivedCaseB), Single(report, SchemaCodes.ColumnNotFound, nameof(DerivedCaseB.Extra)).Model);
+        var inherited = report.Findings.Where(f => f.Code == SchemaCodes.ColumnNotFound && f.Property?.Name == nameof(BaseCase.Title)).ToList();
+        Assert.Equal([typeof(DerivedCaseA), typeof(DerivedCaseB)], inherited.Select(f => f.Model));
+        Assert.All(inherited, f => Assert.Equal(typeof(BaseCase), f.DeclaringModel));
+        Assert.Equal(["DerivedCaseA.Title", "DerivedCaseB.Title"], inherited.Select(f => f.Location));
+
+        var own = Single(report, SchemaCodes.ColumnNotFound, nameof(DerivedCaseB.Extra));
+        Assert.Equal(typeof(DerivedCaseB), own.Model);
+        Assert.Equal(typeof(DerivedCaseB), own.DeclaringModel);
+    }
+
+    // One base class, two tables: the finding is about the table of the model that was validated.
+    public abstract class SharedName
+    {
+        [JsonPropertyName("title")]
+        public int? Name { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    public class SharedOnIncident : SharedName;
+
+    [DataverseEntity("task", "tasks")]
+    public class SharedOnTask : SharedName;
+
+    [Fact]
+    public async Task AnInheritedProperty_IsCheckedAgainstTheTableOfEachModel()
+    {
+        var report = await Environment().ValidateAsync(new SchemaValidationOptions { CheckSelect = false }, typeof(SharedOnIncident), typeof(SharedOnTask));
+
+        var incident = Assert.Single(report.Findings, f => f.Model == typeof(SharedOnIncident));
+        Assert.Equal(SchemaCodes.IncompatibleType, incident.Code);
+        Assert.Equal("SharedOnIncident.Name", incident.Location);
+
+        var task = Assert.Single(report.Findings, f => f.Model == typeof(SharedOnTask));
+        Assert.Equal(SchemaCodes.ColumnNotFound, task.Code);
+        Assert.Equal("Column 'title' does not exist on task.", task.Message);
+    }
+
+    [Fact]
+    public async Task AnAssemblyWithoutModels_IsRejected_RatherThanPassing()
+    {
+        var environment = Environment();
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => DataverseSchemaValidator.ValidateAsync(environment.Transport, typeof(DataverseSchemaValidator).Assembly, ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal("assembly", ex.ParamName);
+        Assert.StartsWith("Dataverse.Fluent.Schema has no models: no class is mapped with [DataverseEntity] or [EntitySet].", ex.Message);
+        Assert.Empty(environment.Transport.Requests);
+    }
+
+    [Fact]
+    public async Task AnUnknownIgnoredCode_IsRejected_BeforeAnythingIsRead()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add("DVS10");
+        options.IgnoreCodes.Add("dvs011");
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => environment.ValidateAsync(options, typeof(ColumnMistakes)));
+
+        Assert.Equal("options", ex.ParamName);
+        Assert.StartsWith("IgnoreCodes: 'DVS10' is not a finding code.", ex.Message);
+        Assert.Empty(environment.Transport.Requests);
+    }
+
+    [Fact]
+    public void Ignore_RejectsACodeOrAPropertyThatDoesNotExist()
+    {
+        var options = new SchemaValidationOptions();
+
+        Assert.Equal("code", Assert.Throws<ArgumentException>(() => options.Ignore("DVS10", typeof(ColumnMistakes))).ParamName);
+        var ex = Assert.Throws<ArgumentException>(() => options.Ignore(SchemaCodes.ColumnNotFound, typeof(ColumnMistakes), "Titel"));
+        Assert.Equal("property", ex.ParamName);
+        Assert.StartsWith("ColumnMistakes has no public property named 'Titel'.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ignore_LeavesACodeOut_ForOnePropertyOnly()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore("dvs010", typeof(ColumnMistakes), nameof(ColumnMistakes.Other));
+
+        var report = await Environment().ValidateAsync(options, typeof(ColumnMistakes), typeof(DerivedCaseB));
+
+        Assert.Equal(
+            ["ColumnMistakes.Description", "ColumnMistakes.Title", "DerivedCaseB.Extra", "DerivedCaseB.Title"],
+            report.Findings.Where(f => f.Code == SchemaCodes.ColumnNotFound).Select(f => f.Location).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ignore_ForAModel_CoversItsPropertiesAndTheModelsDerivedFromIt()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore(SchemaCodes.ColumnNotFound, typeof(BaseCase));
+
+        var report = await Environment().ValidateAsync(options, typeof(ColumnMistakes), typeof(DerivedCaseA), typeof(DerivedCaseB));
+
+        Assert.Equal(3, report.Findings.Count);
+        Assert.All(report.Findings, f => Assert.Equal(typeof(ColumnMistakes), f.Model));
+    }
+
+    [Fact]
+    public async Task Ignore_OfAnInheritedProperty_AppliesToTheNamedModelOnly()
+    {
+        var options = new SchemaValidationOptions { CheckSelect = false }
+            .Ignore(SchemaCodes.ColumnNotFound, typeof(DerivedCaseA), nameof(BaseCase.Title));
+
+        var report = await Environment().ValidateAsync(options, typeof(DerivedCaseA), typeof(DerivedCaseB));
+
+        Assert.Equal(["DerivedCaseB.Extra", "DerivedCaseB.Title"], report.Findings.Select(f => f.Location).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheOptionsOfAnEnum_AreNotRequested_WhenBothOfItsCodesAreIgnored()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions();
+        options.IgnoreCodes.Add(SchemaCodes.EnumValueNotAnOption);
+        options.IgnoreCodes.Add(SchemaCodes.OptionWithoutEnumMember);
+
+        None(await environment.ValidateAsync(options, typeof(ExtraEnumMember)));
+
+        Assert.DoesNotContain(environment.Transport.Requests, r => r.Path.EndsWith("PicklistAttributeMetadata", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheOptionsOfAnEnum_AreRequested_WhenOneOfItsCodesIsStillReported()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions()
+            .Ignore(SchemaCodes.EnumValueNotAnOption, typeof(ExtraEnumMember), nameof(ExtraEnumMember.Priority))
+            .Ignore(SchemaCodes.OptionWithoutEnumMember, typeof(ExtraEnumMember), nameof(ExtraEnumMember.Priority))
+            .Ignore(SchemaCodes.EnumValueNotAnOption, typeof(MissingEnumMember));
+
+        var report = await environment.ValidateAsync(options, typeof(ExtraEnumMember), typeof(MissingEnumMember));
+
+        Assert.Equal(typeof(MissingEnumMember), Single(report, SchemaCodes.OptionWithoutEnumMember).Model);
+        Assert.DoesNotContain(report.Findings, f => f.Code == SchemaCodes.EnumValueNotAnOption || f.Model == typeof(ExtraEnumMember));
+        Assert.Single(environment.Transport.Requests, r => r.Path.EndsWith("PicklistAttributeMetadata", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheSelectCheck_IsNotSent_WhenBothOfItsCodesAreIgnoredForTheModel()
+    {
+        var environment = Environment();
+        var options = new SchemaValidationOptions()
+            .Ignore(SchemaCodes.RejectedBySelect, typeof(Selected))
+            .Ignore(SchemaCodes.SelectCheckSkipped, typeof(Selected));
+
+        await environment.ValidateAsync(options, typeof(Selected), typeof(Case));
+
+        // One retrieve, for the model whose check still runs.
+        var retrieve = Assert.Single(environment.Transport.Requests, r => r.Path.StartsWith("incidents(", StringComparison.Ordinal));
+        Assert.Contains("description", retrieve.GetQueryOption("$select"), StringComparison.Ordinal);
     }
 }

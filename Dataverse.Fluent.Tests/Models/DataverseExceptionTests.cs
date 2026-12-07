@@ -25,7 +25,7 @@ public class DataverseExceptionTests
             Headers = { { "x-ms-activity-id", "12345-abcde-67890" } }
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Equal("0x80040200", exception.ErrorCode);
@@ -43,7 +43,7 @@ public class DataverseExceptionTests
             Content = new StringContent("Plain text error message")
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.Null(exception.ErrorCode);
@@ -59,7 +59,7 @@ public class DataverseExceptionTests
             Content = new StringContent("")
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Empty(exception.RawResponse);
@@ -69,7 +69,7 @@ public class DataverseExceptionTests
     [Fact]
     public async Task CreateAsync_WithNullResponse_ThrowsArgumentNullException()
     {
-        await Assert.ThrowsAsync<ArgumentNullException>(() => DataverseException.CreateAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => DataverseException.CreateAsync(null!, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class DataverseExceptionTests
             Content = new StringContent(errorJson)
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Contains("0x80040200", exception.Message);
         Assert.Contains("Test message", exception.Message);
@@ -107,7 +107,7 @@ public class DataverseExceptionTests
             Content = new StringContent(errorJson)
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("ErrorCode:", exception.Message);
         Assert.Contains("Test message without code", exception.Message);
@@ -128,7 +128,8 @@ public class DataverseExceptionTests
     [Fact]
     public void FromErrorContent_WithNullContent_HandlesGracefully()
     {
-        var exception = DataverseException.FromErrorContent(null);
+        // The parameter is not nullable; a caller without nullable checks can still pass null.
+        var exception = DataverseException.FromErrorContent(null!);
 
         Assert.Equal(HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.Empty(exception.RawResponse);
@@ -143,7 +144,7 @@ public class DataverseExceptionTests
             Headers = { { "x-ms-activity-id", "test-activity-123" } }
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Equal("test-activity-123", exception.ActivityId);
     }
@@ -156,7 +157,7 @@ public class DataverseExceptionTests
             Content = new StringContent(@"{""error"":{""message"":""Test""}}")
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Null(exception.ActivityId);
     }
@@ -181,7 +182,7 @@ public class DataverseExceptionTests
             Content = new StringContent(errorJson)
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.NotNull(exception.InnerError);
         Assert.Equal("Child error", exception.InnerError["message"]?.GetValue<string>());
@@ -196,7 +197,7 @@ public class DataverseExceptionTests
             Content = new StringContent("{this is not valid json")
         };
 
-        var exception = await DataverseException.CreateAsync(response);
+        var exception = await DataverseException.CreateAsync(response, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.Contains("InternalServerError", exception.Message);

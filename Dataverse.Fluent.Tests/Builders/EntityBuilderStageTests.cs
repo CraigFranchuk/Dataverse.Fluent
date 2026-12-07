@@ -134,4 +134,101 @@ public class EntityBuilderStageTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.Entity<TestAccount>().DeleteAsync(TestContext.Current.CancellationToken));
         Assert.Empty(handler.Requests);
     }
+
+    // ────────── Conditional delete (#141) ──────────
+
+    [Fact]
+    public async Task DeleteAsync_WithAnETag_SendsItAsIfMatch()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<TestAccount>(AccountId).DeleteAsync("W/\"7\"", TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.Equal($"{BaseUrl}/testaccounts({AccountId})", request.DecodedUrl);
+        Assert.Equal("W/\"7\"", request.Header("If-Match"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithoutAnETag_SendsNoIfMatch()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<TestAccount>(AccountId).DeleteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(handler.Requests).Header("If-Match"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithAnETag_KeepsThePreferValues()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<TestAccount>(AccountId).WithPrefer("odata.track-changes").DeleteAsync("W/\"7\"", TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("odata.track-changes", request.Header("Prefer"));
+        Assert.Equal("W/\"7\"", request.Header("If-Match"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithAnETag_ByAlternateKey_SendsItAsIfMatch()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<TestAccount>().UsingAlternateKey("accountnumber", "A-1").DeleteAsync("W/\"7\"", TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"{BaseUrl}/testaccounts(accountnumber='A-1')", request.DecodedUrl);
+        Assert.Equal("W/\"7\"", request.Header("If-Match"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task DeleteAsync_WithABlankETag_Throws_AndLeavesTheBuilderUsable(string? etag)
+    {
+        // A blank ETag would make the delete unconditional, which the caller did not ask for.
+        var (client, handler) = CreateClient();
+        var entity = client.Entity<TestAccount>(AccountId);
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => entity.DeleteAsync(etag!, TestContext.Current.CancellationToken));
+        Assert.ThrowsAny<ArgumentException>(() => entity.ToDeleteRequest(etag!));
+        Assert.Empty(handler.Requests);
+
+        await entity.DeleteAsync("W/\"7\"", TestContext.Current.CancellationToken);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public void ToDeleteRequest_WithAnETag_CarriesItAsIfMatch()
+    {
+        var (client, _) = CreateClient();
+
+        var conditional = client.Entity<TestAccount>(AccountId).ToDeleteRequest("W/\"7\"");
+        var unconditional = client.Entity<TestAccount>(AccountId).ToDeleteRequest();
+
+        Assert.Equal(HttpMethod.Delete, conditional.Method);
+        Assert.Equal("W/\"7\"", conditional.Headers["If-Match"]);
+        Assert.Empty(unconditional.Headers);
+    }
+
+    [Fact]
+    public async Task ToDeleteRequest_WithAnETag_KeepsItInABatch()
+    {
+        var handler = new TestHttpMessageHandler();
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("--batch_response\r\n", System.Text.Encoding.UTF8, "multipart/mixed")
+        });
+        var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
+
+        await client.Batch().Add(client.Entity<TestAccount>(AccountId).ToDeleteRequest("W/\"7\"")).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var body = Assert.Single(handler.Requests).Body!;
+        Assert.Contains($"DELETE {BaseUrl}/testaccounts({AccountId}) HTTP/1.1", body);
+        Assert.Contains("If-Match: W/\"7\"\r\n", body);
+    }
 }

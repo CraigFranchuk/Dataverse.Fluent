@@ -47,12 +47,12 @@ public class ModelScaffolderTests(DataverseTestFixture fixture)
         var customer = Property("CustomerId");
         Assert.Equal((ScaffoldedPropertyKind.PolymorphicLookup, "DataverseReference", false), (customer.Kind, customer.ClrType, customer.TypeFits));
         Assert.Equal(
-            [new ScaffoldedLookupTarget("account", "accounts", "customerid_account"), new ScaffoldedLookupTarget("contact", "contacts", "customerid_contact")],
+            [new SchemaLookupTarget("account", "accounts", "customerid_account"), new SchemaLookupTarget("contact", "contacts", "customerid_contact")],
             customer.Targets.OrderBy(t => t.LogicalName));
 
         var subject = Property("SubjectId");
         Assert.Equal((ScaffoldedPropertyKind.Lookup, true), (subject.Kind, subject.TypeFits));
-        Assert.Equal(new ScaffoldedLookupTarget("subject", "subjects", "subjectid"), Assert.Single(subject.Targets));
+        Assert.Equal(new SchemaLookupTarget("subject", "subjects", "subjectid"), Assert.Single(subject.Targets));
 
         Assert.Equal((ScaffoldedPropertyKind.Lookup, DataverseOperation.CreateAndUpdate), (Property("CreatedBy").Kind, Property("CreatedBy").ReadOnlyFor));
 

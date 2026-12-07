@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Testing.Tests;
@@ -87,11 +88,11 @@ public class FakeBatchTests
             .ExecuteAsync(Ct);
 
         Assert.False(result.AllSucceeded);
-        Assert.True(result.Results[0].WasRolledBack);
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[1].StatusCode);
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
-        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions, e => e is DataverseException { ErrorCode: not null }));
+        var error = Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions));
         Assert.Equal("0x80040237", error.ErrorCode);
         Assert.NotNull(error.ActivityId);
     }
@@ -167,6 +168,43 @@ public class FakeBatchTests
     }
 
     [Fact]
+    public async Task ANonSuccessResponse_FailsTheOperation_WithItsBody()
+    {
+        // #200: the same route that throws outside a batch fails the operation inside one.
+        var fake = new FakeDataverseTransport();
+        var error = new JsonObject { ["error"] = new JsonObject { ["code"] = "0x80040217", ["message"] = "Not found" } };
+        fake.OnGet("accounts(*)").RespondWithJson(error, HttpStatusCode.NotFound);
+
+        var result = await fake.CreateClient().Batch().AddRetrieve<Account>(AccountId).ExecuteAsync(Ct);
+
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(BatchOperationOutcome.Failed, operation.Outcome);
+        Assert.Equal(HttpStatusCode.NotFound, operation.StatusCode);
+        Assert.Contains("0x80040217", operation.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnOperationUrlWithRawSpaces_IsReadWhole()
+    {
+        // #202: the request line was split at every space, so the URL ended at the first one. BatchContent writes the
+        // URL as given, and Dataverse reads raw spaces in it (#161).
+        var fake = new FakeDataverseTransport();
+        var accounts = fake.OnGet("accounts").RespondWithEntities(Array.Empty<Account>());
+        var byKey = fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso Ltd" });
+
+        var result = await fake.CreateClient().Batch()
+            .AddGet("accounts?$filter=name eq 'Contoso HTTP/1.1'&$top=1")
+            .AddGet("accounts(name='Contoso Ltd')")
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        var query = Assert.Single(accounts.Requests);
+        Assert.Equal("name eq 'Contoso HTTP/1.1'", query.Query["$filter"]);
+        Assert.Equal("1", query.Query["$top"]);
+        Assert.Equal("accounts(name='Contoso Ltd')", Assert.Single(byKey.Requests).Path);
+    }
+
+    [Fact]
     public async Task AnUnmatchedOperation_ThrowsNamingIt()
     {
         var fake = new FakeDataverseTransport();
@@ -178,6 +216,43 @@ public class FakeBatchTests
             .ExecuteAsync(Ct));
 
         Assert.Contains($"DELETE contacts({ContactId}) (operation 2 of a $batch)", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUnmatchedOperationAfterAFailure_StillThrows(bool sameChangeset)
+    {
+        // #206: operations a failure stopped before they ran were never looked up, so an unrouted one passed.
+        var fake = new FakeDataverseTransport();
+        var accounts = fake.OnPost("accounts").RespondWithError(HttpStatusCode.BadRequest);
+        var batch = fake.CreateClient().Batch().AddCreate(new Account { Name = "A" });
+        if (!sameChangeset)
+            batch.NewChangeset();
+        batch.AddDelete<Contact>(ContactId);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => batch.ExecuteAsync(Ct));
+
+        Assert.Contains($"DELETE contacts({ContactId}) (operation 2 of a $batch)", ex.Message, StringComparison.Ordinal);
+        // Nothing ran: the test learns of the missing route before any response is used.
+        Assert.Empty(accounts.Requests);
+    }
+
+    [Fact]
+    public async Task OperationsAfterAFailure_DoNotUseTheirRoutesResponses()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithError(HttpStatusCode.BadRequest);
+        var contacts = fake.OnDelete("contacts(*)").RespondWithNoContent();
+
+        var result = await fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "A" })
+            .NewChangeset()
+            .AddDelete<Contact>(ContactId)
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(BatchOperationOutcome.NotExecuted, result.Results[1].Outcome);
+        Assert.Empty(contacts.Requests);
     }
 
     [Fact]
@@ -192,6 +267,25 @@ public class FakeBatchTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.StatusCode);
         // The operations are still recorded, though no route answered them.
         Assert.Equal("accounts", Assert.Single(fake.Operations).Path);
+    }
+
+    [Fact]
+    public async Task ACatchAllRoute_AnswersTheOperations_NotTheBatch()
+    {
+        // #204: OnPost("*") answered the batch whole, and every operation was reported as not executed.
+        var fake = new FakeDataverseTransport();
+        var wildcard = fake.OnPost("*").RespondWithCreated(AccountId);
+        var predicate = fake.On(r => r.Method == HttpMethod.Patch).RespondWithNoContent();
+
+        var result = await fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "Contoso" })
+            .AddUpdate(ContactId, new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(AccountId, result.Results[0].EntityId);
+        Assert.Equal("accounts", Assert.Single(wildcard.Requests).Path);
+        Assert.Equal($"contacts({ContactId})", Assert.Single(predicate.Requests).Path);
     }
 
     [Fact]
@@ -231,5 +325,126 @@ public class FakeBatchTests
         request.Content.Headers.ContentType = null;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => fake.SendAsync(request, Ct));
+    }
+
+    // ────────── The response as Dataverse writes it (#208) ──────────
+
+    [Fact]
+    public async Task ATopLevelPart_HasNoContentId_AsInDataverse()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated(AccountId);
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso" });
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch()
+            .AddCreate(new Account { Name = "Contoso" })
+            .AddRetrieve<Account>(AccountId)
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal([1, 2], result.Results.Select(r => r.ContentId));
+        Assert.Equal("Contoso", result.Results[1].GetEntity<Account>()!.Name);
+        // The changeset's part keeps its Content-ID; the GET's part, matched by position, has none.
+        Assert.Contains("Content-ID: 1", capture.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Content-ID: 2", capture.Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task ABatchStoppedAtAFailure_HasTheFailingOperationsStatus(HttpStatusCode status)
+    {
+        // Checked live on 2026-12-03: Dataverse answers it with the operation's status, not always 400.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Contoso" });
+        fake.OnPatch("contacts(*)").RespondWithError(status);
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch()
+            .AddRetrieve<Account>(AccountId)
+            .AddUpdate(ContactId, new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(status, capture.Error!.StatusCode);
+        Assert.Equal(status, result.Results[1].StatusCode);
+        Assert.True(result.Results[0].IsSuccess);
+    }
+
+    [Fact]
+    public async Task ABatchWithContinueOnError_Is200_WhateverFails()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithError(HttpStatusCode.NotFound);
+        var capture = new Capture(fake);
+
+        var result = await new DataverseClient(capture).Batch().ContinueOnError().AddRetrieve<Account>(AccountId).ExecuteAsync(Ct);
+
+        Assert.Null(capture.Error);
+        Assert.Equal(HttpStatusCode.NotFound, Assert.Single(result.Results).StatusCode);
+    }
+
+    [Fact]
+    public async Task AConditionalGetAnswered304_IsTheWholeBatchsAnswer_WithoutContinueOnError()
+    {
+        // As Dataverse does (#165): the batch is a 304 with no body, which the builder reads as the GET's result.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+        var capture = new Capture(fake);
+        var get = new DataverseRequest(HttpMethod.Get, $"accounts({AccountId})");
+        get.Headers["If-None-Match"] = "W/\"1\"";
+
+        var result = await new DataverseClient(capture).Batch().Add(get).ExecuteAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.NotModified, capture.Error!.StatusCode);
+        Assert.Equal(string.Empty, capture.Error.RawResponse);
+        var operation = Assert.Single(result.Results);
+        Assert.Equal(HttpStatusCode.NotModified, operation.StatusCode);
+        Assert.True(operation.IsSuccess);
+    }
+
+    [Fact]
+    public async Task AConditionalGetAnswered304_WithContinueOnError_IsItsPart_AndTheBatchGoesOn()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+        var contacts = fake.OnPost("contacts").RespondWithCreated(ContactId);
+        var get = new DataverseRequest(HttpMethod.Get, $"accounts({AccountId})");
+        get.Headers["If-None-Match"] = "W/\"1\"";
+
+        var result = await fake.CreateClient().Batch()
+            .ContinueOnError()
+            .Add(get)
+            .AddCreate(new Contact { LastName = "Smith" })
+            .ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(HttpStatusCode.NotModified, result.Results[0].StatusCode);
+        Assert.Equal(ContactId, result.Results[1].EntityId);
+        Assert.Single(contacts.Requests);
+    }
+
+    // Records the $batch response as the client receives it: its body, or the exception the transport threw.
+    private sealed class Capture(IDataverseTransport inner) : IDataverseTransport
+    {
+        public string Body { get; private set; } = string.Empty;
+        public DataverseException? Error { get; private set; }
+        public string BaseUrl => inner.BaseUrl;
+
+        public async Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+        {
+            try
+            {
+                var response = await inner.SendAsync(request, ct);
+                Body = await response.ReadStringAsync(ct);
+                return response;
+            }
+            catch (DataverseException ex)
+            {
+                Error = ex;
+                Body = ex.RawResponse;
+                throw;
+            }
+        }
     }
 }

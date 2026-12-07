@@ -4,7 +4,9 @@ An overview of the public API. Every member also has XML documentation, so Intel
 parameters and exceptions. The guides linked below show each area in use.
 
 All asynchronous methods take an optional `CancellationToken`. Builders are single-use: a terminal method (`...Async`
-or `To...Request`) consumes the builder, and calling a terminal method again throws `InvalidOperationException`.
+or `To...Request`) consumes the builder, and calling a terminal method again throws `InvalidOperationException`. On
+the single-record, association and annotation builders, a call that fails validation (no ID, say) sends nothing and
+leaves the builder usable: correct it and call again.
 
 ## Client
 
@@ -38,11 +40,15 @@ Without an `HttpClient`, the client creates one with the retry, timeout and toke
 | `ForEntity<T>(id, entitySet?)` | `EntityFluentBuilder<T>` (bound `Action` / `Function`) | [Actions and Functions](ACTIONS_AND_FUNCTIONS.md) |
 | `Annotation(annotationId?)` | `AnnotationBuilder` | [Annotations](ANNOTATIONS.md) |
 | `Transport` | `IDataverseTransport` | [Transport](#transport) |
-| `Bulk<T>(entitySet?, entityLogicalName?)` (extension) | `BulkBuilder<T>`: `ChunkSize`, `MaxDegreeOfParallelism`, `ContinueOnError`, then `CreateAsync`, `UpdateAsync`, `UpsertAsync` or `UpsertByAlternateKeyAsync`, returning a `BulkResult` | [Bulk Operations](BULK_OPERATIONS.md) |
-| `WithOptions(configure)` / `WithOptions(DataverseRequestOptions)` (extension) | `IDataverseClient` that sends the options' headers with every request | [Request Options](REQUEST_OPTIONS.md) |
+| `Bulk<T>(entitySet?, entityLogicalName?)` | `BulkBuilder<T>`: `ChunkSize`, `MaxDegreeOfParallelism`, `ContinueOnError`, then `CreateAsync`, `UpdateAsync`, `UpsertAsync` or `UpsertByAlternateKeyAsync`, returning a `BulkResult` | [Bulk Operations](BULK_OPERATIONS.md) |
+| `WithOptions(configure)` / `WithOptions(DataverseRequestOptions)` | `IDataverseClient` that sends the options' headers with every request | [Request Options](REQUEST_OPTIONS.md) |
 
-The entity set comes from `[DataverseEntity]`, `[EntitySet]` or a registered `IDataverseNameResolver`; pass it
-explicitly for a type that has none.
+Every entry point is a member of `IDataverseClient`, so a class that implements it by wrapping another client, to record
+or restrict what it does, sees every builder created through it. `WithOptions` has a default implementation: it returns
+a `DataverseClient` over the wrapper's `Transport`. Implement `WithOptions(DataverseRequestOptions)` to keep your wrapper
+around the client it returns; the other overload calls it.
+
+The entity set comes from `[DataverseEntity]` or `[EntitySet]`; pass it explicitly for a type that has neither.
 
 ### Dependency injection
 
@@ -73,16 +79,19 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | Method | Purpose |
 |--------|---------|
 | `Where(predicate)`, `Where(string)` | `$filter`; repeated calls are combined with `and` |
-| `Select(selector)`, `Select(params string[])` | `$select` |
-| `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby` |
-| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`, with nested select, filter, order and top through `ExpandBuilder` |
+| `WhereAny(predicates)` | A `$filter` group joining a run-time list with `or`, combined with `and` against the rest. Also on expands and aggregates |
+| `Select(selector)`, `Select(params string[])` | `$select`; repeated calls add columns, and a column selected twice is sent once |
+| `SelectAll()` | `$select` of every column the POCO maps (not its navigation, ignored or computed properties) |
+| `OrderBy(keySelector, descending)`, `OrderBy(string)` | `$orderby`; repeated calls add sort keys after the earlier ones. Sorting a column already sorted the other way throws |
+| `Expand(x => x.Navigation, configure?)`, `Expand<TRelated>(navigation, configure?)`, `Expand(string)` | `$expand`. A collection-valued navigation property is configured with `CollectionExpandBuilder<TRelated>`: `Select`, `SelectAll`, `Where`, `OrderBy`, `Top` and a nested `Expand`. A single-valued one, and any nested expand, with `ExpandBuilder<TRelated>`: `Select`, `SelectAll`, `Where` and `Expand`, because Dataverse refuses `$orderby` and `$top` there. In a query, an expand that nests a one-to-many relationship (a collection with its own `Expand`, or a collection inside another expand) takes no `OrderBy` or `Top`, and keeps the query from sending `$top` and `$count`; Dataverse refuses them with 0x80060888 (a retrieve accepts them). Options repeat by the same rules; expanding a navigation property twice throws |
 | `Top(n)` | `$top`: caps the total number of rows |
 | `PageSize(n)` | `Prefer: odata.maxpagesize` (1 to 5,000) |
-| `Count()` | Request `@odata.count` |
+| `Count()` | Request `@odata.count` with `GetPagedAsync()`, as `TotalCount` |
 | `IncludeFormattedValues()` | Request display values |
 | `GetListAsync()` | One page as a `List<T>`: at most 5,000 rows. A warning is logged when more rows match and no `Top` or `PageSize` was set |
-| `GetListWithCountAsync()` | One page and `@odata.count` |
-| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`) |
+| `GetListWithCountAsync()` | One page and `@odata.count`, which it always requests: `Count()` is not needed |
+| `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`, `ContinuationToken`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
+| `GetPagedAsync(continuationToken)` | Page by page across requests: the page after the one whose `ContinuationToken` is given, or the first page for `null`. The same query is built for every page; the token holds the position only. Needs `PageSize` with a token |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |
 | `CountAsync()` | `$count` (Dataverse caps it at 5,000) |
@@ -92,8 +101,17 @@ for use inside `Where`.
 
 ### `AggregateBuilder<T>`
 
-`Where`, `GroupBy(selector)`, `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias), `Count(alias)`,
-then `GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases.
+`Where`, `WhereAny`, `GroupBy(selector)` (a column, or a column of a related record such as
+`a => a.Currency!.CurrencyName`, returned as `transactioncurrency_currencyname`; records with an empty lookup are left
+out), `Sum`, `Average`, `Min`, `Max`, `CountDistinct` (each with an alias),
+`Count(alias)`, `IncludeFormattedValues()` (the label of a grouped choice, the display form of an aggregate), then
+`GetListAsync<TResult>()` to read the rows into a type whose properties match the aliases. There is no `OrderBy` or
+`Top`: Dataverse refuses `$orderby` with `$apply`, and `$top` alone limits the groups in no chosen order. For the top
+groups by a value, use a FetchXML aggregate with `top` and `<order alias="..."/>`. An alias is an
+identifier (a letter or underscore, then letters, digits or underscores), used once, and not the name of a grouped
+column. Give the result properties nullable types: Dataverse leaves an aggregate over rows with no value out of the row, which
+a non-nullable property reads as `0`. When Dataverse pages
+the rows, every page is read.
 
 ## Single records
 
@@ -102,14 +120,17 @@ then `GetListAsync<TResult>()` to read the rows into a type whose properties mat
 | Method | Purpose |
 |--------|---------|
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
-| `WithPrefer(value)` | Add a `Prefer` value |
-| `DeleteAsync()`, `ToDeleteRequest()` | Delete |
+| `WithPrefer(value)` | Add a `Prefer` value. `odata.include-annotations` is merged with the library's; `return=` is set with `ReturnRepresentation()` or `ReturnMinimal()` and throws here |
+| `DeleteAsync()`, `ToDeleteRequest()` | Delete. `DeleteAsync` completes without an exception when the record is already gone (404 "does not exist") |
+| `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
 
 The first read option continues on `EntityReadBuilder<T>`; the first write option on `EntityWriteBuilder<T>`.
 
 ### `EntityReadBuilder<T>`
 
-`Select`, `SelectAll()` (the columns the POCO maps), `Expand`, `IncludeFormattedValues`, then:
+`Select`, `SelectAll()` (the columns the POCO maps), `Expand`, `IncludeFormattedValues`, then the terminals below. `Select`,
+`SelectAll()` and `Expand` repeat as they do on a query: each call adds to the earlier ones.
+
 
 | Terminal | Returns |
 |----------|---------|
@@ -124,7 +145,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `SetFrom(entity)`, `SetFrom(entity, params string[] exclude)`, `SetFromExcept(entity, selectors)`, `SetFrom(entity, excludeReadOnly)` | Copy a POCO's non-null properties (see [SetFrom](SETFROM.md)) |
 | `SetLookup(navigation, entitySet, id)`, `SetLookupByAlternateKey(...)`, `SetLookupByAlternateKeys(...)` | Bind a lookup (see [Lookup References](LOOKUP_REFERENCES.md)) |
 | `WithETag(etag)` | Optimistic concurrency |
-| `ReturnRepresentation()`, `ReturnRepresentation(selector)`, `ReturnMinimal()` | What the response contains |
+| `ReturnRepresentation()`, `ReturnRepresentation(selector)`, `ReturnMinimal()` | What the response contains. Repeated `ReturnRepresentation(selector)` calls add columns, as `Select` does on a read; `ReturnRepresentation()` and `ReturnMinimal()` clear them |
 
 | Terminal | Sends | Returns |
 |----------|-------|---------|
@@ -142,50 +163,54 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `AddCreate(entity)`, `AddCreate(entity, out reference)`, `AddCreate(entity, lookupBindings)` | Create; a `BatchReference` lets later operations in the changeset bind to the new record |
 | `AddUpdate(id, entity)`, `AddUpsert(id, entity)`, `AddDelete<T>(id)`, `AddDelete(entitySet, id)` | Write by ID |
 | `AddDeepInsert(parent, navigation, children)`, `AddAssociate(...)` | Related records |
-| `AddRetrieve<T>(id, entitySet?, select)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
+| `AddRetrieve<T>(id, select...)`, `AddRetrieve<T>(entitySet, id, select...)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
 | `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()` |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation |
-| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `StatusCode`, `Body`, `EntityId`, `WasRolledBack`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
+| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
 
 ## Related records
 
 | Builder | Methods |
 |---------|---------|
 | `DeepInsertBuilder<T>` | `WithRelated(entities, navigation)`, `WithRelated(entity, navigation)`, `WithRelated(x => x.Navigation, entities or entity)`, `ReturnRepresentation`, `WithPrefer`, `ExecuteAsync()` → `DataverseCreateResult<T>` |
-| `AssociationBuilder` | `From(...)`, `Via(collectionNavigation)`, `ViaSingleValued(navigation)` or `Via<TSource>(x => x.Navigation)`, `To(...)`, `AssociateAsync()`, `DisassociateAsync()`; source and target by ID, alternate key or composite key |
+| `AssociationBuilder` | `From(...)`, `Via(collectionNavigation)` or `ViaSingleValued(navigation)`, `To(...)`, `AssociateAsync()`, `DisassociateAsync()`; source and target by ID, alternate key or composite key. A single-valued disassociate takes no `To`: it clears the lookup |
+| `AssociationBuilder<TSource>` | Returned by a typed `From<TSource>(...)`; adds `Via(x => x.Navigation)`, a navigation property of `TSource` |
 
 ## FetchXML
 
 | Builder | Methods |
 |---------|---------|
-| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate, "and"\|"or")`, `AddOrder`, `Top`, `Page(page, pageSize)`, `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
+| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddFilterAny(predicates)` (a run-time list joined with `or`), `AddOrder`, `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
 | `FetchQueryExecutor<T>` | `WithOptions(...)`, `ExecuteAsync()`, `StreamAsync()` |
 
-`FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top`, `page` or
-`aggregate` are paged automatically with Dataverse paging cookies.
+`FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top` or `page` are paged
+automatically: with Dataverse paging cookies, or by page number for an aggregate.
 
 ## Delta queries
 
-`DeltaBuilder<T>`: `Since(token)`, `Select`, `IncludeFormattedValues`,
-`WithHeaders`, then `ExecuteAsync()` or `StreamAsync(pageSize)`. Results are `DeltaResults<T>`: `Value`, `Deleted`
-(`EntityReference` with `GetEntityId()` and `Removed.Reason`), `DeltaToken` (on the last page only), `NextLink`. There is no `Where`, `OrderBy`, `Top` or `Count`: Dataverse rejects them on delta queries.
+`DeltaBuilder<T>`: `Since(deltaLink)` (the whole `DeltaLink` URL of a previous result), `Select(...)` or
+`Select(x => ...)` (on an initial query only: with `Since` it throws), `IncludeFormattedValues`, `WithHeaders`, then
+`ExecuteAsync()` (every page, as one result) or `StreamAsync(pageSize)` (a page at a time, 1 to 5,000 rows). Results
+are `DeltaResults<T>`: `Value`, `Deleted` (`EntityReference` with `GetEntityId()` and `Removed.Reason`), `DeltaLink`
+(from `ExecuteAsync()`, or on the last streamed page only), `NextLink`. There is no `Where`, `OrderBy`, `Top` or `Count`: Dataverse rejects them on delta queries.
 
 ## Actions and functions
 
 | Builder | Methods |
 |---------|---------|
-| `ActionBuilder<TRequest, TResponse>` | `WithParameter(selector, value)`, `WithParameter(name, value)`, `WithRequest(request)`, `ExecuteAsync()`, `ToRequest()` |
+| `ActionBuilder<TRequest, TResponse>` | `WithParameter(selector, value)`, `WithParameter(name, value)`, `WithRequest(request)`, `ExecuteAsync()`, `ToRequestAsync()` |
 | `ActionBuilder<TRequest>` | The same, for an action that returns nothing: `ExecuteAsync()` returns a `Task` |
-| `ActionBuilder` | `WithParameter(name, value)`, `ExecuteAsync()`, `ExecuteAsync<TResponse>()`, `ToRequest()` |
-| `FunctionBuilder<TResponse>` | `WithParameter(name, value)`, `ExecuteAsync()` |
+| `ActionBuilder` | `WithParameter(name, value)`, `ExecuteAsync()`, `ExecuteAsync<TResponse>()`, `ToRequestAsync()` |
+| `FunctionBuilder<TResponse>` | `WithParameter(name, value)`, `ExecuteAsync()`, `ToRequestAsync()` |
 
 ## Notes and attachments
 
 `AnnotationBuilder`: `Regarding(...)` (by ID or alternate key), `WithId`, `WithAlternateKey`, `WithSubject`,
-`WithNoteText`, `WithFile(name, bytes or stream, mimeType?)`, `WithFileAsync`, `ReturnRepresentation`, then
-`CreateAsync()`, `RetrieveAsync()`, `UpdateAsync()`, `DeleteAsync()` or `DownloadFileAsync()`. The `Annotation` model
-maps the note's columns.
+`WithNoteText`, `WithFile(name, bytes or stream, mimeType?)`, `WithoutFile`, `ReturnRepresentation`, then
+`CreateAsync()`, `RetrieveAsync()`, `UpdateAsync()`, `DeleteAsync()` or `DownloadFileAsync()` (null for a note without
+an attachment). Only what was set is sent, so a field set to null is cleared on update. The `Annotation` model maps the
+note's columns.
 
 ## Mapping
 
@@ -199,8 +224,15 @@ maps the note's columns.
 | `[JsonIgnore]` | property | Never read, written or selected |
 
 A property whose type is a mapped entity, or a collection of one, is a navigation property: it is read from
-`$expand` and never written. `DataverseTypeMapping.RegisterResolver(IDataverseNameResolver)` adds custom naming
-rules; see [Custom Type Mapping](CUSTOM_TYPE_MAPPING.md).
+`$expand` and never written. Any other property that holds a class, or a collection of one, is an error when the type
+is first used, because it would be selected and written as a column: map the related type with `[DataverseEntity]` or
+`[EntitySet]`, or mark the property `[JsonIgnore]`. A dictionary is an error too. `string`, `byte[]`, a collection of
+values (`List<int>`), and `object`, `JsonElement`, `JsonDocument` or `JsonNode` for a column read as raw JSON are
+columns. A property with no `set` or `init` accessor, such as `public string Display => First + "!";`, is computed: it
+is neither selected nor written, unless a mapping attribute (`[DataverseColumn]`, `[JsonPropertyName]`,
+`[DataverseLookup]`, `[JsonInclude]`) names it, or the constructor System.Text.Json creates the type with fills it.
+Attributes are the one way to map a model; see [Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md), also for a class
+that cannot be edited.
 
 `DataverseEntityMapping.For<T>()` describes a type as the builders read and write it: its table and entity set, and
 for each property its kind (column, lookup, polymorphic lookup, navigation, ignored), names, lookup targets, read-only
@@ -219,6 +251,25 @@ implementation. The extension methods `ExecuteRequestAsync(...)`, `ExecuteReques
 var whoAmI = await client.Transport.ExecuteRequestAsync(HttpMethod.Get, "WhoAmI");
 ```
 
+`IDataverseTransport` also has a `Logger`, which the builders write their own warnings to, such as the one that
+`GetListAsync` returned one page and Dataverse has more rows. `DataverseHttpTransport` returns the logger it was created
+with; any other transport writes nothing unless it says otherwise. A decorator around another transport forwards it,
+so the warnings are not lost:
+
+```csharp
+sealed class AuditingTransport(IDataverseTransport inner) : IDataverseTransport
+{
+    public string BaseUrl => inner.BaseUrl;
+    public ILogger Logger => inner.Logger;
+
+    public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
+    {
+        Audit(request);
+        return inner.SendAsync(request, ct);
+    }
+}
+```
+
 For a test fake, `DataverseResponse.FromEntity(record)` and `DataverseResponse.FromEntities(records, nextLink, totalCount)`
 build responses with records in the shape Dataverse returns them, and `DataverseResponse.FromJson(json)` and
 `DataverseResponse.Empty(entityUrl: ...)` build any other response. The `Dataverse.Fluent.Testing` package has a
@@ -227,10 +278,14 @@ ready-made fake: see its [README](../../Dataverse.Fluent.Testing/README.md).
 ## Errors
 
 `DataverseException`: `StatusCode`, `ErrorCode`, `ActivityId`, `InnerError`, `RawResponse` and `Message`.
-`BatchResult.ThrowIfAnyFailed()` throws it for one failed operation, or a `BatchOperationException` (with
-`FailedOperations`) for several. See [Error Handling](ERROR_HANDLING.md).
+`BatchResult.ThrowIfAnyFailed()` throws a `BatchOperationException` when any operation did not succeed: its
+`InnerExceptions` hold a `DataverseException` for each operation Dataverse rejected, and `FailedOperations` also lists
+those rolled back or not executed. See [Error Handling](ERROR_HANDLING.md).
 
 ## Telemetry
 
 `DataverseTelemetry.ActivitySourceName` and `DataverseTelemetry.MeterName` name the OpenTelemetry source and meter.
-The meter records `dataverse.client.requests`, `dataverse.client.duration` and `dataverse.client.errors`.
+The meter records `dataverse.client.requests`, `dataverse.client.duration`, `dataverse.client.errors` and
+`dataverse.client.retries`. A request that is retried is one request, and its duration includes the waits before its
+retries; `dataverse.client.retries` counts each attempt that was sent again, tagged with `http.request.method` and
+either `http.response.status_code` or `error.type`.

@@ -37,15 +37,77 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
-    public async Task APathPattern_MatchesWithWildcardsAndIgnoresCase()
+    public async Task APathPattern_MatchesWithWildcards()
     {
         var fake = new FakeDataverseTransport();
-        var route = fake.OnGet("ACCOUNTS(*)").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" });
+        var route = fake.OnGet("accounts(*)").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" });
 
         var account = await fake.CreateClient().Entity<Account>(AccountId).RetrieveAsync(Ct);
 
         Assert.Equal("Contoso", account!.Name);
         Assert.Equal($"accounts({AccountId})", Assert.Single(route.Requests).Path);
+    }
+
+    [Theory]
+    [InlineData("Accounts?$top=1")]
+    [InlineData("whoami")]
+    [InlineData("accounts(00000000-0000-0000-0000-000000000001)/PrimaryContactId")]
+    public async Task APathPattern_IsComparedWithItsCase_AsDataverseComparesIt(string url)
+    {
+        // #205: routes ignored case, so a request Dataverse answers with 404 passed against the fake.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts").RespondWithEntities(Array.Empty<Account>());
+        fake.OnGet("WhoAmI").RespondWithEntity(new WhoAmIResponse());
+        fake.OnGet("accounts(*)/primarycontactid").RespondWithNoContent();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, url, ct: Ct));
+
+        Assert.Contains("No route", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OnlyAnExactBatchPattern_AnswersABatch()
+    {
+        var fake = new FakeDataverseTransport();
+        var upper = fake.OnPost("$BATCH").RespondWithError(HttpStatusCode.ServiceUnavailable);
+        fake.OnPost("accounts").RespondWithCreated();
+
+        var result = await fake.CreateClient().Batch().AddCreate(new Account { Name = "A" }).ExecuteAsync(Ct);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Empty(upper.Requests);
+    }
+
+    [Fact]
+    public async Task AWildcard_MatchesWithinOneSegment()
+    {
+        // #204: accounts(*) also answered a bound function and a nested key path.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithEntity(new Account { Name = "Record" });
+        fake.OnPatch("accounts(*)").RespondWithNoContent();
+        var client = fake.CreateClient();
+
+        var function = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ForEntity<Account>(AccountId)
+            .Function<WhoAmIResponse>("RetrievePrincipalAccess").WithParameter("Principal", "x").ExecuteAsync(Ct));
+        var nested = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Transport.ExecuteRequestAsync(
+            HttpMethod.Patch, $"accounts({AccountId})/contact_customer_accounts({ContactId})", new JsonObject(), ct: Ct));
+
+        Assert.Contains("No route", function.Message, StringComparison.Ordinal);
+        Assert.Contains("No route", nested.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ADoubleWildcard_MatchesAcrossSegments()
+    {
+        var fake = new FakeDataverseTransport();
+        var route = fake.OnGet("accounts(*)/**").RespondWithEntity(new WhoAmIResponse { UserId = ContactId });
+
+        var result = await fake.CreateClient().ForEntity<Account>(AccountId)
+            .Function<WhoAmIResponse>("RetrievePrincipalAccess").WithParameter("Principal", "x").ExecuteAsync(Ct);
+
+        Assert.Equal(ContactId, result!.UserId);
+        Assert.Equal($"accounts({AccountId})/Microsoft.Dynamics.CRM.RetrievePrincipalAccess(Principal=@p1)", Assert.Single(route.Requests).Path);
     }
 
     [Fact]
@@ -101,6 +163,47 @@ public class FakeDataverseTransportTests
         Assert.Contains("GET contacts", ex.Message, StringComparison.Ordinal);
         // The request is still recorded.
         Assert.Single(fake.Requests);
+    }
+
+    [Fact]
+    public async Task AnUnmatchedRequest_NamesItsQuery_AndARouteWhoseConditionRejectedIt()
+    {
+        // #207: the message read "matches GET accounts ... Routes: GET accounts", hiding both the filter and the condition.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts").When(r => r.GetQueryOption("$filter") == "name eq 'x'").RespondWithEntities(Array.Empty<Account>());
+        fake.OnGet("contacts").RespondWithEntities(Array.Empty<Contact>());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Query<Account>().Where(a => a.Name == "y").Top(1).GetListAsync(Ct));
+
+        Assert.Contains("matches GET accounts?$filter=name eq 'y'&$top=1. Add one, e.g. fake.OnGet(\"accounts\").", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("GET accounts (when …) matched the method and path, but its When condition did not.", ex.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Routes: GET accounts (when …), GET contacts", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnUnmatchedRequest_WithALongQuery_IsCutShort()
+    {
+        var fake = new FakeDataverseTransport();
+        var name = new string('x', 1_000);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts?$filter=name eq '{name}'", ct: Ct));
+
+        Assert.Contains("…", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Routes: none", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARoute_DescribesItself()
+    {
+        var fake = new FakeDataverseTransport();
+
+        Assert.Equal("GET accounts", fake.OnGet("accounts").ToString());
+        Assert.Equal("GET accounts (when …)", fake.OnGet("accounts").When(_ => true).ToString());
+        Assert.Equal("* (predicate)", fake.On(_ => true).ToString());
+        Assert.Equal("* (predicate) (when …)", fake.On(_ => true).When(_ => true).ToString());
     }
 
     [Fact]
@@ -213,6 +316,24 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task APageWithANextLink_HasAContinuationToken_ThatFetchesTheNextPage()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts")
+            .RespondWithEntities([new Account { Name = "One" }], nextLink: $"{fake.BaseUrl}/accounts?$skiptoken=2")
+            .RespondWithEntities([new Account { Name = "Two" }]);
+        var client = fake.CreateClient();
+
+        var first = await client.Query<Account>().PageSize(1).GetPagedAsync(null, Ct);
+        var second = await client.Query<Account>().PageSize(1).GetPagedAsync(first.ContinuationToken, Ct);
+
+        Assert.NotNull(first.ContinuationToken);
+        Assert.Equal("Two", Assert.Single(second.Items).Name);
+        Assert.Null(second.ContinuationToken);
+        Assert.Equal("2", fake.Requests[1].Query["$skiptoken"]);
+    }
+
+    [Fact]
     public async Task TheTotalCount_IsReturned()
     {
         var fake = new FakeDataverseTransport();
@@ -287,6 +408,72 @@ public class FakeDataverseTransportTests
 
         Assert.Equal(AccountId, result.Id);
         Assert.Equal("accounts(accountnumber='A-1')", Assert.Single(fake.Requests).Path);
+    }
+
+    [Fact]
+    public async Task RespondWithCreated_ForARequestThatAskedForTheRecord_Throws()
+    {
+        // #210: it answered 204, so result.Entity was silently null.
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated(AccountId);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => fake.CreateClient().Entity<Account>()
+            .Set(a => a.Name, "Contoso").ReturnRepresentation().CreateAsync(Ct));
+
+        Assert.Contains("return=representation", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("RespondWithEntity(record, HttpStatusCode.Created)", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MoreRecords_GivesEachPageACookieOfItsOwn()
+    {
+        // The library stops a FetchXML query that is handed a cookie it has already used.
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts")
+            .RespondWithEntities([new Account { Name = "One" }], moreRecords: true)
+            .RespondWithEntities([new Account { Name = "Two" }], moreRecords: true)
+            .RespondWithEntities([new Account { Name = "Three" }]);
+
+        var all = await fake.CreateClient().Fetch<Account>("<fetch><entity name='account' /></fetch>").ExecuteAsync(Ct);
+
+        Assert.Equal(["One", "Two", "Three"], all.Select(a => a.Name));
+        var cookies = fake.Requests.Skip(1).Select(r => (string?)System.Xml.Linq.XElement.Parse(r.Query["fetchXml"]).Attribute("paging-cookie"));
+        Assert.Equal(2, cookies.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("next", "delta", false)]
+    [InlineData("next", null, true)]
+    [InlineData(null, "delta", true)]
+    public void RespondWithEntities_TakesOnePagingMarkerAtMost(string? nextLink, string? deltaLink, bool moreRecords)
+    {
+        var route = new FakeDataverseTransport().OnGet("accounts");
+
+        Assert.Throws<ArgumentException>(() => route.RespondWithEntities(Array.Empty<Account>(), nextLink, deltaLink: deltaLink, moreRecords: moreRecords));
+    }
+
+    [Theory]
+    [InlineData("accounts?$top=1")]
+    [InlineData("accounts/")]
+    [InlineData("https://fake.crm.dynamics.com/api/data/v9.2/accounts")]
+    [InlineData("http://localhost/accounts")]
+    public void APatternThatCouldNeverMatch_IsRefused(string pattern)
+    {
+        // #210: these were accepted and then matched nothing.
+        var ex = Assert.Throws<ArgumentException>(() => new FakeDataverseTransport().OnGet(pattern));
+
+        Assert.Equal("pathPattern", ex.ParamName);
+    }
+
+    [Fact]
+    public async Task AQuestionMarkInsideAKey_IsPartOfThePattern()
+    {
+        var fake = new FakeDataverseTransport();
+        var route = fake.OnGet("accounts(accountnumber='a?b')").RespondWithEntity(new Account { Name = "Contoso" });
+
+        await fake.CreateClient().Entity<Account>().UsingAlternateKey("accountnumber", "a?b").RetrieveAsync(Ct);
+
+        Assert.Single(route.Requests);
     }
 
     [Fact]
@@ -371,6 +558,57 @@ public class FakeDataverseTransportTests
     }
 
     [Fact]
+    public async Task ANonSuccessResponse_IsThrown_AsTheHttpTransportThrowsIt()
+    {
+        // #200: it was returned as a success, so a retrieve read the error body as a blank record.
+        var fake = new FakeDataverseTransport();
+        var error = new JsonObject { ["error"] = new JsonObject { ["code"] = "0x80040217", ["message"] = "Account does not exist" } };
+        fake.OnGet("accounts(*)").RespondWithJson(error, HttpStatusCode.NotFound);
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => fake.CreateClient().Entity<Account>(AccountId).RetrieveAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+        Assert.Equal("0x80040217", ex.ErrorCode);
+        Assert.Contains("Account does not exist", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANonSuccessResponse_FromRespond_IsThrown()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.PreconditionFailed));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(
+            () => fake.CreateClient().Entity<Account>(AccountId).Set(a => a.Name, "X").UpdateAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, ex.StatusCode);
+        Assert.Single(fake.Requests);
+    }
+
+    [Fact]
+    public async Task ANotModifiedResponse_IsThrown_AsTheHttpTransportThrowsIt()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").Respond(_ => DataverseResponse.Empty(HttpStatusCode.NotModified));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(
+            () => fake.CreateClient().Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({AccountId})", ct: Ct));
+
+        Assert.Equal(HttpStatusCode.NotModified, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task ASuccessOtherThan200_IsStillReturned()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithEntity(new Account { AccountId = AccountId, Name = "Contoso" }, HttpStatusCode.Created);
+
+        var result = await fake.CreateClient().Entity<Account>().Set(a => a.Name, "Contoso").ReturnRepresentation().CreateAsync(Ct);
+
+        Assert.Equal(AccountId, result.Entity!.AccountId);
+    }
+
+    [Fact]
     public async Task Throw_SimulatesAFailureThatNeverReachedDataverse()
     {
         var fake = new FakeDataverseTransport();
@@ -397,6 +635,74 @@ public class FakeDataverseTransportTests
     }
 
     // ────────── Sales and other layers ──────────
+
+    [Fact]
+    public async Task ARecordParameter_NeedsNoRouteForItsTablesKey_AndOnlyTheActionIsRecorded()
+    {
+        // The library reads a table's primary key column once per environment to send a record parameter (#196).
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("GenerateSharedLink").RespondWithNoContent();
+        var table = $"new_t{Guid.NewGuid():N}";
+
+        await fake.CreateClient().Action("GenerateSharedLink").WithParameter("Target", new DataverseReference(table, AccountId)).ExecuteAsync(Ct);
+
+        var action = Assert.Single(fake.Requests);
+        Assert.Equal(AccountId, action.Payload!["Target"]![$"{table}id"]!.GetValue<Guid>());
+        Assert.Equal(action, Assert.Single(fake.Operations));
+    }
+
+    [Fact]
+    public async Task ARouteForThePrimaryKeyRead_AnswersIt_AndRecordsIt()
+    {
+        // #201: the fake answered taskid before consulting routes; a task's key is activityid.
+        var fake = new FakeDataverseTransport();
+        var metadata = fake.OnGet("EntityDefinitions(LogicalName='task')")
+            .RespondWithJson(new JsonObject { ["PrimaryIdAttribute"] = "activityid" });
+        fake.OnPost("SomeAction").RespondWithNoContent();
+
+        await fake.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        var read = Assert.Single(metadata.Requests);
+        Assert.Equal("PrimaryIdAttribute", read.Query["$select"]);
+        Assert.Equal([read, fake.Requests[1]], fake.Requests);
+        Assert.Equal([read, fake.Requests[1]], fake.Operations);
+        var target = fake.Requests[1].Payload!["Target"]!.AsObject();
+        Assert.Equal(AccountId, target["activityid"]!.GetValue<Guid>());
+        Assert.False(target.ContainsKey("taskid"));
+    }
+
+    [Fact]
+    public async Task APrimaryKeyReadAnswered404_FailsAsForATableTheEnvironmentDoesNotHave()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("EntityDefinitions(*)").RespondWithError(HttpStatusCode.NotFound, "0x80060888", "Does not exist");
+        var action = fake.OnPost("SomeAction").RespondWithNoContent();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => fake.CreateClient().Action("SomeAction")
+            .WithParameter("Target", new DataverseReference("new_missing", AccountId)).ExecuteAsync(Ct));
+
+        Assert.Contains("'Target'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("'new_missing'", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(action.Requests);
+    }
+
+    [Fact]
+    public async Task EachFake_HasItsOwnBaseUrl_SoAKeyReadThroughOneIsNotReusedByAnother()
+    {
+        var first = new FakeDataverseTransport();
+        first.OnGet("EntityDefinitions(*)").RespondWithJson(new JsonObject { ["PrimaryIdAttribute"] = "activityid" });
+        first.OnPost("SomeAction").RespondWithNoContent();
+        await first.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        var second = new FakeDataverseTransport();
+        second.OnPost("SomeAction").RespondWithNoContent();
+        await second.CreateClient().Action("SomeAction").WithParameter("Target", new DataverseReference("task", AccountId)).ExecuteAsync(Ct);
+
+        Assert.NotEqual(first.BaseUrl, second.BaseUrl);
+        Assert.StartsWith("https://", second.BaseUrl, StringComparison.Ordinal);
+        Assert.EndsWith(".fake.crm.dynamics.com/api/data/v9.2", second.BaseUrl, StringComparison.Ordinal);
+        Assert.True(Assert.Single(second.Requests).Payload!["Target"]!.AsObject().ContainsKey("taskid"));
+    }
 
     [Fact]
     public async Task RawRequests_ThroughTheTransport_AreAnswered()

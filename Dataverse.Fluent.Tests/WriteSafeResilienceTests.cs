@@ -41,19 +41,29 @@ public class WriteSafeResilienceTests
     [InlineData("POST", HttpStatusCode.GatewayTimeout, false)]
     [InlineData("PATCH", HttpStatusCode.TooManyRequests, true)]
     [InlineData("PATCH", HttpStatusCode.BadGateway, false)]
-    [InlineData("DELETE", HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData("PUT", HttpStatusCode.ServiceUnavailable, false)]
+    // A delete can be sent again: the second deletes the record or finds it gone (#349).
+    [InlineData("DELETE", HttpStatusCode.TooManyRequests, true)]
+    [InlineData("DELETE", HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData("DELETE", HttpStatusCode.InternalServerError, true)]
+    [InlineData("DELETE", HttpStatusCode.RequestTimeout, true)]
+    [InlineData("DELETE", HttpStatusCode.BadRequest, false)]
+    [InlineData("DELETE", HttpStatusCode.NotFound, false)]
+    [InlineData("DELETE", HttpStatusCode.PreconditionFailed, false)]
     public void ShouldRetry_ByMethodAndStatus(string method, HttpStatusCode status, bool expected)
     {
         Assert.Equal(expected, DataverseResiliencePipeline.ShouldRetry(Status(status), Request(method)));
     }
 
     [Fact]
-    public void ShouldRetry_Timeout_OnlyForSafeMethods()
+    public void ShouldRetry_Timeout_OnlyForReadsAndDeletes()
     {
         var timeout = Error(new TimeoutRejectedException());
 
         Assert.True(DataverseResiliencePipeline.ShouldRetry(timeout, Request("GET")));
+        Assert.True(DataverseResiliencePipeline.ShouldRetry(timeout, Request("DELETE")));
         Assert.False(DataverseResiliencePipeline.ShouldRetry(timeout, Request("POST")));
+        Assert.False(DataverseResiliencePipeline.ShouldRetry(timeout, Request("PATCH")));
     }
 
     [Theory]
@@ -100,7 +110,7 @@ public class WriteSafeResilienceTests
         var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var client = CreateDiClient(primary);
 
-        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -120,7 +130,7 @@ public class WriteSafeResilienceTests
         });
         var client = CreateDiClient(primary);
 
-        var result = await client.Entity<TestAccount>().Set("name", "x").CreateAsync();
+        var result = await client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(newId, result.Id);
         Assert.Equal(2, primary.Requests.Count);
@@ -141,7 +151,7 @@ public class WriteSafeResilienceTests
         var client = services.BuildServiceProvider().GetRequiredService<DataverseClient>();
 
         await Assert.ThrowsAsync<TimeoutRejectedException>(() =>
-            client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x").UpdateAsync());
+            client.Entity<TestAccount>(Guid.NewGuid()).Set("name", "x").UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(1, attempts);
     }
@@ -161,7 +171,7 @@ public class WriteSafeResilienceTests
             .ConfigurePrimaryHttpMessageHandler(() => new SlowHandler(() => attempts++));
         var client = services.BuildServiceProvider().GetRequiredService<DataverseClient>();
 
-        await Assert.ThrowsAsync<TimeoutRejectedException>(() => client.Query<TestAccount>().GetListAsync());
+        await Assert.ThrowsAsync<TimeoutRejectedException>(() => client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(3, attempts);
     }
@@ -173,7 +183,93 @@ public class WriteSafeResilienceTests
         var client = CreateDiClient(primary);
 
         await Assert.ThrowsAsync<DataverseException>(() =>
-            client.Batch().AddCreate(new TestAccount { Name = "x" }).ExecuteAsync());
+            client.Batch().AddCreate(new TestAccount { Name = "x" }).ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Single(primary.Requests);
+    }
+
+    // ────────── Batches that only read (#76) ──────────
+
+    private static StubHandler FailsOnceThenAnswersABatch(string body) => new((_, n) =>
+    {
+        if (n == 1)
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        var part = "Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n"
+                   + $"HTTP/1.1 200 OK\r\nContent-Type: application/json; odata.metadata=minimal\r\n\r\n{body}\r\n";
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($"--batchresponse_1\r\n{part}--batchresponse_1--\r\n", System.Text.Encoding.UTF8, "multipart/mixed")
+        };
+    });
+
+    [Fact]
+    public async Task ARetrieveSentInsideBatch_On503_IsRetried()
+    {
+        // A key with an ampersand is sent as a GET inside POST $batch (see RequestSender); it is still a read.
+        var primary = FailsOnceThenAnswersABatch("""{"name":"Special"}""");
+        var client = CreateDiClient(primary);
+
+        var account = await client.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Special", account!.Name);
+        Assert.Equal(2, primary.Requests.Count);
+        Assert.All(primary.Requests, r => Assert.Equal(HttpMethod.Post, r.Method));
+    }
+
+    [Fact]
+    public async Task ALongQuerySentInsideBatch_On503_IsRetried_WithOptions()
+    {
+        // WithOptions copies the batch to add its headers; the copy is still known to be read-only.
+        var ids = Enumerable.Range(0, 1000).Select(_ => Guid.NewGuid()).ToList();
+        var primary = FailsOnceThenAnswersABatch("""{"value":[{"name":"A"}]}""");
+        var client = CreateDiClient(primary).WithOptions(o => o.BypassPowerAutomateFlows = true);
+
+        var rows = await client.Query<TestAccount>().Where(a => ids.Contains(a.AccountId)).GetListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("A", Assert.Single(rows).Name);
+        Assert.Equal(2, primary.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ABatchOfRetrieves_On503_IsRetried()
+    {
+        var primary = FailsOnceThenAnswersABatch("""{"name":"A"}""");
+        var client = CreateDiClient(primary);
+
+        var result = await client.Batch().AddRetrieve<TestAccount>(Guid.NewGuid()).ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(2, primary.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ABatchWithAWriteAmongRetrieves_On503_IsNotResent()
+    {
+        var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var client = CreateDiClient(primary);
+
+        await Assert.ThrowsAsync<DataverseException>(() => client.Batch()
+            .AddRetrieve<TestAccount>(Guid.NewGuid())
+            .AddCreate(new TestAccount { Name = "x" })
+            .AddRetrieve<TestAccount>(Guid.NewGuid())
+            .ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Single(primary.Requests);
+    }
+
+    [Fact]
+    public async Task AnUpdateSentInsideBatch_On503_IsNotResent()
+    {
+        var primary = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var client = CreateDiClient(primary);
+
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .Set(x => x.Name, "x")
+            .UpdateAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -185,7 +281,7 @@ public class WriteSafeResilienceTests
         var primary = new StubHandler((_, n) => n < 3 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : StubHandler.Json());
         var client = CreateDiClient(primary);
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(3, primary.AuthorizationTokens.Count);
         Assert.All(primary.AuthorizationTokens, t => Assert.Equal("t", t));
@@ -200,7 +296,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult("owned"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        var result = await client.Query<TestAccount>().GetListAsync();
+        var result = await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
         Assert.Equal(2, primary.Requests.Count);
@@ -214,7 +310,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult("owned"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync());
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().Set("name", "x").CreateAsync(TestContext.Current.CancellationToken));
 
         Assert.Single(primary.Requests);
     }
@@ -227,7 +323,7 @@ public class WriteSafeResilienceTests
         var options = new DataverseClientOptions { BaseUrl = BaseUrl, TokenProvider = () => Task.FromResult($"token-{++calls}"), Resilience = FastOptions() };
         using var client = new DataverseClient(options, httpClient: null, primaryHandler: primary, logger: null);
 
-        await client.Query<TestAccount>().GetListAsync();
+        await client.Query<TestAccount>().GetListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(["token-1", "token-2"], primary.AuthorizationTokens);
     }

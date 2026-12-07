@@ -69,8 +69,8 @@ public class SalesChoiceTests
 
         var lead = (await new DataverseClient(transport).Query<Lead>().GetListAsync(TestContext.Current.CancellationToken)).Single();
 
-        Assert.Equal(100000001, (int)lead.StatusCode);
-        Assert.False(Enum.IsDefined(lead.StatusCode));
+        Assert.Equal(100000001, (int)lead.StatusCode!.Value);
+        Assert.False(Enum.IsDefined(lead.StatusCode.Value));
         Assert.Null(lead.LeadSourceCode);
         Assert.Equal(100000005, (int)lead.IndustryCode!.Value);
     }
@@ -101,7 +101,7 @@ public class SalesChoiceTests
     public async Task Filters_OnChoices_SendTheNumber()
     {
         var transport = new FakeTransport();
-        var open = new[] { OpportunityStatus.InProgress, OpportunityStatus.OnHold };
+        var open = new OpportunityStatus?[] { OpportunityStatus.InProgress, OpportunityStatus.OnHold };
 
         await new DataverseClient(transport).Query<Opportunity>()
             .Where(o => o.StateCode == OpportunityState.Open && o.RatingCode != OpportunityRating.Cold)
@@ -137,25 +137,63 @@ public class SalesChoiceTests
 
         await sales.QualifyLeadAsync(Guid.NewGuid(), ct: ct);
         await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, ct: ct);
+        await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, status: (OpportunityStatus)100000002, ct: ct);
         await sales.LoseOpportunityAsync(Guid.NewGuid(), ct: ct);
         await sales.LoseOpportunityAsync(Guid.NewGuid(), status: OpportunityStatus.OutSold, ct: ct);
         await sales.CloseIncidentAsync(Guid.NewGuid(), ct: ct);
         await sales.CloseIncidentAsync(Guid.NewGuid(), status: (IncidentStatus)100000001, ct: ct);
 
-        Assert.Equal([3, 3, 4, 5, 5, 100000001], transport.Requests.Select(r => r.Payload!["Status"]!.GetValue<int>()));
+        Assert.Equal([3, 3, 100000002, 4, 5, 5, 100000001], transport.Requests.Select(r => r.Payload!["Status"]!.GetValue<int>()));
     }
 
+    // ───────────────────────── State and status reason (#182) ─────────────────────────
+
+    public static TheoryData<Type> Models => [.. typeof(Account).Assembly.GetTypes()
+        .Where(t => t.GetCustomAttributes(typeof(DataverseEntityAttribute), false).Length > 0 && t.GetProperty("StateCode") is not null)];
+
     [Theory]
-    [InlineData(typeof(LeadStatus), typeof(LeadState))]
-    [InlineData(typeof(OpportunityStatus), typeof(OpportunityState))]
-    [InlineData(typeof(QuoteStatus), typeof(QuoteState))]
-    [InlineData(typeof(IncidentStatus), typeof(IncidentState))]
-    [InlineData(typeof(AccountStatus), typeof(AccountState))]
-    [InlineData(typeof(ContactStatus), typeof(ContactState))]
-    public void StatesStartAtZero_AndStatusReasonsHaveNoZero(Type status, Type state)
+    [MemberData(nameof(Models))]
+    public void StateAndStatusReason_AreNullable_SoAnUnreadOneIsNotAValue(Type model)
     {
-        // An unset state is the table's default state (0); 0 is never a status reason, so an unset one is not mistaken for one.
-        Assert.True(Enum.IsDefined(state, 0));
-        Assert.False(Enum.IsDefined(status, 0));
+        // Until #182 they were non-nullable, so an unread state was the default state and a new Product read as Active
+        // with the status reason Draft, a pair that cannot occur.
+        foreach (var name in new[] { "StateCode", "StatusCode" })
+        {
+            var type = Nullable.GetUnderlyingType(model.GetProperty(name)!.PropertyType);
+            Assert.True(type is { IsEnum: true }, $"{model.Name}.{name} is not a nullable enum");
+        }
+    }
+
+    [Fact]
+    public async Task ARecordReadWithoutItsState_HasNone()
+    {
+        var transport = new FakeTransport
+        {
+            Response = new JsonObject { ["value"] = new JsonArray(new JsonObject { ["opportunityid"] = Guid.NewGuid(), ["name"] = "n" }) }
+        };
+
+        var opportunity = (await new DataverseClient(transport).Query<Opportunity>().GetListAsync(TestContext.Current.CancellationToken)).Single();
+
+        Assert.Null(opportunity.StateCode);
+        Assert.Null(opportunity.StatusCode);
+    }
+
+    [Fact]
+    public void SetFrom_WritesAStatusReasonThatWasSet_ButNeverTheState()
+    {
+        // Dataverse accepts a status reason on create and an unchanged one on update, but rejects an unchanged state on
+        // a resolved case (checked 2026-12-03).
+        var client = new DataverseClient(new FakeTransport());
+        var lead = new Lead { Subject = "s", LastName = "l", StateCode = LeadState.Open, StatusCode = LeadStatus.Contacted };
+
+        var create = client.Entity<Lead>().SetFrom(lead).ToCreateRequest().Payload!;
+        var update = client.Entity<Lead>(Guid.NewGuid()).SetFrom(lead).ToUpdateRequest().Payload!;
+
+        foreach (var payload in new[] { create, update })
+        {
+            Assert.Equal(2, payload["statuscode"]!.GetValue<int>());
+            Assert.False(payload.ContainsKey("statecode"));
+        }
+        Assert.False(client.Entity<Lead>().SetFrom(new Lead { LastName = "l" }).ToCreateRequest().Payload!.ContainsKey("statuscode"));
     }
 }

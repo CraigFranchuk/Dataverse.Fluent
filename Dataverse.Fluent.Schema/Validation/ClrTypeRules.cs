@@ -18,9 +18,41 @@ internal sealed record TypeProblem(string Code, SchemaSeverity Severity, string 
 internal static class ClrTypeRules
 {
     /// <summary>
+    /// The value type of a collection that maps a multi-select column (an array, a <c>List&lt;T&gt;</c> or an interface it
+    /// implements, of an enum or an integer type), as the client reads it; otherwise <see langword="null"/>.
+    /// </summary>
+    public static Type? MultiSelectValueType(Type propertyType)
+    {
+        Type? element = null;
+        if (propertyType.IsArray && propertyType.GetArrayRank() == 1)
+        {
+            element = propertyType.GetElementType();
+        }
+        else if (propertyType.IsGenericType && propertyType.GetGenericArguments() is [var argument])
+        {
+            var definition = propertyType.GetGenericTypeDefinition();
+            if (definition == typeof(List<>) || definition == typeof(IEnumerable<>) || definition == typeof(ICollection<>)
+                || definition == typeof(IList<>) || definition == typeof(IReadOnlyCollection<>) || definition == typeof(IReadOnlyList<>))
+            {
+                element = argument;
+            }
+        }
+
+        return element is not null && (element.IsEnum || Type.GetTypeCode(element) is TypeCode.SByte or TypeCode.Byte or TypeCode.Int16
+            or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64)
+            ? element
+            : null;
+    }
+
+    /// <summary>
     /// The problem with holding <paramref name="column"/> in <paramref name="propertyType"/>, or <see langword="null"/>
     /// when it fits or the column's type is one the rules do not know.
     /// </summary>
+    /// <remarks>
+    /// <c>string</c> fits every column the Web API sends as a JSON string: text, a uniqueidentifier, a lookup read by
+    /// its value name, a date and a date and time (#227). The client reads each as its text, and writes the text back
+    /// in the same form a <see cref="Guid"/> or a <see cref="DateTime"/> is sent in.
+    /// </remarks>
     public static TypeProblem? Check(ColumnSchema column, Type propertyType)
     {
         var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
@@ -31,10 +63,11 @@ internal static class ClrTypeRules
 
         var typeName = Describe(propertyType);
 
+        // The client maps a collection of choice values to the "1,3" text; text itself holds it too.
         if (column.IsMultiSelectChoice)
         {
-            return type == typeof(string) ? null
-                : Incompatible($"'{column.LogicalName}' is a multi-select choice, which the Web API reads and writes as text such as \"1,3\"; {typeName} cannot hold it.", "string");
+            return type == typeof(string) || MultiSelectValueType(propertyType) is not null ? null
+                : Incompatible($"'{column.LogicalName}' is a multi-select choice, which the client maps as a collection of its values; {typeName} cannot hold it.", "List<int>? or a list of an enum");
         }
 
         switch (column.AttributeType)
@@ -46,10 +79,7 @@ internal static class ClrTypeRules
                 return type == typeof(bool) ? null : Incompatible($"'{column.LogicalName}' is a Boolean column; {typeName} cannot hold it.", "bool?");
 
             case "Uniqueidentifier":
-                if (type == typeof(Guid))
-                    return null;
-                return type == typeof(string)
-                    ? Lossy($"'{column.LogicalName}' is a uniqueidentifier column held as text.", "Guid?")
+                return type == typeof(Guid) || type == typeof(string) ? null
                     : Incompatible($"'{column.LogicalName}' is a uniqueidentifier column; {typeName} cannot hold it.", "Guid?");
 
             case "Integer" or "Picklist" or "State" or "Status":
@@ -80,7 +110,7 @@ internal static class ClrTypeRules
                 return CheckDateTime(column, type, typeName);
 
             case "Lookup" or "Customer" or "Owner":
-                return type == typeof(Guid) || type == typeof(DataverseReference) ? null
+                return type == typeof(Guid) || type == typeof(DataverseReference) || type == typeof(string) ? null
                     : Incompatible($"'{column.LogicalName}' is a lookup, read as an ID; {typeName} cannot hold it.", "Guid?");
 
             case "Virtual" when column.AttributeTypeName == "ImageType":
@@ -90,6 +120,28 @@ internal static class ClrTypeRules
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// The type that holds the value of <paramref name="column"/> where <paramref name="propertyType"/> is a
+    /// <see cref="string"/> holding its text: <c>Guid</c> for a uniqueidentifier or a lookup's value, <c>DateOnly</c>
+    /// or <c>DateTime</c> for a date by its behaviour. <see langword="null"/> for any other column or type.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Check"/> accepts the string (#227). This is what the validator hints at (DVS018) and the scaffolder
+    /// writes, so that a model gets the type that follows from its column, as database scaffolding gives it (#241).
+    /// </remarks>
+    public static string? TypedForm(ColumnSchema column, Type propertyType)
+    {
+        if (propertyType != typeof(string) || column.IsMultiSelectChoice)
+            return null;
+
+        return column.AttributeType switch
+        {
+            "Uniqueidentifier" or "Lookup" or "Customer" or "Owner" => nameof(Guid),
+            "DateTime" => column.DateTimeBehavior == "DateOnly" ? nameof(DateOnly) : nameof(DateTime),
+            _ => null
+        };
     }
 
     private static TypeProblem? CheckInteger(ColumnSchema column, Type type, string typeName)
@@ -111,6 +163,9 @@ internal static class ClrTypeRules
 
     private static TypeProblem? CheckDateTime(ColumnSchema column, Type type, string typeName)
     {
+        if (type == typeof(string))
+            return null;
+
         if (column.DateTimeBehavior == "DateOnly")
         {
             if (type == typeof(DateOnly))

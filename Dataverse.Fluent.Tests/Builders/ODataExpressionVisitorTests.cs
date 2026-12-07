@@ -49,6 +49,8 @@ public class ODataExpressionVisitorTests
         public RelatedContact PrimaryContact { get; set; } = new();
     }
 
+    // A related record: its type is mapped to a table.
+    [EntitySet("contacts")]
     private class RelatedContact
     {
         [JsonPropertyName("lastname")]
@@ -270,6 +272,16 @@ public class ODataExpressionVisitorTests
         Assert.Equal("related/flag eq true", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => x.Related.Enabled));
     }
 
+    // A cast was not recognised, so the bare column was sent and every row returned (#47).
+    [Fact]
+    public void ToODataFilter_CastBoolean_IsComparedWithTrue()
+    {
+        Assert.Equal("flag eq true", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => (bool)x.Flag!));
+        Assert.Equal("not (flag eq true)", new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => !(bool)x.Flag!));
+        Assert.Equal("flag eq true and related/flag eq true",
+            new ODataExpressionVisitor().ToODataFilter((FlagEntity x) => (bool)x.Flag! && x.Related.Enabled));
+    }
+
     [Fact]
     public void ToODataFilter_BooleanComparisonsAndCapturedFlags_AreUnchanged()
     {
@@ -434,7 +446,8 @@ public class ODataExpressionVisitorTests
     public void Filter_NullableValue_UnwrapsToPropertyName()
     {
         var visitor = new ODataExpressionVisitor();
-        var result = visitor.ToODataFilter((TestEntity x) => x.Revenue.Value > 1000m);
+        // Translated, never run: .Value is what the test is about.
+        var result = visitor.ToODataFilter((TestEntity x) => x.Revenue!.Value > 1000m);
 
         Assert.Equal("revenue gt 1000", result);
     }
@@ -443,7 +456,8 @@ public class ODataExpressionVisitorTests
     public void Filter_NullableIntValue_ComparesCorrectly()
     {
         var visitor = new ODataExpressionVisitor();
-        var result = visitor.ToODataFilter((TestEntity x) => x.NumberOfEmployees.Value >= 50);
+        // Translated, never run: .Value is what the test is about.
+        var result = visitor.ToODataFilter((TestEntity x) => x.NumberOfEmployees!.Value >= 50);
 
         Assert.Equal("numberofemployees ge 50", result);
     }
@@ -587,6 +601,119 @@ public class ODataExpressionVisitorTests
         Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='statecode',PropertyValues=[\"0\",\"2\"])", result);
     }
 
+    // Dates in a list were written in the general format with no zone ("11/18/2026 12:00:00"), so a Local value was
+    // sent as local time, where a comparison sends UTC (#53).
+    [Fact]
+    public void Filter_ContainsWithDates_WritesThemAsUtcLikeAComparison()
+    {
+        var utc = new DateTime(2026, 11, 18, 20, 0, 5, DateTimeKind.Utc);
+        var dates = new[] { utc.ToLocalTime(), utc.AddDays(1) };
+        var offsets = new[] { new DateTimeOffset(2026, 11, 18, 15, 0, 5, TimeSpan.FromHours(-5)) };
+
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18T20:00:05Z\",\"2026-11-19T20:00:05Z\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => dates.Contains(x.CreatedDate)));
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18T20:00:05Z\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => DataverseFunctions.In(x.CreatedDate, offsets[0])));
+    }
+
+    [Fact]
+    public void Filter_ContainsWithBooleansAndDateOnly_WritesThemLikeAComparison()
+    {
+        var flags = new[] { true, false };
+        var day = new DateOnly(2026, 11, 18);
+
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='isactive',PropertyValues=[\"true\",\"false\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => flags.Contains(x.IsActive)));
+        Assert.Equal(
+            "Microsoft.Dynamics.CRM.In(PropertyName='createddate',PropertyValues=[\"2026-11-18\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => DataverseFunctions.In(x.CreatedDate, day)));
+    }
+
+    [Fact]
+    public void Filter_ContainsWithDates_UsesTheInvariantCulture()
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH"); // Buddhist calendar
+            var dates = new[] { new DateTime(2026, 11, 18, 20, 0, 5, DateTimeKind.Utc) };
+
+            Assert.Contains("[\"2026-11-18T20:00:05Z\"]", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => dates.Contains(x.CreatedDate)));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    // ────────── Negated query functions ──────────
+    // Dataverse rejects not() around a query function (0x80060888, checked 2026-12-01), so !list.Contains(x.Column) was
+    // sent as a filter that always failed (#59). A negated function is sent as its opposite.
+
+    [Fact]
+    public void Filter_NotListContains_IsNotIn()
+    {
+        var statuses = new[] { 0, 1 };
+
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !statuses.Contains(x.Age)));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !!statuses.Contains(x.Age)));
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => statuses.Contains(x.Age) == false));
+    }
+
+    [Fact]
+    public void Filter_NotDataverseFunction_IsItsOpposite()
+    {
+        var id = Guid.Parse("12345678-1234-1234-1234-123456789012");
+
+        Assert.Equal("Microsoft.Dynamics.CRM.NotIn(PropertyName='age',PropertyValues=[\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.In(x.Age, 1)));
+        Assert.Equal("Microsoft.Dynamics.CRM.In(PropertyName='age',PropertyValues=[\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.NotIn(x.Age, 1)));
+        Assert.Equal("Microsoft.Dynamics.CRM.NotEqualUserId(PropertyName='ownerid')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.EqualUserId(x.OwnerId)));
+        Assert.Equal($"Microsoft.Dynamics.CRM.NotUnder(PropertyName='id',PropertyValue='{id}')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.Under(x.Id, id)));
+    }
+
+    [Fact]
+    public void Filter_NotDataverseFunctionWithoutAnOpposite_Throws()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !DataverseFunctions.LastXDays(x.CreatedDate, 3)));
+
+        Assert.Contains("LastXDays has no opposite function", ex.Message);
+    }
+
+    [Fact]
+    public void Filter_NotOverAnExpressionWithAFunction_IsMovedInToTheFunction()
+    {
+        var statuses = new[] { 0, 1 };
+
+        // !(a && In) is !a || NotIn; the condition without a function keeps its not.
+        Assert.Equal("not (age gt 5) or Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !(x.Age > 5 && statuses.Contains((int)x.Status))));
+        // !(a || In) is !a && NotIn; inside an outer and, the or that !(a && In) becomes is grouped.
+        Assert.Equal("name eq 'a' and not (age gt 5) and Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"])",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == "a" && !(x.Age > 5 || statuses.Contains((int)x.Status))));
+        Assert.Equal("name eq 'a' and (not (age gt 5) or Microsoft.Dynamics.CRM.NotIn(PropertyName='statecode',PropertyValues=[\"0\",\"1\"]))",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == "a" && !(x.Age > 5 && statuses.Contains((int)x.Status))));
+    }
+
+    [Fact]
+    public void Filter_NotWithoutAFunction_KeepsNot()
+    {
+        Assert.Equal("not (age gt 5 and name eq 'a')",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !(x.Age > 5 && x.Name == "a")));
+        Assert.Equal("not (contains(name, 'a'))",
+            new ODataExpressionVisitor().ToODataFilter((TestEntity x) => !x.Name.Contains("a")));
+    }
+
     // ────────── Constructs Dataverse rejects (HTTP 501) fail before the request is sent ──────────
 
     // Each construct, and the reason its error gives.
@@ -644,6 +771,30 @@ public class ODataExpressionVisitorTests
     {
         Assert.Equal("startswith(name, 'a[_]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.StartsWith("a_")));
         Assert.Equal("endswith(name, '[%]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith("%")));
+    }
+
+    // A char was written as a plain value, so %, _ and [ stayed wildcards: Contains('%') matched every record (#51).
+    [Fact]
+    public void Filter_StringFunctions_EscapeLikeWildcardsInAChar()
+    {
+        Assert.Equal("contains(name, '[%]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('%')));
+        Assert.Equal("startswith(name, '[_]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.StartsWith('_')));
+        Assert.Equal("endswith(name, '[[]')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith('[')));
+        Assert.Equal("contains(name, 'a')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('a')));
+        Assert.Equal("contains(name, '''')", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains('\'')));
+    }
+
+    // Null text was sent as contains(name, null); string.Contains(null) throws.
+    [Fact]
+    public void Filter_StringFunctionWithNullText_Throws()
+    {
+        string? text = null;
+
+        var ex = Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.Contains(text!)));
+
+        Assert.Contains("the text given to Contains is null", ex.Message);
+        Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.StartsWith(text!)));
+        Assert.Throws<ArgumentNullException>(() => new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name.EndsWith(text!)));
     }
 
     [Fact]
@@ -996,6 +1147,33 @@ public class ODataExpressionVisitorTests
         Assert.Equal("age ge 10", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => 10 <= x.Age));
         Assert.Equal("description eq null", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => null == x.Description));
         Assert.Equal("age gt 1 and age lt 9", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => 1 < x.Age && 9 > x.Age));
+    }
+
+    // Dataverse compares two columns with eq, ne, gt, ge, lt and le (checked 2026-12-01).
+    [Fact]
+    public void Filter_ColumnComparedWithColumn_NamesBothColumns()
+    {
+        Assert.Equal("name eq custom_field", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Name == x.CustomField));
+        Assert.Equal("revenue gt salary", new ODataExpressionVisitor().ToODataFilter((TestEntity x) => x.Revenue > x.Salary));
+    }
+
+    // Dataverse rejects contains(name, other): "The "contains" function isn't supported" (checked 2026-12-01).
+    [Theory]
+    [InlineData("Contains")]
+    [InlineData("StartsWith")]
+    [InlineData("EndsWith")]
+    public void Filter_StringFunctionWithAColumnAsTheText_Throws(string function)
+    {
+        Expression<Func<TestEntity, bool>> filter = function switch
+        {
+            "Contains" => x => x.Name.Contains(x.CustomField),
+            "StartsWith" => x => x.Name.StartsWith(x.CustomField),
+            _ => x => x.Name.EndsWith(x.CustomField),
+        };
+
+        var ex = Assert.Throws<NotSupportedException>(() => new ODataExpressionVisitor().ToODataFilter(filter));
+
+        Assert.Contains($"another column with {function}", ex.Message);
     }
 
     [Fact]

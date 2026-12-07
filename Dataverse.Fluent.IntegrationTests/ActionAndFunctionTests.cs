@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.IntegrationTests.Models;
 using Dataverse.Fluent.Models;
@@ -28,7 +29,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         // WhoAmI is a standard Dataverse function that returns current user information
         var response = await _fixture.Client
             .Function<WhoAmIResponse>("WhoAmI")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.NotEqual(Guid.Empty, response.UserId);
@@ -42,7 +43,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         // RetrieveVersion returns the Dataverse platform version
         var response = await _fixture.Client
             .Function<RetrieveVersionResponse>("RetrieveVersion")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.NotNull(response.Version);
@@ -59,12 +60,12 @@ public class ActionAndFunctionTests : IAsyncDisposable
     public async Task BoundFunction_RetrieveUserPrivileges_ReturnsCallerPrivileges()
     {
         // A bound function is addressed through its record: systemusers(<id>)/Microsoft.Dynamics.CRM.RetrieveUserPrivileges
-        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync();
+        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync(TestContext.Current.CancellationToken);
 
         var response = await _fixture.Client
             .ForEntity<object>(me!.UserId, "systemusers")
             .Function<RetrieveUserPrivilegesResponse>("RetrieveUserPrivileges")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         // The integration tests read accounts, so the caller holds prvReadAccount.
@@ -82,22 +83,59 @@ public class ActionAndFunctionTests : IAsyncDisposable
         var account = (await _fixture.Client.Entity<Account>()
             .Set("name", $"Test Account Rollup {Guid.NewGuid()}")
             .ReturnRepresentation()
-            .CreateAsync()).Entity!;
+            .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
 
         _createdAccountIds.Add(account.AccountId);
 
-        // CalculateRollupField is a function; its entity-reference Target is sent as a JSON parameter alias:
-        // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.id":"accounts(<id>)"}&@p2='opendeals'
+        // CalculateRollupField is a function; its record Target is sent as a JSON parameter alias (#196):
+        // CalculateRollupField(Target=@p1,FieldName=@p2)?@p1={"@odata.type":"Microsoft.Dynamics.CRM.account","accountid":"<id>"}&@p2='opendeals'
         var response = await _fixture.Client
             .Function<RollupAccount>("CalculateRollupField")
-            .WithParameter("Target", new Dictionary<string, string> { ["@odata.id"] = $"accounts({account.AccountId})" })
+            .WithParameter("Target", new DataverseReference("account", account.AccountId))
             .WithParameter("FieldName", "opendeals")
-            .ExecuteAsync();
+            .ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
         Assert.Equal(account.AccountId, response.AccountId);
         Assert.Equal(0, response.OpenDeals);      // the new account has no opportunities
         Assert.Equal(1, response.OpenDealsState); // 1 = calculated
+    }
+
+    [Fact]
+    public async Task Function_WithARecordSentAsLogicalNameAndId_IsRejectedByDataverse()
+    {
+        // Pins why a DataverseReference parameter is written as its table and key, not as its own properties (#164, #196).
+        var target = new Dictionary<string, object> { ["LogicalName"] = "account", ["Id"] = Guid.NewGuid() };
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client
+            .Function<JsonObject>("CalculateRollupField")
+            .WithParameter("Target", target)
+            .WithParameter("FieldName", "opendeals")
+            .ExecuteAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Contains("LogicalName", ex.Message);
+    }
+
+    #endregion
+
+    #region Functions that return a collection
+
+    [Fact]
+    public async Task BoundFunction_ThatReturnsACollection_IsReadAsAList()
+    {
+        // RetrieveUserQueues answers {"@odata.context":"...#queues","value":[...]} (#164).
+        var ct = TestContext.Current.CancellationToken;
+        var me = await _fixture.Client.Function<WhoAmIResponse>("WhoAmI").ExecuteAsync(ct);
+
+        var raw = await _fixture.Client.ForEntity<object>(me!.UserId, "systemusers")
+            .Function<JsonObject>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync(ct);
+        var queues = await _fixture.Client.ForEntity<object>(me.UserId, "systemusers")
+            .Function<List<JsonObject>>("RetrieveUserQueues").WithParameter("IncludePublic", true).ExecuteAsync(ct);
+
+        Assert.NotNull(queues);
+        Assert.Equal(raw!["value"]!.AsArray().Count, queues.Count);
+        Assert.All(queues, q => Assert.True(q.ContainsKey("queueid")));
     }
 
     #endregion
@@ -111,7 +149,7 @@ public class ActionAndFunctionTests : IAsyncDisposable
         {
             await _fixture.Client
                 .Function<WhoAmIResponse>("NonExistentFunction")
-                .ExecuteAsync();
+                .ExecuteAsync(TestContext.Current.CancellationToken);
         });
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCode);

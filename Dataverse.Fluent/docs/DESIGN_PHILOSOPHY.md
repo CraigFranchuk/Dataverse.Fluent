@@ -116,8 +116,8 @@ The rest of the library follows from this:
   validates against a full schema.
 - **Null omission on writes** — unset properties are dropped from payloads, so partial POCOs
   work without "null is not allowed" errors.
-- **Pluggable type mapping** ([Custom Type Mapping](CUSTOM_TYPE_MAPPING.md)) — bring types from
-  any generator without a proprietary, metadata-bound code generator.
+- **Plain classes as models** ([Mapping Your Own Types](CUSTOM_TYPE_MAPPING.md)) — a model is a class with a few
+  attributes, written by hand or scaffolded, with no proprietary, metadata-bound code generator.
 - **Explicit fluent operations** — capabilities like alternate keys, expands, and FetchXML are
   things you invoke deliberately, not behaviors inferred from a downloaded model.
 

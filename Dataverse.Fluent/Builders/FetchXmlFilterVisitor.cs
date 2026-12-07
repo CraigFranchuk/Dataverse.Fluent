@@ -23,7 +23,12 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
         // Evaluate everything that does not depend on the lambda parameter first, so only attributes,
         // values and operators remain to be translated; then make a bare boolean column a comparison.
-        Visit(BooleanPredicateNormalizer.Normalize(PartialEvaluator.Evaluate(expression)));
+        // Conditions that turned out constant (a captured flag) are folded away: Dataverse ignores a constant.
+        var folded = ConstantConditionFolder.Fold(PartialEvaluator.Evaluate(expression));
+        if (ConstantConditionFolder.IsAlwaysTrue(folded))
+            return string.Empty;
+
+        Visit(BooleanPredicateNormalizer.Normalize(ColumnComparisons.Rewrite(folded)));
 
         return _operandStack.Count > 0 ? _operandStack.Pop().Text : string.Empty;
     }
@@ -54,6 +59,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
     protected override Expression VisitBinary(BinaryExpression node)
     {
+        MultiSelectColumn.ThrowIfCompared(node);
+
         Visit(node.Left);
         var left = _operandStack.Pop();
 
@@ -76,6 +83,15 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             return node;
         }
 
+        // Neither side is a column: two conditions compared with each other ((x.A > 1) == (x.B > 2)). A condition has
+        // no value to compare, and written as one it would be nested inside an attribute name.
+        if (!left.IsAttribute)
+        {
+            throw new NotSupportedException(
+                $"'{node}' cannot be filtered: FetchXML compares a column with a value or another column, not two conditions. " +
+                "Combine the conditions with && and || instead.");
+        }
+
         if (right.IsNull)
         {
             var nullOperator = nodeType switch
@@ -83,7 +99,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
                 ExpressionType.Equal => "null",
                 ExpressionType.NotEqual => "not-null",
                 _ => throw new NotSupportedException(
-                    $"Binary operator '{nodeType}' cannot compare with null in FetchXML filters.")
+                    $"'{node}' cannot be filtered: the value compared with the column is null, and null has no order. " +
+                    "Compare with == or != to test for an empty column.")
             };
 
             _operandStack.Push(new Operand($"<condition attribute=\"{left.Text}\" operator=\"{nullOperator}\" />"));
@@ -101,8 +118,13 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             _ => throw new NotSupportedException($"Binary operator '{nodeType}' is not supported in FetchXML filters.")
         };
 
+        // A column on both sides (x.Revenue > x.CreditLimit) compares the two columns: valueof names the second one. In
+        // value it would be the column's name as text, which matched a text column holding that name. Checked
+        // 2026-12-01: valueof returns the same rows as the OData comparison for eq, ne, gt, ge, lt and le, and a row
+        // where either column is null matches none of them, ne included.
+        var valueAttribute = right.IsAttribute ? "valueof" : "value";
         _operandStack.Push(new Operand(
-            $"<condition attribute=\"{left.Text}\" operator=\"{fetchOperator}\" value=\"{right.Text}\" />"));
+            $"<condition attribute=\"{left.Text}\" operator=\"{fetchOperator}\" {valueAttribute}=\"{right.Text}\" />"));
         return node;
     }
 
@@ -124,17 +146,17 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             return node;
         }
 
-        if (node.Expression?.NodeType == ExpressionType.Parameter)
+        if (RecordMember.IsParameter(node.Expression))
         {
-            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(node.Member), IsAttribute: true));
+            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(RecordMember.Of(node)), IsAttribute: true));
             return node;
         }
 
         // A polymorphic lookup's Id (x.CustomerId.Id) is the lookup attribute itself.
         if (node.Member.DeclaringType == typeof(DataverseReference) && node.Member.Name == nameof(DataverseReference.Id)
-            && node.Expression is MemberExpression { Expression.NodeType: ExpressionType.Parameter } reference)
+            && node.Expression is MemberExpression reference && RecordMember.IsParameter(reference.Expression))
         {
-            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(reference.Member), IsAttribute: true));
+            _operandStack.Push(new Operand(EntityTypeMetadata.GetLogicalName(RecordMember.Of(reference)), IsAttribute: true));
             return node;
         }
 
@@ -183,21 +205,12 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             _ => throw new NotSupportedException($"String method '{node.Method.Name}' is not supported in FetchXML filters.")
         };
 
-        Visit(node.Object);
-        var target = _operandStack.Pop();
-
         // The like operator treats %, _ and [ as wildcards; they are escaped so the text matches literally, as
         // string.Contains does.
-        string text;
-        if (node.Arguments[0] is ConstantExpression { Value: string literal })
-        {
-            text = EscapeXml(ODataLiteral.EscapeLikeWildcards(literal));
-        }
-        else
-        {
-            Visit(node.Arguments[0]);
-            text = _operandStack.Pop().Text;
-        }
+        var text = EscapeXml(ODataLiteral.EscapeLikeWildcards(StringPattern.Text(node)));
+
+        Visit(node.Object);
+        var target = _operandStack.Pop();
 
         _operandStack.Push(new Operand(
             $"<condition attribute=\"{target.Text}\" operator=\"like\" value=\"{string.Format(CultureInfo.InvariantCulture, pattern, text)}\" />"));
@@ -206,6 +219,17 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
 
     private Expression VisitEnumerableContains(Expression source, Expression item)
     {
+        // x.Colours.Contains(value) on a multi-select column: the contain-values operator.
+        if (MultiSelectColumn.TryGet(source, out var multiSelect))
+        {
+            var value = FormatValue(PartialEvaluator.EvaluateValue(item)).Text;
+            var name = EntityTypeMetadata.GetLogicalName(RecordMember.Of(multiSelect));
+            _operandStack.Push(new Operand($"<condition attribute=\"{name}\" operator=\"contain-values\"><value>{value}</value></condition>"));
+            return source;
+        }
+
+        ODataExpressionVisitor.ThrowIfListIsReadFromTheRecord(source, item);
+
         // On .NET 10+ the source may be wrapped in ReadOnlySpan<T>.op_Implicit, which EvaluateValue unwraps.
         var collection = PartialEvaluator.EvaluateValue(source);
         if (collection is not IEnumerable enumerable)
@@ -216,12 +240,18 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         var values = new List<string>();
         foreach (var val in enumerable)
         {
+            // A null would be written as the text "null" (<value>null</value>), which matches a column holding that text.
+            if (val is null)
+                throw new NotSupportedException("The collection used in Contains() cannot contain null; test the column for null separately.");
+
             values.Add(FormatValue(val).Text);
         }
 
         if (values.Count == 0)
         {
-            throw new ArgumentException("The collection used in Contains() must have at least one element.");
+            throw new ArgumentException(
+                "The collection used in Contains() is empty. An empty list matches no record, which Dataverse cannot express: " +
+                "skip the query when the list is empty (or, for !list.Contains(...), leave the filter out).");
         }
 
         Visit(item);
@@ -288,6 +318,8 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         ["not-null"] = "null",
         ["in"] = "not-in",
         ["not-in"] = "in",
+        ["contain-values"] = "not-contain-values",
+        ["not-contain-values"] = "contain-values",
     };
 
     private static string NegateFilter(string xml)
@@ -330,6 +362,7 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
         if (value is null)
             return new Operand("null", IsNull: true);
 
+        ODataLiteral.ThrowIfNotFinite(value);
         var text = value switch
         {
             // Choice (option set) values are matched by their integer value.
@@ -357,6 +390,11 @@ internal class FetchXmlFilterVisitor : ExpressionVisitor
             .Replace("<", "&lt;")
             .Replace(">", "&gt;")
             .Replace("\"", "&quot;")
-            .Replace("'", "&apos;");
+            .Replace("'", "&apos;")
+            // An XML parser turns a literal tab or line break in an attribute value into a space, and the query is
+            // parsed before it is sent. A character reference is kept.
+            .Replace("\t", "&#9;")
+            .Replace("\n", "&#10;")
+            .Replace("\r", "&#13;");
     }
 }

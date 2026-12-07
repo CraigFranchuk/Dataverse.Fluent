@@ -32,6 +32,24 @@ public class PolymorphicLookupTests : IClassFixture<DataverseTestFixture>
     }
 
     [Fact]
+    public async Task Retrieve_WithACallersAnnotationPreference_StillReadsTheTable()
+    {
+        // #144: given two odata.include-annotations, Dataverse returns only the first one's annotations, so the
+        // caller's list sent before the library's dropped the lookup annotation and the reference could not be read.
+        var ct = TestContext.Current.CancellationToken;
+        var accountId = await CreateAccountAsync(ct);
+        var created = await _fixture.Client.Entity<CustomerContact>()
+            .SetFrom(new CustomerContact { LastName = Name("Prefer"), ParentCustomerId = new DataverseReference("account", accountId) })
+            .CreateAsync(ct);
+
+        var contact = await _fixture.Client.Entity<CustomerContact>(created.Id)
+            .WithPrefer("odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\"")
+            .RetrieveAsync(ct);
+
+        Assert.Equal(new DataverseReference("account", accountId), contact!.ParentCustomerId);
+    }
+
+    [Fact]
     public async Task Set_SwitchesToAnotherTable_AndNullClearsIt()
     {
         var ct = TestContext.Current.CancellationToken;
