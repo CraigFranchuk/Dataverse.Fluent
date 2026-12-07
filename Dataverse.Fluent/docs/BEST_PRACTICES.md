@@ -26,10 +26,12 @@ every request (`client.Query<T>()`, `client.Entity<T>()`, ...), and do not keep 
 
 The default pipeline retries for you:
 
-- GET requests on transient failures (5xx, timeouts, connection errors).
+- GET and DELETE requests on transient failures (5xx, timeouts, connection errors). A delete is safe to send again:
+  `DeleteAsync` reports a record that is already gone as a success.
 - Any request on HTTP 429, after the `Retry-After` delay that Dataverse's service-protection limits return.
-- Writes only when Dataverse is known not to have processed them (429, or the connection never opened). A write that
-  timed out or failed with a 5xx may already have been applied, so it is not sent again.
+- Creates and updates only when Dataverse is known not to have processed them (429, or the connection never opened).
+  One that timed out or failed with a 5xx may already have been applied, so it is not sent again. A `$batch` that
+  holds a write, a delete included, is treated the same way.
 
 Tune it rather than wrapping calls in your own retry policy:
 

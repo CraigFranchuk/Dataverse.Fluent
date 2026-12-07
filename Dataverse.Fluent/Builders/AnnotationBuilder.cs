@@ -373,7 +373,8 @@ public sealed class AnnotationBuilder
     }
 
     /// <summary>
-    /// Deletes the annotation specified by WithId().
+    /// Deletes the annotation specified by WithId(). An annotation that is already gone is a success: when Dataverse
+    /// answers 404 "does not exist", the call completes without an exception.
     /// </summary>
     /// <param name="ct">Cancellation token</param>
     /// <returns>Task representing the asynchronous operation</returns>
@@ -388,14 +389,8 @@ public sealed class AnnotationBuilder
         }
 
         _guard.Use();
-        await RequestSender.ExecuteJsonAsync(
-            _client,
-            HttpMethod.Delete,
-            $"annotations({_annotationId})",
-            payload: null,
-            headers: null,
-            ct
-        ).ConfigureAwait(false);
+        await RequestSender.DeleteRecordAsync(
+            _client, new DataverseRequest(HttpMethod.Delete, $"annotations({_annotationId})"), ct).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -23,6 +23,15 @@ built, with a message saying what to do. Every package has breaking changes; **[
 
 ### Dataverse.Fluent
 
+- **Breaking:** a delete of a record that is already gone is a success, and a delete that fails is sent again
+  ([#349](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/349)). `Entity<T>().DeleteAsync()`, with or
+  without an ETag, and `Annotation().DeleteAsync()` complete without an exception when Dataverse answers 404 "does not
+  exist" (`0x80040217`); until now they threw `DataverseException`. Code that caught that 404 to learn that the record
+  was missing no longer gets it. A 404 for any other reason, such as an entity set that does not exist, still throws.
+  A direct DELETE is now retried on a transient failure (5xx, 408, a timeout, a network error), as a GET is: the
+  second attempt deletes the record or finds it gone. Not changed: a DELETE inside a `$batch` that is answered 404 is
+  still a failed operation, a `$batch` that holds a delete is not sent again, and a 404 from a disassociate or a raw
+  DELETE request still throws.
 - A `$batch` request's parts are written as UTF-8 into buffers used again for each part
   ([#337](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/337)). Each part's request line and headers were
   built as a string and its payload as an array of its own, then both were copied into the part. A batch of 1000

@@ -41,19 +41,29 @@ public class WriteSafeResilienceTests
     [InlineData("POST", HttpStatusCode.GatewayTimeout, false)]
     [InlineData("PATCH", HttpStatusCode.TooManyRequests, true)]
     [InlineData("PATCH", HttpStatusCode.BadGateway, false)]
-    [InlineData("DELETE", HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData("PUT", HttpStatusCode.ServiceUnavailable, false)]
+    // A delete can be sent again: the second deletes the record or finds it gone (#349).
+    [InlineData("DELETE", HttpStatusCode.TooManyRequests, true)]
+    [InlineData("DELETE", HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData("DELETE", HttpStatusCode.InternalServerError, true)]
+    [InlineData("DELETE", HttpStatusCode.RequestTimeout, true)]
+    [InlineData("DELETE", HttpStatusCode.BadRequest, false)]
+    [InlineData("DELETE", HttpStatusCode.NotFound, false)]
+    [InlineData("DELETE", HttpStatusCode.PreconditionFailed, false)]
     public void ShouldRetry_ByMethodAndStatus(string method, HttpStatusCode status, bool expected)
     {
         Assert.Equal(expected, DataverseResiliencePipeline.ShouldRetry(Status(status), Request(method)));
     }
 
     [Fact]
-    public void ShouldRetry_Timeout_OnlyForSafeMethods()
+    public void ShouldRetry_Timeout_OnlyForReadsAndDeletes()
     {
         var timeout = Error(new TimeoutRejectedException());
 
         Assert.True(DataverseResiliencePipeline.ShouldRetry(timeout, Request("GET")));
+        Assert.True(DataverseResiliencePipeline.ShouldRetry(timeout, Request("DELETE")));
         Assert.False(DataverseResiliencePipeline.ShouldRetry(timeout, Request("POST")));
+        Assert.False(DataverseResiliencePipeline.ShouldRetry(timeout, Request("PATCH")));
     }
 
     [Theory]
