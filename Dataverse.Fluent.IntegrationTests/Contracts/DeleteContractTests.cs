@@ -4,20 +4,20 @@ using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.IntegrationTests.Contracts;
 
-// Not yet run (#349). DeleteAsync reports a record that is already gone as a success, and tells it by the error code
-// of the 404: 0x80040217, "does not exist" (asserted for a direct DELETE in WriteResponseTests). These tests ask
-// Dataverse about the 404s and the repeated requests the library does not handle that way:
-// - a DELETE to an entity set that does not exist must answer another code, or a wrong entity set name would pass as
-//   a delete that worked;
-// - a DELETE by an alternate key that matches no record: if its code is not 0x80040217, such a delete still throws;
-// - a disassociate sent a second time, which is what a retry after a transient failure sends when the first attempt
-//   was applied.
-// Each test writes what it finds to the test output. Records created here are deleted by the fixture.
+// Passed 2026-12-06 (#349). DeleteAsync reports a record that is already gone as a success, and tells it by the error
+// code of the 404 (RequestSender.DeleteRecordAsync). These tests pin the answers it relies on:
+// - a DELETE by an alternate key that matches no record is 404 0x80060891, not the 0x80040217 of a missing ID, so the
+//   library accepts both;
+// - a DELETE to an entity set that does not exist is 404 0x80060888, so a wrong entity set name still throws;
+// - a disassociate sent a second time is accepted, so a retry after a transient failure does no harm when the first
+//   attempt was applied.
+// Each test also writes what it finds to the test output. Records created here are deleted by the fixture.
 [Collection("Dataverse Integration Tests")]
 [Trait("Category", "Contract")]
 public class DeleteContractTests(DataverseTestFixture fixture)
 {
     private const string DoesNotExist = "0x80040217";
+    private const string KeyMatchesNoRecord = "0x80060891";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -36,12 +36,14 @@ public class DeleteContractTests(DataverseTestFixture fixture)
         var ex = await DeleteFailsAsync($"nosuchentityset{Guid.NewGuid():N}({Guid.NewGuid()})");
 
         WriteOut("DELETE to an entity set that does not exist", ex);
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
         Assert.NotEqual(DoesNotExist, ex.ErrorCode);
+        Assert.NotEqual(KeyMatchesNoRecord, ex.ErrorCode);
     }
 
     // Nothing is deleted: no account has the key. Needs Dataverse:AccountAlternateKeyColumn.
     [Fact]
-    public async Task ADelete_ByAnAlternateKeyThatMatchesNoRecord_IsWrittenOut()
+    public async Task ADelete_ByAnAlternateKeyThatMatchesNoRecord_Is404KeyMatchesNoRecord()
     {
         ContractTest.RequireOptIn();
         var column = fixture.Configuration.AccountAlternateKeyColumn;
@@ -51,12 +53,12 @@ public class DeleteContractTests(DataverseTestFixture fixture)
         var ex = await DeleteFailsAsync($"accounts({column}='nokey{Guid.NewGuid():N}')");
 
         WriteOut("DELETE by an alternate key that matches no record", ex);
-        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+        Assert.Equal((HttpStatusCode.NotFound, KeyMatchesNoRecord), (ex.StatusCode, ex.ErrorCode));
     }
 
     // Creates an account and a contact, associates them, and disassociates them twice.
     [Fact]
-    public async Task ASecondDisassociate_OfTheSamePair_IsWrittenOut()
+    public async Task ASecondDisassociate_OfTheSamePair_IsAccepted()
     {
         ContractTest.RequireOptIn();
         var account = (await fixture.Client.Entity<Account>().Set(a => a.Name, $"Delete contract {Guid.NewGuid():N}").CreateAsync(Ct)).Id!.Value;
@@ -65,15 +67,8 @@ public class DeleteContractTests(DataverseTestFixture fixture)
         var url = $"accounts({account})/contact_customer_accounts({contact})/$ref";
 
         await fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, url, ct: Ct);
+        await fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, url, ct: Ct);
 
-        try
-        {
-            await fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, url, ct: Ct);
-            TestContext.Current.TestOutputHelper?.WriteLine("A second disassociate of the same pair: accepted");
-        }
-        catch (DataverseException ex)
-        {
-            WriteOut("A second disassociate of the same pair", ex);
-        }
+        TestContext.Current.TestOutputHelper?.WriteLine("A second disassociate of the same pair: accepted");
     }
 }

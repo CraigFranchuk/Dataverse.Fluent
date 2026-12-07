@@ -7,13 +7,15 @@ namespace Dataverse.Fluent.Tests;
 
 /// <summary>
 /// A delete leaves the record gone (#349): a record that is already gone is a success, and a delete that fails with a
-/// transient error is sent again. Only the 404 that says the record does not exist counts, and only for the delete of
-/// a record.
+/// transient error is sent again. Only the 404 that says the record does not exist counts (by ID or by alternate key),
+/// and only for the delete of a record.
 /// </summary>
 public class IdempotentDeleteTests
 {
     private const string BaseUrl = "https://test.crm.dynamics.com/api/data/v9.2";
     private const string DoesNotExist = "0x80040217";
+    private const string KeyMatchesNoRecord = "0x80060891";
+    private const string KeyMatchesNoRecordMessage = "A record with the specified key values does not exist in account entity";
     private static readonly Guid Id = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
     private static DataverseClient Client(StubHandler primary, ILogger? logger = null)
@@ -72,7 +74,8 @@ public class IdempotentDeleteTests
     [Fact]
     public async Task ADeleteByAlternateKey_OfARecordAlreadyGone_Completes()
     {
-        var primary = new StubHandler((_, _) => NotFound());
+        // An alternate key that matches no record has its own code (checked 2026-12-06, DeleteContractTests).
+        var primary = new StubHandler((_, _) => NotFound(KeyMatchesNoRecord, KeyMatchesNoRecordMessage));
         using var client = Client(primary);
 
         await client.Entity<TestAccount>().UsingAlternateKey(x => x.AccountNumber, "A-1").DeleteAsync(TestContext.Current.CancellationToken);
@@ -110,7 +113,7 @@ public class IdempotentDeleteTests
         var body = "--batchresponse_1\r\nContent-Type: multipart/mixed; boundary=changesetresponse_2\r\n\r\n"
                    + "--changesetresponse_2\r\nContent-Type: application/http\r\nContent-ID: 1\r\n\r\n"
                    + "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; odata.metadata=minimal\r\n\r\n"
-                   + ErrorJson(DoesNotExist, "account With Id = 1 Does Not Exist") + "\r\n"
+                   + ErrorJson(KeyMatchesNoRecord, KeyMatchesNoRecordMessage) + "\r\n"
                    + "--changesetresponse_2--\r\n--batchresponse_1--\r\n";
         var primary = new StubHandler((_, _) =>
         {
@@ -128,8 +131,9 @@ public class IdempotentDeleteTests
     // ────────── Any other 404 is still an error ──────────
 
     [Theory]
+    // 0x80060888 is what a DELETE to an entity set that does not exist gets (checked 2026-12-06, DeleteContractTests).
+    [InlineData("0x80060888", "Resource not found for the segment 'testacounts'.")]
     [InlineData("0x8006088a", "Resource not found for the segment 'testacounts'.")]
-    [InlineData("0x80060888", "Bad Request - Error in query syntax.")]
     [InlineData("", "Not found")]
     [InlineData(null, "")]
     public async Task ADelete_Answered404ForAnotherReason_Throws(string? code, string message)
@@ -147,13 +151,26 @@ public class IdempotentDeleteTests
     [InlineData(HttpStatusCode.PreconditionFailed)]
     public async Task ADelete_ThatFailsForAnotherReason_Throws_EvenWithTheSameErrorCode(HttpStatusCode status)
     {
-        var primary = new StubHandler((_, _) => StubHandler.Json(ErrorJson(DoesNotExist, "no"), status));
-        using var client = Client(primary);
+        foreach (var code in new[] { DoesNotExist, KeyMatchesNoRecord })
+        {
+            var primary = new StubHandler((_, _) => StubHandler.Json(ErrorJson(code, "no"), status));
+            using var client = Client(primary);
 
-        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>(Id).DeleteAsync(TestContext.Current.CancellationToken));
+            var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>(Id).DeleteAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal(status, ex.StatusCode);
-        Assert.Single(primary.Requests);
+            Assert.Equal(status, ex.StatusCode);
+            Assert.Single(primary.Requests);
+        }
+    }
+
+    [Fact]
+    public async Task OtherOperations_ByAnAlternateKeyThatMatchesNoRecord_StillThrow()
+    {
+        using var client = Client(new StubHandler((_, _) => NotFound(KeyMatchesNoRecord, KeyMatchesNoRecordMessage)));
+        var ct = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<DataverseException>(() => client.Entity<TestAccount>().UsingAlternateKey(x => x.AccountNumber, "A-1").RetrieveAsync(ct));
+        await Assert.ThrowsAsync<DataverseException>(() => client.Transport.ExecuteRequestAsync(HttpMethod.Delete, "testaccounts(accountnumber='A-1')", ct: ct));
     }
 
     [Fact]

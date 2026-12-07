@@ -92,12 +92,21 @@ internal static class RequestSender
     internal const string RecordDoesNotExistCode = "0x80040217";
 
     /// <summary>
+    /// The error code of a 404 for an alternate key that matches no record ("A record with the specified key values
+    /// does not exist in account entity"). Checked 2026-12-06 for a direct DELETE by alternate key
+    /// (<c>DeleteContractTests</c>).
+    /// </summary>
+    internal const string KeyMatchesNoRecordCode = "0x80060891";
+
+    /// <summary>
     /// Sends the DELETE of one record. A record that is already gone is a success: the caller asked for it to be gone,
     /// and a delete that is sent again after a failure finds it so (#349).
     /// </summary>
     /// <remarks>
-    /// Only a 404 that says the record does not exist counts. A 404 for anything else, such as an entity set that does
-    /// not exist, is still thrown: it is a mistake in the request, not a record already deleted.
+    /// Only a 404 that says the record does not exist counts: <see cref="RecordDoesNotExistCode"/> for a record
+    /// addressed by its ID, <see cref="KeyMatchesNoRecordCode"/> for one addressed by an alternate key. A 404 for
+    /// anything else, such as an entity set that does not exist (<c>0x80060888</c>, checked 2026-12-06), is still
+    /// thrown: it is a mistake in the request, not a record already deleted.
     /// </remarks>
     public static async Task DeleteRecordAsync(IDataverseTransport transport, DataverseRequest request, CancellationToken ct)
     {
@@ -117,7 +126,8 @@ internal static class RequestSender
 
     private static bool IsRecordDoesNotExist(DataverseException ex)
         => ex.StatusCode == System.Net.HttpStatusCode.NotFound
-           && string.Equals(ex.ErrorCode, RecordDoesNotExistCode, StringComparison.OrdinalIgnoreCase);
+           && (string.Equals(ex.ErrorCode, RecordDoesNotExistCode, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(ex.ErrorCode, KeyMatchesNoRecordCode, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Sends a GET and parses its body into a <see cref="JsonDocument"/>, which the caller disposes, or returns

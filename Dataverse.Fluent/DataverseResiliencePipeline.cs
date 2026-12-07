@@ -134,8 +134,9 @@ internal static class DataverseResiliencePipeline
 
     // Methods that can be sent again after a failure that leaves it unknown whether Dataverse processed the request.
     // The reads change nothing. A DELETE that is sent twice deletes once: the second finds the record gone, which the
-    // builders report as a success (#349; see RequestSender.DeleteRecordAsync). A raw DELETE or a disassociate that is
-    // sent again after it was applied gets whatever Dataverse answers the second time.
+    // builders report as a success (#349; see RequestSender.DeleteRecordAsync). A disassociate sent again after it was
+    // applied is accepted (checked 2026-12-06, DeleteContractTests). A raw DELETE sent again gets whatever Dataverse
+    // answers the second time.
     private static bool IsRepeatable(HttpMethod method)
         => method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options || method == HttpMethod.Delete;
 }

@@ -231,9 +231,10 @@ public class RequestSenderTests
             Respond = _ => BatchResponse("404 Not Found", "", """{"error":{"code":"0x80060891","message":"A record with the specified key values does not exist in account entity"}}""")
         };
 
+        // A retrieve: a delete of a record that does not exist is a success (#349, IdempotentDeleteTests).
         var ex = await Assert.ThrowsAsync<DataverseException>(() => new DataverseClient(transport).Entity<TestAccount>()
             .UsingAlternateKey(x => x.AccountNumber, "a&b")
-            .DeleteAsync(TestContext.Current.CancellationToken));
+            .RetrieveAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
         Assert.Equal("0x80060891", ex.ErrorCode);
