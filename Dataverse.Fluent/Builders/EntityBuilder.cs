@@ -191,6 +191,12 @@ public sealed class EntityBuilder<T>
     /// Deletes the entity identified by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>,
     /// whatever its version.
     /// </summary>
+    /// <remarks>
+    /// A record that is already gone is a success: when Dataverse answers 404 "does not exist", the call completes
+    /// without an exception. A delete is also sent again after a transient failure (a 5xx, a timeout), as a read is.
+    /// A 404 for any other reason, such as an entity set that does not exist, throws
+    /// <see cref="Models.DataverseException"/>.
+    /// </remarks>
     public Task DeleteAsync(CancellationToken ct = default) => SendDeleteAsync(null, ct);
 
     /// <summary>
@@ -198,6 +204,7 @@ public sealed class EntityBuilder<T>
     /// it has not changed since <paramref name="etag"/> was read: the ETag is sent as <c>If-Match</c>, and Dataverse
     /// answers 412 Precondition Failed, deleting nothing, when the record has changed.
     /// </summary>
+    /// <remarks>A record that is already gone is a success, as for <see cref="DeleteAsync(CancellationToken)"/>.</remarks>
     /// <param name="etag">The ETag from a previous retrieve: <c>RetrieveWithMetadataAsync().ETag</c>, or a property
     /// mapped to <c>@odata.etag</c>.</param>
     /// <param name="ct">Cancellation token</param>
@@ -230,7 +237,7 @@ public sealed class EntityBuilder<T>
     private async Task SendDeleteAsync(string? etag, CancellationToken ct)
     {
         var request = BuildDeleteRequestOnce(etag);
-        using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
+        await RequestSender.DeleteRecordAsync(_request.Client, request, ct).ConfigureAwait(false);
     }
 
     private DataverseRequest BuildDeleteRequestOnce(string? etag)

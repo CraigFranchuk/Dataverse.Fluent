@@ -429,8 +429,9 @@ public class EntityBuilderTests
     }
 
     [Fact]
-    public async Task DeleteAsync_WithNotFoundError_ThrowsDataverseException()
+    public async Task DeleteAsync_OfARecordThatDoesNotExist_Completes()
     {
+        // Until #349 this threw. A record already gone is what the delete asked for (see IdempotentDeleteTests).
         var handler = new TestHttpMessageHandler();
         var client = CreateTestClient(handler);
 
@@ -450,11 +451,9 @@ public class EntityBuilderTests
 
         var entity = client.Entity<TestAccount>().WithId(Guid.NewGuid());
 
-        var exception = await Assert.ThrowsAsync<DataverseException>(() => entity.DeleteAsync(TestContext.Current.CancellationToken));
+        await entity.DeleteAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
-        Assert.Equal("0x80040217", exception.ErrorCode);
-        Assert.Contains("does not exist", exception.Message);
+        Assert.Equal(HttpMethod.Delete, Assert.Single(handler.Requests).Method);
     }
 
     [Fact]

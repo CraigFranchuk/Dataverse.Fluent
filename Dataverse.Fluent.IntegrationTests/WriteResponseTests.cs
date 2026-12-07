@@ -140,13 +140,32 @@ public class WriteResponseTests : IClassFixture<DataverseTestFixture>
 
         var update = await Assert.ThrowsAsync<DataverseException>(() =>
             _fixture.Client.Entity<ValueAccount>(id).WithETag(read.ETag!).Set(x => x.Name, NewName()).UpdateAsync(Ct));
-        var delete = await Assert.ThrowsAsync<DataverseException>(() =>
-            _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(read.ETag!, Ct));
-
         Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
         var retrieve = await Assert.ThrowsAsync<DataverseException>(() => _fixture.Client.Entity<ValueAccount>(id).RetrieveAsync(Ct));
         Assert.Equal(HttpStatusCode.NotFound, retrieve.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_OfARecordAlreadyGone_Is404DoesNotExist_WhichDeleteAsyncReportsAsASuccess()
+    {
+        // Not yet run in this form (#349). Until #349 this asserted that DeleteAsync with an ETag threw the 404, which
+        // passed on 2026-12-05; the error code of a direct DELETE had not been asserted.
+        var id = await CreateAsync();
+        var read = await _fixture.Client.Entity<ValueAccount>(id).RetrieveWithMetadataAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+
+        // What Dataverse answers, with and without If-Match: the code the library takes to mean "already gone".
+        var plain = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, $"accounts({id})", ct: Ct));
+        var conditional = await Assert.ThrowsAsync<DataverseException>(() =>
+            _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Delete, $"accounts({id})",
+                headers: new Dictionary<string, string> { ["If-Match"] = read.ETag! }, ct: Ct));
+        Assert.Equal((HttpStatusCode.NotFound, "0x80040217"), (plain.StatusCode, plain.ErrorCode));
+        Assert.Equal((HttpStatusCode.NotFound, "0x80040217"), (conditional.StatusCode, conditional.ErrorCode));
+
+        // So the builders complete without an exception.
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(Ct);
+        await _fixture.Client.Entity<ValueAccount>(id).DeleteAsync(read.ETag!, Ct);
     }
 
     [Fact]

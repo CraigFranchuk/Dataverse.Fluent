@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -81,6 +82,52 @@ internal static class RequestSender
         using var response = await SendAsync(transport, CreateRequest(method, url, payload, headers), nextPage: false, ct).ConfigureAwait(false);
         return await response.ReadJsonObjectAsync(ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The error code of a 404 for a record that does not exist ("account With Id = ... Does Not Exist"). Checked on
+    /// 2026-12-02 for a retrieve and for a DELETE inside a batch (<c>ErrorModelTests</c>). For a direct DELETE it
+    /// needs a live check: the status was confirmed, the code is asserted by a test in <c>WriteResponseTests</c> that
+    /// has not been run since it was written (#349).
+    /// </summary>
+    internal const string RecordDoesNotExistCode = "0x80040217";
+
+    /// <summary>
+    /// The error code of a 404 for an alternate key that matches no record ("A record with the specified key values
+    /// does not exist in account entity"). Checked 2026-12-06 for a direct DELETE by alternate key
+    /// (<c>DeleteContractTests</c>).
+    /// </summary>
+    internal const string KeyMatchesNoRecordCode = "0x80060891";
+
+    /// <summary>
+    /// Sends the DELETE of one record. A record that is already gone is a success: the caller asked for it to be gone,
+    /// and a delete that is sent again after a failure finds it so (#349).
+    /// </summary>
+    /// <remarks>
+    /// Only a 404 that says the record does not exist counts: <see cref="RecordDoesNotExistCode"/> for a record
+    /// addressed by its ID, <see cref="KeyMatchesNoRecordCode"/> for one addressed by an alternate key. A 404 for
+    /// anything else, such as an entity set that does not exist (<c>0x80060888</c>, checked 2026-12-06), is still
+    /// thrown: it is a mistake in the request, not a record already deleted.
+    /// </remarks>
+    public static async Task DeleteRecordAsync(IDataverseTransport transport, DataverseRequest request, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(transport, request, ct).ConfigureAwait(false);
+        }
+        catch (DataverseException ex) when (IsRecordDoesNotExist(ex))
+        {
+            // Only the path, as the transport logs it: a delete has no query string.
+            var query = request.Url.IndexOf('?', StringComparison.Ordinal);
+            transport.Logger.LogInformation(
+                "Dataverse delete: {Url} does not exist, so there was nothing to delete",
+                query >= 0 ? request.Url[..query] : request.Url);
+        }
+    }
+
+    private static bool IsRecordDoesNotExist(DataverseException ex)
+        => ex.StatusCode == System.Net.HttpStatusCode.NotFound
+           && (string.Equals(ex.ErrorCode, RecordDoesNotExistCode, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(ex.ErrorCode, KeyMatchesNoRecordCode, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Sends a GET and parses its body into a <see cref="JsonDocument"/>, which the caller disposes, or returns
