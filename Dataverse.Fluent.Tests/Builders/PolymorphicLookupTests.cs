@@ -528,6 +528,33 @@ public class PolymorphicLookupTests
     }
 
     [Fact]
+    public async Task Filter_ThroughARelatedRecord_EndsThePathAtTheLookupValue()
+    {
+        var transport = new FakeTransport();
+        var client = new DataverseClient(transport);
+        var ct = TestContext.Current.CancellationToken;
+
+        await client.Query<PolyCase>().Where(c => c.ParentCase!.Customer!.Id == AccountId).GetListAsync(ct);
+        await client.Query<PolyCase>().Where(c => c.ParentCase!.ParentCase!.Customer!.Id == AccountId).GetListAsync(ct);
+
+        Assert.Contains(
+            $"$filter=parentcaseid/_customerid_value eq '{AccountId}'", Uri.UnescapeDataString(transport.Requests[0].Url));
+        Assert.Contains(
+            $"$filter=parentcaseid/parentcaseid/_customerid_value eq '{AccountId}'",
+            Uri.UnescapeDataString(transport.Requests[1].Url));
+    }
+
+    [Fact]
+    public void Filter_OnTheTable_ThroughARelatedRecord_IsNotSupported()
+    {
+        var builder = new DataverseClient(new FakeTransport()).Query<PolyCase>();
+
+        var ex = Assert.Throws<NotSupportedException>(() => builder.Where(c => c.ParentCase!.Customer!.LogicalName == "account"));
+
+        Assert.Contains("Customer.Id", ex.Message);
+    }
+
+    [Fact]
     public void FetchXmlFilter_UsesTheLookupAttribute()
     {
         var fetchXml = new DataverseClient(new FakeTransport()).FetchBuilder<PolyContact>()
@@ -601,6 +628,21 @@ public class PolymorphicLookupTests
 
         [DataverseLookup("preferredsystemuserid", "systemusers")]
         public Guid? PreferredUserId { get; set; }
+    }
+
+    [DataverseEntity("incident", "incidents")]
+    private sealed class PolyCase
+    {
+        [JsonPropertyName("title")]
+        public string? Title { get; set; }
+
+        [JsonPropertyName("parentcaseid")]
+        public PolyCase? ParentCase { get; set; }
+
+        [DataverseLookup("customerid")]
+        [DataverseLookupTarget("account", "accounts", "customerid_account")]
+        [DataverseLookupTarget("contact", "contacts", "customerid_contact")]
+        public DataverseReference? Customer { get; set; }
     }
 
     [DataverseEntity("opportunity", "opportunities")]
