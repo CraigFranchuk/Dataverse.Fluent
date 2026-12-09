@@ -8,6 +8,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `Via(x => x.Exemption)` takes a `[DataverseLookup]` property
+  ([#354](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/354)): the relationship is the attribute's
+  navigation property, single-valued, so `From<Contact>(id).Via(x => x.Exemption).DisassociateAsync()` clears the
+  lookup without naming it as a string. Until now `Via` threw `ArgumentException` for a lookup mapped as a `Guid?`. A
+  `DataverseReference` is taken when its targets share one navigation property (`ownerid`); one with a navigation
+  property per table throws, and is named with `ViaSingleValued`.
+
 - `SetLookupByAlternateKey(x => x.Employer, (Account a) => a.PortalEmployerId, "E-1001")` binds a `[DataverseLookup]`
   property by alternate key ([#353](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/353)). The navigation
   property and the related entity set come from the attribute, as they do for `Set(x => x.Employer, id)`; until now

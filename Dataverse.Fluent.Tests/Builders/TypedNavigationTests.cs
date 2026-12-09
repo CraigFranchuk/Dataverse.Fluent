@@ -51,6 +51,23 @@ public class TypedNavigationTests
     {
     }
 
+    [DataverseEntity("contact", "contacts")]
+    private class LookupContact
+    {
+        [DataverseLookup("new_exemption", "accounts", NavigationProperty = "new_Exemption")]
+        public Guid? Exemption { get; set; }
+
+        [DataverseLookup("ownerid")]
+        [DataverseLookupTarget("systemuser", "systemusers", "ownerid")]
+        [DataverseLookupTarget("team", "teams", "ownerid")]
+        public DataverseReference? Owner { get; set; }
+
+        [DataverseLookup("parentcustomerid")]
+        [DataverseLookupTarget("account", "accounts", "parentcustomerid_account")]
+        [DataverseLookupTarget("contact", "contacts", "parentcustomerid_contact")]
+        public DataverseReference? Customer { get; set; }
+    }
+
     // The handler answers requests in order: one empty collection per read, or one 204 per write.
     private static (DataverseClient Client, TestHttpMessageHandler Handler) Create(int writes = 0)
     {
@@ -263,6 +280,49 @@ public class TypedNavigationTests
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Delete, request.Method);
         Assert.EndsWith($"accounts({accountId})/primarycontactid/$ref", request.DecodedUrl);
+    }
+
+    [Fact]
+    public async Task Associate_Via_ALookupProperty_IsTheLookupsSingleValuedNavigation()
+    {
+        var contactId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var ct = TestContext.Current.CancellationToken;
+        var (client, handler) = Create(writes: 4);
+
+        await client.Associate().From<LookupContact>(contactId).Via(c => c.Exemption).DisassociateAsync(ct);
+        await client.Associate().From<LookupContact>(contactId).ViaSingleValued("new_Exemption").DisassociateAsync(ct);
+        await client.Associate().From<LookupContact>(contactId).Via(c => c.Exemption).To<NavAccount>(accountId).AssociateAsync(ct);
+        await client.Associate().From<LookupContact>(contactId).ViaSingleValued("new_Exemption").To<NavAccount>(accountId).AssociateAsync(ct);
+
+        Assert.Equal(HttpMethod.Delete, handler.Requests[0].Method);
+        Assert.EndsWith($"contacts({contactId})/new_Exemption/$ref", handler.Requests[0].DecodedUrl);
+        Assert.Equal(handler.Requests[1].DecodedUrl, handler.Requests[0].DecodedUrl);
+        Assert.Equal(handler.Requests[3].Method, handler.Requests[2].Method);
+        Assert.Equal(handler.Requests[3].DecodedUrl, handler.Requests[2].DecodedUrl);
+        Assert.Equal(handler.Requests[3].Body, handler.Requests[2].Body);
+    }
+
+    [Fact]
+    public async Task Associate_Via_APolymorphicLookup_WithOneNavigationProperty_UsesIt()
+    {
+        var contactId = Guid.NewGuid();
+        var (client, handler) = Create(writes: 1);
+
+        await client.Associate().From<LookupContact>(contactId).Via(c => c.Owner).DisassociateAsync(TestContext.Current.CancellationToken);
+
+        Assert.EndsWith($"contacts({contactId})/ownerid/$ref", Assert.Single(handler.Requests).DecodedUrl);
+    }
+
+    [Fact]
+    public void Associate_Via_APolymorphicLookup_WithANavigationPropertyPerTable_Throws()
+    {
+        var (client, _) = Create();
+
+        var ex = Assert.Throws<ArgumentException>(() => client.Associate().From<LookupContact>(Guid.NewGuid()).Via(c => c.Customer));
+
+        Assert.Contains("parentcustomerid_account, parentcustomerid_contact", ex.Message);
+        Assert.Contains("ViaSingleValued", ex.Message);
     }
 
     [Fact]
