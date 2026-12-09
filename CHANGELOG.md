@@ -8,6 +8,15 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `FetchBuilder<T>.AddLink` joins a related table with a `link-entity`
+  ([#355](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/355)):
+  `AddLink(m => m.Employer, (Account a) => a.AccountId, link => link.AddFilter(a => a.PortalEmployerId == "E-1001"))`.
+  The first column is this table's and the second the linked table's, whose `[DataverseEntity]` names it. In the link,
+  `LinkType(FetchLinkType.Outer)` makes the join outer (inner otherwise), `Alias` names it, `AddFilter` filters on the
+  linked table, `AddAttribute` and `AddAttributes` read its columns, and `AddLink` nests another link. A linked
+  attribute comes back as `{alias}.{attribute}`, read by a property mapped to that name; a link that reads attributes
+  without an alias throws when the FetchXML is built. New types: `FetchLinkBuilder<TLinked>` and `FetchLinkType`.
+
 - `Via(x => x.Exemption)` takes a `[DataverseLookup]` property
   ([#354](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/354)): the relationship is the attribute's
   navigation property, single-valued, so `From<Contact>(id).Via(x => x.Exemption).DisassociateAsync()` clears the
