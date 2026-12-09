@@ -423,10 +423,14 @@ public sealed class AssociationBuilder<TSource> : AssociationBuilder
     /// <summary>
     /// Specifies the relationship by a navigation property of the source's model, such as <c>a =&gt; a.Contacts</c>.
     /// The name of the relationship is the one the property is mapped to. A property that holds a single record is
-    /// treated as single-valued, as with <see cref="AssociationBuilder.ViaSingleValued(string)"/>.
+    /// treated as single-valued, as with <see cref="AssociationBuilder.ViaSingleValued(string)"/>. So is a lookup
+    /// mapped with <see cref="DataverseLookupAttribute"/>, such as <c>c =&gt; c.ParentAccountId</c>: the relationship
+    /// is the attribute's navigation property.
     /// </summary>
-    /// <param name="navigation">The navigation property.</param>
-    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="TSource"/>.</exception>
+    /// <param name="navigation">The navigation property, or a <see cref="DataverseLookupAttribute"/> property.</param>
+    /// <exception cref="ArgumentException">The property is not a navigation property or a lookup of
+    /// <typeparamref name="TSource"/>, or it is a polymorphic lookup (<see cref="DataverseReference"/>) whose targets
+    /// have different navigation properties, so the property does not name one relationship.</exception>
     /// <exception cref="InvalidOperationException">The source was given again, as another type or by entity set name,
     /// after this stage was returned.</exception>
     public AssociationBuilder<TSource> Via(Expression<Func<TSource, object?>> navigation)
@@ -438,12 +442,47 @@ public sealed class AssociationBuilder<TSource> : AssociationBuilder
                 "Name the relationship of the current source.");
         }
 
+        if (LookupNavigation(navigation) is { } lookup)
+        {
+            ViaSingleValued(lookup);
+            return this;
+        }
+
         var (name, isCollection) = NavigationPropertyReader.Read<TSource>(navigation);
         if (isCollection)
             Via(name);
         else
             ViaSingleValued(name);
         return this;
+    }
+
+    // The navigation property of a [DataverseLookup] property, or null when the property is not a lookup.
+    private static string? LookupNavigation(Expression<Func<TSource, object?>> navigation)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+
+        var property = MemberPathExtractor.GetProperty(navigation);
+        var member = EntityTypeMetadata.For(typeof(TSource)).Find(property);
+
+        switch (member?.Kind)
+        {
+            case EntityMemberKind.Lookup:
+                return member.Lookup!.NavigationProperty;
+
+            case EntityMemberKind.PolymorphicLookup:
+                var navigations = member.Targets.Select(t => t.NavigationProperty).Distinct(StringComparer.Ordinal).ToList();
+                if (navigations.Count == 1)
+                    return navigations[0];
+
+                throw new ArgumentException(
+                    $"{typeof(TSource).Name}.{property.Name} has a navigation property per table " +
+                    $"({string.Join(", ", navigations)}), so it does not name one relationship. " +
+                    "Name the one to use with ViaSingleValued.",
+                    nameof(navigation));
+
+            default:
+                return null;
+        }
     }
 }
 
