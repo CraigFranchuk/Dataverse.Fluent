@@ -162,6 +162,16 @@ public sealed class EntityBuilder<T>
         Dictionary<string, object> alternateKeys)
         => Write.SetLookupByAlternateKeys(lookupField, relatedEntitySet, alternateKeys);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey{TProperty, TRelated, TKey}(Expression{Func{T, TProperty}}, Expression{Func{TRelated, TKey}}, TKey)"/>
+    public EntityWriteBuilder<T> SetLookupByAlternateKey<TProperty, TRelated, TKey>(Expression<Func<T, TProperty>> lookup,
+        Expression<Func<TRelated, TKey>> keyExpression, TKey keyValue)
+        => Write.SetLookupByAlternateKey(lookup, keyExpression, keyValue);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKeys{TProperty}(Expression{Func{T, TProperty}}, Dictionary{string, object})"/>
+    public EntityWriteBuilder<T> SetLookupByAlternateKeys<TProperty>(Expression<Func<T, TProperty>> lookup,
+        Dictionary<string, object> alternateKeys)
+        => Write.SetLookupByAlternateKeys(lookup, alternateKeys);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T)"/>
     public EntityWriteBuilder<T> SetFrom(T entity) => Write.SetFrom(entity);
 

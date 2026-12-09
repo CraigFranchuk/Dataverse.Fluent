@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Serialization;
 
 namespace Dataverse.Fluent.Tests.Builders;
 
@@ -58,6 +59,72 @@ public class EntityBuilderLookupAndPreferTests
             .CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("/products(dataareaid='USMF',itemnumber='A0001',revision=2)", Bind(Assert.Single(handler.Requests), "productid"));
+    }
+
+    [Fact]
+    public async Task SetLookupByAlternateKey_OnALookupProperty_TakesTheNamesFromTheAttribute()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<LookupContact>()
+            .SetLookupByAlternateKey(c => c.Employer, (TestAccount a) => a.AccountNumber, "ACC-001")
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("/accounts(accountnumber='ACC-001')", Bind(Assert.Single(handler.Requests), "new_EmployerId"));
+    }
+
+    [Fact]
+    public async Task SetLookupByAlternateKeys_OnALookupProperty_BindsEveryKeyPart()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<LookupContact>()
+            .SetLookupByAlternateKeys(c => c.Employer, new Dictionary<string, object> { ["dataareaid"] = "USMF", ["code"] = "E-1" })
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("/accounts(dataareaid='USMF',code='E-1')", Bind(Assert.Single(handler.Requests), "new_EmployerId"));
+    }
+
+    [Fact]
+    public async Task SetLookupByAlternateKey_OnAPolymorphicLookup_BindsTheTargetOfTheRelatedType()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<LookupContact>()
+            .Set(c => c.Customer, new DataverseReference("contact", AccountId))
+            .SetLookupByAlternateKey(c => c.Customer, (KeyedAccount a) => a.Number, "ACC-001")
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("/accounts(accountnumber='ACC-001')", Bind(request, "parentcustomerid_account"));
+        Assert.False(request.Json.TryGetProperty("parentcustomerid_contact@odata.bind", out _));
+    }
+
+    [Fact]
+    public void SetLookupByAlternateKey_OnAPropertyThatCannotBeResolved_Throws()
+    {
+        var (client, _) = CreateClient();
+        var entity = client.Entity<LookupContact>();
+        var keys = new Dictionary<string, object> { ["k"] = 1 };
+
+        // Not a lookup.
+        var notLookup = Assert.Throws<ArgumentException>(() =>
+            entity.SetLookupByAlternateKey(c => c.LastName, (TestAccount a) => a.AccountNumber, "x"));
+        Assert.Contains("LookupContact.LastName is not a lookup", notLookup.Message);
+        Assert.Throws<ArgumentException>(() => entity.SetLookupByAlternateKeys(c => c.LastName, keys));
+
+        // A polymorphic lookup: the related type is not a target, or there is no related type.
+        var notTarget = Assert.Throws<ArgumentException>(() =>
+            entity.SetLookupByAlternateKey(c => c.Customer, (TestAccount a) => a.AccountNumber, "x"));
+        Assert.Contains("account, contact", notTarget.Message);
+        var noTable = Assert.Throws<ArgumentException>(() => entity.SetLookupByAlternateKeys(c => c.Customer, keys));
+        Assert.Contains("more than one table", noTable.Message);
+
+        Assert.Throws<ArgumentNullException>(() =>
+            entity.SetLookupByAlternateKey<Guid?, TestAccount, string?>(null!, a => a.AccountNumber, "x"));
+        Assert.Throws<ArgumentNullException>(() =>
+            entity.SetLookupByAlternateKey<Guid?, TestAccount, string?>(c => c.Employer, null!, "x"));
+        Assert.Throws<ArgumentException>(() => entity.SetLookupByAlternateKeys(c => c.Employer, []));
     }
 
     [Fact]
@@ -180,5 +247,27 @@ public class EntityBuilderLookupAndPreferTests
         await client.Entity<TestAccount>(AccountId).IncludeFormattedValues().IncludeFormattedValues(false).RetrieveAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
+    }
+
+    [DataverseEntity("contact", "contacts")]
+    private sealed class LookupContact
+    {
+        [JsonPropertyName("lastname")]
+        public string? LastName { get; set; }
+
+        [DataverseLookup("new_employerid", "accounts", NavigationProperty = "new_EmployerId")]
+        public Guid? Employer { get; set; }
+
+        [DataverseLookup("parentcustomerid")]
+        [DataverseLookupTarget("account", "accounts", "parentcustomerid_account")]
+        [DataverseLookupTarget("contact", "contacts", "parentcustomerid_contact")]
+        public DataverseReference? Customer { get; set; }
+    }
+
+    [DataverseEntity("account", "accounts")]
+    private sealed class KeyedAccount
+    {
+        [JsonPropertyName("accountnumber")]
+        public string? Number { get; set; }
     }
 }

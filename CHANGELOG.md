@@ -4,6 +4,17 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent
+
+- `SetLookupByAlternateKey(x => x.Employer, (Account a) => a.PortalEmployerId, "E-1001")` binds a `[DataverseLookup]`
+  property by alternate key ([#353](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/353)). The navigation
+  property and the related entity set come from the attribute, as they do for `Set(x => x.Employer, id)`; until now
+  both were strings. A polymorphic lookup binds to the target whose table is the related type's.
+  `SetLookupByAlternateKeys(x => x.Employer, keys)` is the composite-key form. Both are on `EntityBuilder<T>` and
+  `EntityWriteBuilder<T>`.
+
 ## 2.1.0-beta.1 (2026-12-08)
 
 ### Dataverse.Fluent

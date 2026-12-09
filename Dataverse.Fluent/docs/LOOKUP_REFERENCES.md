@@ -125,6 +125,23 @@ await client.Entity<Contact>()
     .CreateAsync();
 ```
 
+## By Alternate Key, from a `[DataverseLookup]` property
+
+When the model maps the lookup, the navigation property and the entity set come from the attribute, so only the key
+is given:
+
+```csharp
+// [DataverseLookup("new_employerid", "accounts")] public Guid? Employer { get; set; }
+await client.Entity<Contact>()
+    .Set(c => c.LastName, "Johnson")
+    .SetLookupByAlternateKey(c => c.Employer, (Account a) => a.AccountNumber, "ACC-002")
+    .CreateAsync();
+```
+
+A polymorphic lookup (`DataverseReference`) binds to the target whose table is the related type's
+(`[DataverseEntity("account", ...)]` on `Account`). `SetLookupByAlternateKeys(c => c.Employer, dictionary)` is the
+composite-key form; it does not take a polymorphic lookup, because the keys do not say which table they belong to.
+
 ## By Composite Key
 
 For entities with multi-part keys (e.g., D365 Finance & Operations):
@@ -149,6 +166,8 @@ await client.Entity<OrderLine>()
 | `SetLookupByAlternateKey(field, entitySet, keyName, value)` | `/accounts(accountnumber='ACC-001')` |
 | `SetLookupByAlternateKey<TRelated, TKey>(field, entitySet, a => a.AccountNumber, value)` | same as above; the key name comes from the expression and honours `[JsonPropertyName]` |
 | `SetLookupByAlternateKeys(field, entitySet, dictionary)` | `/products(dataareaid='USMF',itemnumber='A0001')` |
+| `SetLookupByAlternateKey(c => c.Employer, (Account a) => a.AccountNumber, value)` | `/accounts(accountnumber='ACC-001')`; the navigation property and entity set come from `[DataverseLookup]` |
+| `SetLookupByAlternateKeys(c => c.Employer, dictionary)` | the composite form of the above |
 
 Strings are single-quoted, numbers and GUIDs are not. Invalid arguments throw `ArgumentNullException` or `ArgumentException`
 before any request is sent.
