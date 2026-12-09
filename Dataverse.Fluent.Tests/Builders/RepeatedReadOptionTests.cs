@@ -38,7 +38,7 @@ public class RepeatedReadOptionTests
     {
         var (client, handler) = Create(new { accountid = Guid.Empty });
 
-        await client.Entity<NavAccount>(Guid.Empty).Select(a => a.Name).SelectAll().Select("revenue").RetrieveAsync(Ct);
+        await client.Entity<NavAccount>(Guid.NewGuid()).Select(a => a.Name).SelectAll().Select("revenue").RetrieveAsync(Ct);
 
         Assert.Equal("name,accountid,revenue", Assert.Single(handler.Requests).QueryOption("$select"));
     }
@@ -48,7 +48,7 @@ public class RepeatedReadOptionTests
     {
         var (client, handler) = Create(new { accountid = Guid.Empty });
 
-        await client.Entity<TestAccount>(Guid.Empty).Select(a => a.Name).Select().RetrieveAsync(Ct);
+        await client.Entity<TestAccount>(Guid.NewGuid()).Select(a => a.Name).Select().RetrieveAsync(Ct);
 
         Assert.Equal("name", Assert.Single(handler.Requests).QueryOption("$select"));
     }
@@ -181,7 +181,7 @@ public class RepeatedReadOptionTests
     {
         var (client, _) = Create();
 
-        Assert.Throws<ArgumentException>(() => client.Entity<NavAccount>(Guid.Empty).Expand(a => a.Contacts).Expand(Contacts));
+        Assert.Throws<ArgumentException>(() => client.Entity<NavAccount>(Guid.NewGuid()).Expand(a => a.Contacts).Expand(Contacts));
     }
 
     [Fact]

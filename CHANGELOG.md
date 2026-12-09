@@ -8,6 +8,14 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- **Behaviour change:** `Guid.Empty` as a record ID throws `ArgumentException` when the call is made, naming the
+  parameter ([#358](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/358)). Until now the request was sent to
+  `{set}(00000000-0000-0000-0000-000000000000)` and Dataverse rejected it after a round trip, with an error that did
+  not point at the missing ID. It applies wherever an ID addresses a record: `Entity<T>(id)` and `WithId`,
+  `ForEntity<T>(id)`, `Annotation(id)` and its `WithId`, `Associate().From` and `To`, and the batch `AddUpdate`,
+  `AddUpsert`, `AddDelete`, `AddRetrieve` and `AddAssociate`. Leaving the ID out, as for a create, is unchanged, and so
+  is a lookup value: `Set(x => x.Lookup, Guid.Empty)` still clears the lookup.
+
 - `SetLookup(x => x.ParentMessage, entitySet, id)` binds a `[DataverseLookup]` property to a record in an entity set
   given at run time ([#357](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/357)). The navigation property
   comes from the attribute and the entity set from the argument, for a record type that is read from several tables

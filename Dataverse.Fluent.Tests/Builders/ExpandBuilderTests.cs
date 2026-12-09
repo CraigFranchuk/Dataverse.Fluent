@@ -209,7 +209,7 @@ public class ExpandBuilderTests
     {
         var (client, handler) = Create(new { accountid = Guid.Empty });
 
-        await client.Entity<NavAccount>(Guid.Empty)
+        await client.Entity<NavAccount>(Guid.NewGuid())
             .Expand<NavContact>("contact_customer_accounts", e => e.Expand<NavUser>("owninguser", o => o.Select("fullname")))
             .RetrieveAsync(Ct);
 
@@ -222,7 +222,7 @@ public class ExpandBuilderTests
         // A retrieve accepts them; a query refuses them on a collection with a nested expand (0x80060888, checked 2026-12-05).
         var (client, handler) = Create(new { accountid = Guid.Empty });
 
-        await client.Entity<NavAccount>(Guid.Empty)
+        await client.Entity<NavAccount>(Guid.NewGuid())
             .Expand(a => a.Contacts, e => e.OrderBy(c => c.FullName, descending: true).Top(1).Expand(c => c.Owner))
             .RetrieveAsync(Ct);
 

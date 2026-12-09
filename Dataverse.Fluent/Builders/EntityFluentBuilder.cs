@@ -15,7 +15,7 @@ public sealed class EntityFluentBuilder<T>
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _entitySet = entitySet ?? throw new ArgumentNullException(nameof(entitySet));
-        _entityId = entityId;
+        _entityId = RecordId.ThrowIfEmpty(entityId, nameof(entityId));
     }
 
     /// <summary>

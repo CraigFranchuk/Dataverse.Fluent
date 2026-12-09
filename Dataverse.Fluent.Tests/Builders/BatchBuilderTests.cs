@@ -1436,7 +1436,7 @@ public class BatchBuilderTests
         var body = await CaptureBatchBodyAsync(b => b
             .AddCreate(new TestAccount { Name = longName })
             .AddCreate(new TestAccount { Name = "short" })
-            .AddDelete("accounts", Guid.Empty)
+            .AddDelete("accounts", Guid.NewGuid())
             .AddCreate(new TestAccount { Name = "last" })
             .AddGet("WhoAmI"));
 

@@ -52,7 +52,7 @@ public sealed class EntityWriteBuilder<T>
     /// </summary>
     public EntityWriteBuilder<T> WithId(Guid id)
     {
-        _request.EntityId = id;
+        _request.EntityId = RecordId.ThrowIfEmpty(id, nameof(id));
         return this;
     }
 
