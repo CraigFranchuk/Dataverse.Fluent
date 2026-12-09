@@ -8,6 +8,7 @@ included.
 ## Table of Contents
 - [Basic Queries](#basic-queries)
 - [Filtering](#filtering)
+- [Joining a Related Table](#joining-a-related-table)
 - [Ordering](#ordering)
 - [Pagination](#pagination)
 - [Performance Options](#performance-options)
@@ -165,6 +166,54 @@ var prefixes = new[] { "Con", "Fab" };
 var named = await client.FetchBuilder<Account>()
     .AddFilter(a => a.StateCode == 0)
     .AddFilterAny(prefixes.Select(p => (Expression<Func<Account, bool>>)(a => a.Name.StartsWith(p))))
+    .ExecuteAsync();
+```
+
+## Joining a Related Table
+
+`AddLink` adds a `link-entity`. The first column is the queried table's, the second the linked table's; the linked
+type's `[DataverseEntity]` names the table.
+
+```csharp
+// <link-entity name="account" from="accountid" to="new_employerlookup" link-type="inner">
+//   <filter type="and"><condition attribute="new_portalemployerid" operator="eq" value="E-1001" /></filter>
+// </link-entity>
+var messages = await client.FetchBuilder<Message>()
+    .AddAttribute(m => m.Subject)
+    .AddFilter(m => m.IsArchived == false)
+    .AddLink(m => m.Employer, (Account a) => a.AccountId, link => link
+        .AddFilter(a => a.PortalEmployerId == "E-1001"))
+    .ExecuteAsync();
+```
+
+In the link:
+
+- `LinkType(FetchLinkType.Outer)` makes the join outer; it is inner otherwise.
+- `Alias("employer")` names the link.
+- `AddAttribute` and `AddAttributes` read columns of the linked table. The link then needs an alias: the value comes
+  back as `{alias}.{attribute}`, and the result type reads it with a property mapped to that name.
+- `AddLink` links the linked table to another one.
+
+```csharp
+public class Message
+{
+    [JsonPropertyName("new_subject")]
+    public string? Subject { get; set; }
+
+    [DataverseLookup("new_employerlookup", "accounts")]
+    public Guid? Employer { get; set; }
+
+    [DataverseReadOnly]
+    [JsonPropertyName("employer.name")]
+    public string? EmployerName { get; set; }
+}
+
+var messages = await client.FetchBuilder<Message>()
+    .AddAttribute(m => m.Subject)
+    .AddLink(m => m.Employer, (Account a) => a.AccountId, link => link
+        .LinkType(FetchLinkType.Outer)
+        .Alias("employer")
+        .AddAttribute(a => a.Name))
     .ExecuteAsync();
 ```
 

@@ -21,6 +21,7 @@ public sealed class FetchBuilder<T>
     private readonly List<string> _attributes = [];
     private readonly List<(string attribute, bool descending)> _orders = [];
     private readonly List<string> _filters = [];
+    private readonly List<FetchLink> _links = [];
 
     private bool _allAttributes;
     private int? _top;
@@ -124,6 +125,35 @@ public sealed class FetchBuilder<T>
             _filters.Add(filterXml);
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Joins a related table (<c>link-entity</c>): the rows of <typeparamref name="TLinked"/> whose
+    /// <paramref name="from"/> column equals this table's <paramref name="to"/> column. The join is inner unless
+    /// <paramref name="configure"/> says otherwise; there it also takes an alias, filters and attributes of the linked
+    /// table, and further links.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the column on this table.</typeparam>
+    /// <typeparam name="TLinked">The linked table's model; its <see cref="DataverseEntityAttribute"/> names the table.</typeparam>
+    /// <typeparam name="TLinkedProperty">The type of the column on the linked table.</typeparam>
+    /// <param name="to">The column of this table to join on, such as a lookup (<c>m =&gt; m.Employer</c>).</param>
+    /// <param name="from">The column of the linked table to join on, such as its key (<c>(Account a) =&gt; a.AccountId</c>).</param>
+    /// <param name="configure">Configures the link.</param>
+    /// <example>
+    /// <code>
+    /// client.FetchBuilder&lt;Message&gt;()
+    ///     .AddAttribute(m =&gt; m.Subject)
+    ///     .AddLink(m =&gt; m.Employer, (Account a) =&gt; a.AccountId, link =&gt; link
+    ///         .AddFilter(a =&gt; a.PortalEmployerId == "E-1001"));
+    /// </code>
+    /// </example>
+    public FetchBuilder<T> AddLink<TProperty, TLinked, TLinkedProperty>(
+        Expression<Func<T, TProperty>> to,
+        Expression<Func<TLinked, TLinkedProperty>> from,
+        Action<FetchLinkBuilder<TLinked>>? configure = null)
+    {
+        _links.Add(FetchLink.Create(to, from, configure));
         return this;
     }
 
@@ -291,6 +321,12 @@ public sealed class FetchBuilder<T>
                 writer.WriteAttributeString("descending", "true");
             }
             writer.WriteEndElement();
+        }
+
+        // Links
+        foreach (var link in _links)
+        {
+            link.Write(writer);
         }
 
         writer.WriteEndElement(); // entity

@@ -318,6 +318,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilterAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddLink<TProperty, TLinked, TLinkedProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> to, System.Linq.Expressions.Expression<System.Func<TLinked, TLinkedProperty>> from, System.Action<Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked>>? configure = null) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
         public string BuildFetchXml() { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
@@ -326,6 +327,20 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> Page(int page, int pageSize) { }
         public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Top(int count) { }
+    }
+    public sealed class FetchLinkBuilder<TLinked>
+    {
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddAttribute<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddAttributes<TProjection>(System.Linq.Expressions.Expression<System.Func<TLinked, TProjection>> selector) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddFilter(System.Linq.Expressions.Expression<System.Func<TLinked, bool>> predicate) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddLink<TProperty, TNested, TNestedProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> to, System.Linq.Expressions.Expression<System.Func<TNested, TNestedProperty>> from, System.Action<Dataverse.Fluent.Builders.FetchLinkBuilder<TNested>>? configure = null) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Alias(string alias) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> LinkType(Dataverse.Fluent.Builders.FetchLinkType type) { }
+    }
+    public enum FetchLinkType
+    {
+        Inner = 0,
+        Outer = 1,
     }
     public class FetchXmlOptions
     {
