@@ -345,6 +345,7 @@ namespace Dataverse.Fluent.Builders
     public class FetchXmlOptions
     {
         public FetchXmlOptions() { }
+        public string? EntitySet { get; set; }
         public bool IncludeFormattedValues { get; set; }
         public int MaxPageSize { get; set; }
         public bool NoLock { get; set; }

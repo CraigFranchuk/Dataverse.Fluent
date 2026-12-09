@@ -293,6 +293,51 @@ namespace Dataverse.Fluent.Tests
         }
 
         [Fact]
+        public async Task EntitySetOption_SendsTheQueryToThatSet_OnEveryPage()
+        {
+            _handler.AddJsonResponse(_ => true, Page("A", moreRecords: true, cookieXml: null));
+            _handler.AddJsonResponse(_ => true, Page("B", moreRecords: false, cookieXml: null));
+
+            var rows = await _client.Fetch<TestAccount>(SimpleFetch, new FetchXmlOptions { EntitySet = "new_messages" })
+                .WithOptions(o => o.MaxPageSize = 1)
+                .ExecuteAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(2, _handler.Requests.Count);
+            Assert.All(_handler.Requests, r => Assert.Contains("/api/data/v9.2/new_messages?fetchXml=", r.DecodedUrl));
+        }
+
+        [Fact]
+        public async Task EntitySetOption_LetsARowTypeWithoutATableMappingBeRead()
+        {
+            _handler.AddJsonResponse(_ => true, new { value = new[] { new { total = 3 } } });
+            _handler.AddJsonResponse(_ => true, new { value = new[] { new { total = 3 } } });
+            const string aggregate = "<fetch aggregate='true'><entity name='new_message'><attribute name='new_messageid' alias='total' aggregate='count' /></entity></fetch>";
+
+            var rows = await _client.Fetch<CountRow>(aggregate).WithOptions(o => o.EntitySet = "new_messages")
+                .ExecuteAsync(TestContext.Current.CancellationToken);
+            var built = await _client.FetchBuilder<CountRow>("new_message", new FetchXmlOptions { EntitySet = "new_messages" })
+                .Top(1).ExecuteAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(3, Assert.Single(rows).Total);
+            Assert.Single(built);
+            Assert.All(_handler.Requests, r => Assert.Contains("/new_messages?fetchXml=", r.DecodedUrl));
+        }
+
+        [Fact]
+        public void EntitySetOption_RejectsAnEmptyName()
+        {
+            Assert.Throws<ArgumentException>(() => new FetchXmlOptions { EntitySet = " " });
+            Assert.Null(new FetchXmlOptions { EntitySet = null }.EntitySet);
+        }
+
+        private sealed class CountRow
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("total")]
+            public int Total { get; set; }
+        }
+
+        [Fact]
         public async Task NoLockOption_IsAppliedToSinglePageQueriesToo()
         {
             _handler.AddJsonResponse(_ => true, Page("A", moreRecords: false, cookieXml: null));

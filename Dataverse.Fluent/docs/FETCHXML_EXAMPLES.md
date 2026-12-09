@@ -405,6 +405,26 @@ var accounts = await client.Fetch<Account>(fetchXml)
     .ExecuteAsync();
 ```
 
+### One Row Type for Several Tables
+
+`EntitySet` sends the query to another entity set than the one the result type is mapped to. A row type that fits
+several tables, or one that has no table of its own (an aggregate or ID-only row), then needs no subclass per table.
+The set must be the one of the FetchXML's `<entity name>`: the client reads no metadata, so it does not derive it.
+
+```csharp
+public class CountRow
+{
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+}
+
+var rows = await client.Fetch<CountRow>(fetchXml)   // <entity name="new_message">
+    .WithOptions(opts => opts.EntitySet = "new_messages")
+    .ExecuteAsync();
+```
+
+`FetchBuilder<T>(entityLogicalName, options)` takes the same option.
+
 ### Stream Raw FetchXML
 
 ```csharp
