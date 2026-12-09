@@ -321,14 +321,35 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilter(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddFilterAny(System.Collections.Generic.IEnumerable<System.Linq.Expressions.Expression<System.Func<T, bool>>> predicates) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddLink<TProperty, TLinked, TLinkedProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> to, System.Linq.Expressions.Expression<System.Func<TLinked, TLinkedProperty>> from, System.Action<Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked>>? configure = null) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder(string alias, bool descending = false) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> AddOrder<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, bool descending = false) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Average<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
         public string BuildFetchXml() { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Count<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> CountColumn<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null, bool distinct = false) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>> ExecuteAsync<TResult>(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, Dataverse.Fluent.Builders.FetchDateGrouping dateGrouping, string alias) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> NoLock(bool enabled = true) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Page(int page, int pageSize) { }
         public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.IAsyncEnumerable<TResult> StreamAsync<TResult>(System.Threading.CancellationToken ct = default) { }
+        public Dataverse.Fluent.Builders.FetchBuilder<T> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Top(int count) { }
+    }
+    public enum FetchDateGrouping
+    {
+        Day = 0,
+        Week = 1,
+        Month = 2,
+        Quarter = 3,
+        Year = 4,
+        FiscalPeriod = 5,
+        FiscalYear = 6,
     }
     public sealed class FetchLinkBuilder<TLinked>
     {
@@ -337,7 +358,15 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddFilter(System.Linq.Expressions.Expression<System.Func<TLinked, bool>> predicate) { }
         public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> AddLink<TProperty, TNested, TNestedProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> to, System.Linq.Expressions.Expression<System.Func<TNested, TNestedProperty>> from, System.Action<Dataverse.Fluent.Builders.FetchLinkBuilder<TNested>>? configure = null) { }
         public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Alias(string alias) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Average<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Count<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> CountColumn<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null, bool distinct = false) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string alias) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, Dataverse.Fluent.Builders.FetchDateGrouping dateGrouping, string alias) { }
         public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> LinkType(Dataverse.Fluent.Builders.FetchLinkType type) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null) { }
+        public Dataverse.Fluent.Builders.FetchLinkBuilder<TLinked> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<TLinked, TProperty>> selector, string? alias = null) { }
     }
     public enum FetchLinkType
     {

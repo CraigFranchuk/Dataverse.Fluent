@@ -35,4 +35,33 @@ public class FetchLinkContractTests : IClassFixture<DataverseTestFixture>
         Assert.SkipWhen(rows.Count == 0, "No account with a primary contact: the name of a linked attribute was not seen.");
         Assert.All(rows, row => Assert.True(((JsonObject)row!).ContainsKey("pc.contactid"), row!.ToJsonString()));
     }
+
+    // Needs live check: written for #366 and not run. FetchBuilder<T> writes an aggregate with a group and an aggregate
+    // inside a link-entity, ordered by alias, and reads each value by its alias alone (not "{link alias}.{alias}").
+    [Fact]
+    public async Task AnAggregateWithAGroupInALink_IsReturnedUnderItsAliases()
+    {
+        ContractTest.RequireOptIn();
+        var ct = TestContext.Current.CancellationToken;
+
+        const string fetchXml =
+            "<fetch top=\"5\" aggregate=\"true\"><entity name=\"account\">" +
+            "<attribute name=\"accountid\" aggregate=\"count\" alias=\"count\" />" +
+            "<attribute name=\"createdon\" groupby=\"true\" dategrouping=\"fiscal-year\" alias=\"since\" />" +
+            "<order alias=\"count\" descending=\"true\" />" +
+            "<link-entity name=\"contact\" from=\"contactid\" to=\"primarycontactid\" link-type=\"inner\">" +
+            "<attribute name=\"contactid\" aggregate=\"countcolumn\" distinct=\"true\" alias=\"contacts\" />" +
+            "</link-entity></entity></fetch>";
+
+        var page = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
+            $"accounts?fetchXml={Uri.EscapeDataString(fetchXml)}", ct: ct);
+
+        var rows = page["value"]!.AsArray();
+        Assert.SkipWhen(rows.Count == 0, "No account with a primary contact: the names of the aggregates were not seen.");
+        Assert.All(rows, row =>
+        {
+            var record = (JsonObject)row!;
+            Assert.True(record.ContainsKey("count") && record.ContainsKey("since") && record.ContainsKey("contacts"), record.ToJsonString());
+        });
+    }
 }

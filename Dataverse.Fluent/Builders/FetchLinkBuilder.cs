@@ -47,11 +47,7 @@ public sealed class FetchLinkBuilder<TLinked>
     /// a digit or an underscore.</exception>
     public FetchLinkBuilder<TLinked> Alias(string alias)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(alias);
-        if (!alias.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-            throw new ArgumentException($"'{alias}' is not an alias: use letters, digits and underscores.", nameof(alias));
-
-        _link.Alias = alias;
+        _link.Alias = FetchAggregate.ValidateAlias(alias, nameof(alias));
         return this;
     }
 
@@ -94,6 +90,80 @@ public sealed class FetchLinkBuilder<TLinked>
         return this;
     }
 
+    /// <summary>
+    /// Counts the rows of the linked table (<c>aggregate="count"</c>), and makes the query an aggregate. The count comes back under
+    /// <paramref name="alias"/>, read by a property of the result type mapped to that name.
+    /// </summary>
+    /// <param name="selector">A column every row has, such as the primary key.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores. Left out, it is the method's name in
+    /// lowercase (<c>"count"</c>); give one when the query has the same function twice.</param>
+    public FetchLinkBuilder<TLinked> Count<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "count"));
+
+    /// <summary>
+    /// Counts the rows of the linked table that have a value in the column (<c>aggregate="countcolumn"</c>), or its different
+    /// values with <paramref name="distinct"/>.
+    /// </summary>
+    /// <param name="selector">The column to count.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores.</param>
+    /// <param name="distinct">Whether to count each different value once.</param>
+    public FetchLinkBuilder<TLinked> CountColumn<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null, bool distinct = false)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "countcolumn", distinct));
+
+    /// <summary>Sums a column of the linked table (<c>aggregate="sum"</c>).</summary>
+    /// <param name="selector">The column to sum.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores. Left out, it is the method's name in
+    /// lowercase (<c>"sum"</c>); give one when the query has the same function twice.</param>
+    public FetchLinkBuilder<TLinked> Sum<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "sum"));
+
+    /// <summary>Averages a column of the linked table (<c>aggregate="avg"</c>).</summary>
+    /// <param name="selector">The column to average.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores. Left out, it is the method's name in
+    /// lowercase (<c>"average"</c>); give one when the query has the same function twice.</param>
+    public FetchLinkBuilder<TLinked> Average<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "avg"));
+
+    /// <summary>Takes the smallest value of a column of the linked table (<c>aggregate="min"</c>).</summary>
+    /// <param name="selector">The column.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores. Left out, it is the method's name in
+    /// lowercase (<c>"min"</c>); give one when the query has the same function twice.</param>
+    public FetchLinkBuilder<TLinked> Min<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "min"));
+
+    /// <summary>Takes the largest value of a column of the linked table (<c>aggregate="max"</c>).</summary>
+    /// <param name="selector">The column.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores. Left out, it is the method's name in
+    /// lowercase (<c>"max"</c>); give one when the query has the same function twice.</param>
+    public FetchLinkBuilder<TLinked> Max<TProperty>(Expression<Func<TLinked, TProperty>> selector, string? alias = null)
+        => AddAggregate(FetchAggregate.Of(selector, alias, "max"));
+
+    /// <summary>
+    /// Groups the aggregates by a column of the linked table (<c>groupby="true"</c>): one row per value, which comes back under
+    /// <paramref name="alias"/>.
+    /// </summary>
+    /// <param name="selector">The column to group by.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores.</param>
+    public FetchLinkBuilder<TLinked> GroupBy<TProperty>(Expression<Func<TLinked, TProperty>> selector, string alias)
+        => AddAggregate(FetchAggregate.Group(selector, alias));
+
+    /// <summary>
+    /// Groups the aggregates by a part of a date column of the linked table (<c>groupby="true"</c> with <c>dategrouping</c>): one row
+    /// per month, year and so on. The part comes back under <paramref name="alias"/>: a number, except a fiscal
+    /// period, which is text such as <c>"2026-04"</c> (checked 2026-12-09).
+    /// </summary>
+    /// <param name="selector">The date column to group by.</param>
+    /// <param name="dateGrouping">The part of the date.</param>
+    /// <param name="alias">The name of the result: letters, digits and underscores.</param>
+    public FetchLinkBuilder<TLinked> GroupBy<TProperty>(Expression<Func<TLinked, TProperty>> selector, FetchDateGrouping dateGrouping, string alias)
+        => AddAggregate(FetchAggregate.Group(selector, alias, dateGrouping));
+
+    private FetchLinkBuilder<TLinked> AddAggregate(FetchAggregate aggregate)
+    {
+        _link.Aggregates.Add(aggregate);
+        return this;
+    }
+
     /// <inheritdoc cref="FetchBuilder{T}.AddLink{TProperty, TLinked, TLinkedProperty}(Expression{Func{T, TProperty}}, Expression{Func{TLinked, TLinkedProperty}}, Action{FetchLinkBuilder{TLinked}}?)"/>
     public FetchLinkBuilder<TLinked> AddLink<TProperty, TNested, TNestedProperty>(
         Expression<Func<TLinked, TProperty>> to,
@@ -112,8 +182,11 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
 
     public FetchLinkType LinkType { get; set; }
     public string? Alias { get; set; }
+    public string EntityLogicalName => entityLogicalName;
     public List<string> Filters { get; } = [];
+    public List<FetchAggregate> Aggregates { get; } = [];
     public List<FetchLink> Links { get; } = [];
+    public bool HasAttributes => _attributes.Count > 0;
 
     public void AddAttribute(string name)
     {
@@ -143,7 +216,17 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
         return link;
     }
 
-    public void Write(XmlWriter writer)
+    public static void WriteAliasOrder(XmlWriter writer, (string Alias, bool Descending) order)
+    {
+        writer.WriteStartElement("order");
+        writer.WriteAttributeString("alias", order.Alias);
+        if (order.Descending)
+            writer.WriteAttributeString("descending", "true");
+        writer.WriteEndElement();
+    }
+
+    /// <summary>Writes the link, with the orders by alias that name an aggregate or a group of this link.</summary>
+    public void Write(XmlWriter writer, IReadOnlyList<(string Alias, bool Descending)> aliasOrders)
     {
         // Without an alias Dataverse names the link itself, and the values would come back under a name no property
         // of the result type reads.
@@ -169,6 +252,9 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
             writer.WriteEndElement();
         }
 
+        foreach (var aggregate in Aggregates)
+            aggregate.Write(writer);
+
         if (Filters.Count > 0)
         {
             writer.WriteStartElement("filter");
@@ -178,8 +264,11 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
             writer.WriteEndElement();
         }
 
+        foreach (var order in aliasOrders.Where(o => Aggregates.Exists(a => a.Alias == o.Alias)))
+            WriteAliasOrder(writer, order);
+
         foreach (var link in Links)
-            link.Write(writer);
+            link.Write(writer, aliasOrders);
 
         writer.WriteEndElement();
     }
