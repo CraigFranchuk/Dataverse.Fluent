@@ -8,6 +8,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `FetchXmlOptions.EntitySet` sends a FetchXML query to another entity set than the one the result type is mapped to
+  ([#356](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/356)):
+  `client.Fetch<Row>(fetchXml, new FetchXmlOptions { EntitySet = "new_messages" })`, and the same option on
+  `FetchBuilder<T>(entityLogicalName, options)`. One row type can read several tables, and a row type without
+  `[DataverseEntity]` (an aggregate or ID-only row) can be read at all; until now each table needed its own subclass.
+  The set is not derived from the FetchXML's `<entity name>`: that would need metadata.
+
 - `FetchBuilder<T>.AddLink` joins a related table with a `link-entity`
   ([#355](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/355)):
   `AddLink(m => m.Employer, (Account a) => a.AccountId, link => link.AddFilter(a => a.PortalEmployerId == "E-1001"))`.
