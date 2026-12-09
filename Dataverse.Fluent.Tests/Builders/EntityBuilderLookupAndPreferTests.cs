@@ -128,6 +128,48 @@ public class EntityBuilderLookupAndPreferTests
     }
 
     [Fact]
+    public async Task SetLookup_OnALookupProperty_TakesTheNavigationFromTheAttribute_AndTheSetFromTheArgument()
+    {
+        var (client, handler) = CreateClient();
+
+        // The attribute names "accounts"; the record came from another table, so the caller names that one.
+        await client.Entity<LookupContact>(entitySet: "new_archivedcontacts")
+            .SetLookup(c => c.Employer, "new_archivedaccounts", AccountId)
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal($"/new_archivedaccounts({AccountId})", Bind(Assert.Single(handler.Requests), "new_EmployerId"));
+    }
+
+    [Fact]
+    public async Task SetLookup_OnAPolymorphicLookup_BindsTheTargetWithThatEntitySet()
+    {
+        var (client, handler) = CreateClient();
+
+        await client.Entity<LookupContact>()
+            .Set(c => c.Customer, new DataverseReference("account", Guid.NewGuid()))
+            .SetLookup(c => c.Customer, "contacts", AccountId)
+            .CreateAsync(TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"/contacts({AccountId})", Bind(request, "parentcustomerid_contact"));
+        Assert.False(request.Json.TryGetProperty("parentcustomerid_account@odata.bind", out _));
+    }
+
+    [Fact]
+    public void SetLookup_OnAPropertyThatCannotBeResolved_Throws()
+    {
+        var (client, _) = CreateClient();
+        var entity = client.Entity<LookupContact>();
+
+        var notLookup = Assert.Throws<ArgumentException>(() => entity.SetLookup(c => c.LastName, "accounts", AccountId));
+        Assert.Contains("LookupContact.LastName is not a lookup", notLookup.Message);
+        var notTarget = Assert.Throws<ArgumentException>(() => entity.SetLookup(c => c.Customer, "leads", AccountId));
+        Assert.Contains("accounts, contacts", notTarget.Message);
+        Assert.Throws<ArgumentNullException>(() => entity.SetLookup<Guid?>(null!, "accounts", AccountId));
+        Assert.ThrowsAny<ArgumentException>(() => entity.SetLookup(c => c.Employer, " ", AccountId));
+    }
+
+    [Fact]
     public async Task SetLookup_ThenSetLookup_LastBindingWins()
     {
         var (client, handler) = CreateClient();

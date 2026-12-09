@@ -223,6 +223,60 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
+    /// Sets a <see cref="DataverseLookupAttribute"/> property to reference a record by its ID in an entity set given
+    /// at run time. The navigation property comes from the attribute; <paramref name="relatedEntitySet"/> replaces the
+    /// attribute's entity set. Use it when one record type is read from several tables (the <c>entitySet</c>
+    /// override), so a lookup back to "the same table" points at whichever table the record came from. Otherwise
+    /// <see cref="Set{TProperty}(Expression{Func{T, TProperty}}, TProperty)"/> takes both names from the attribute.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the lookup property</typeparam>
+    /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.ParentMessage)</param>
+    /// <param name="relatedEntitySet">The related entity set name (e.g., "new_messages")</param>
+    /// <param name="relatedEntityId">The ID of the related entity</param>
+    /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <remarks>
+    /// A polymorphic lookup (<see cref="DataverseReference"/>) is bound through the navigation property of the target
+    /// whose entity set is <paramref name="relatedEntitySet"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, or
+    /// it is a polymorphic lookup and <paramref name="relatedEntitySet"/> is not the entity set of one of its targets.</exception>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        if (string.IsNullOrWhiteSpace(relatedEntitySet))
+            throw new ArgumentNullException(nameof(relatedEntitySet));
+
+        var property = Expressions.MemberPathExtractor.GetProperty(lookup);
+        var member = EntityTypeMetadata.For(typeof(T)).Find(property);
+        var name = $"{typeof(T).Name}.{property.Name}";
+
+        switch (member?.Kind)
+        {
+            case EntityMemberKind.Lookup:
+                return SetLookup(member.Lookup!.NavigationProperty, relatedEntitySet, relatedEntityId);
+
+            case EntityMemberKind.PolymorphicLookup:
+                var target = member.Targets.FirstOrDefault(t => string.Equals(t.EntitySet, relatedEntitySet, StringComparison.Ordinal))
+                    ?? throw new ArgumentException(
+                        $"'{relatedEntitySet}' is not the entity set of one of the targets of {name} " +
+                        $"({string.Join(", ", member.Targets.Select(t => t.EntitySet))}). Add a [DataverseLookupTarget] for it.",
+                        nameof(relatedEntitySet));
+
+                // Every navigation property of the lookup writes the same column: drop any earlier value first.
+                foreach (var writeName in member.WriteNames)
+                    _payload.Remove(writeName);
+
+                return SetLookup(target.NavigationProperty, relatedEntitySet, relatedEntityId);
+
+            default:
+                throw new ArgumentException(
+                    $"{name} is not a lookup. Map it with [DataverseLookup(\"logicalname\", \"entityset\")], " +
+                    "or name the lookup with SetLookup(lookupField, relatedEntitySet, relatedEntityId).",
+                    nameof(lookup));
+        }
+    }
+
+    /// <summary>
     /// Sets a lookup field to reference an entity by its alternate key.
     /// </summary>
     /// <param name="lookupField">The lookup field name (e.g., "parentcustomerid_account")</param>

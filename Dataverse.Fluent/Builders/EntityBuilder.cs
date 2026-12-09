@@ -147,6 +147,10 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, Guid relatedEntityId)
         => Write.SetLookup(lookupField, relatedEntitySet, relatedEntityId);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Guid)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
+        => Write.SetLookup(lookup, relatedEntitySet, relatedEntityId);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey(string, string, string, object)"/>
     public EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet,
         string alternateKeyName, object alternateKeyValue)

@@ -8,6 +8,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `SetLookup(x => x.ParentMessage, entitySet, id)` binds a `[DataverseLookup]` property to a record in an entity set
+  given at run time ([#357](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/357)). The navigation property
+  comes from the attribute and the entity set from the argument, for a record type that is read from several tables
+  through the `entitySet` override, where the attribute cannot name the table a lookup points at. A polymorphic lookup
+  is bound through the target with that entity set. On `EntityBuilder<T>` and `EntityWriteBuilder<T>`.
+
 - `FetchXmlOptions.EntitySet` sends a FetchXML query to another entity set than the one the result type is mapped to
   ([#356](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/356)):
   `client.Fetch<Row>(fetchXml, new FetchXmlOptions { EntitySet = "new_messages" })`, and the same option on

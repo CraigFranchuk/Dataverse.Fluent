@@ -163,6 +163,7 @@ await client.Entity<OrderLine>()
 | Method | Generated `@odata.bind` value |
 |--------|-------------------------------|
 | `SetLookup(field, entitySet, id)` | `/accounts(12345678-1234-1234-1234-123456789012)` |
+| `SetLookup(c => c.ParentMessage, entitySet, id)` | `/new_messages(12345678-...)`; the navigation property comes from `[DataverseLookup]`, the entity set from the argument, for a record type read from several tables |
 | `SetLookupByAlternateKey(field, entitySet, keyName, value)` | `/accounts(accountnumber='ACC-001')` |
 | `SetLookupByAlternateKey<TRelated, TKey>(field, entitySet, a => a.AccountNumber, value)` | same as above; the key name comes from the expression and honours `[JsonPropertyName]` |
 | `SetLookupByAlternateKeys(field, entitySet, dictionary)` | `/products(dataareaid='USMF',itemnumber='A0001')` |
