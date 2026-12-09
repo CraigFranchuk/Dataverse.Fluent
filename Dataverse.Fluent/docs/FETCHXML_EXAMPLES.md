@@ -251,10 +251,11 @@ var rows = await client.FetchBuilder<Message>()
   `sum`, `average`, `min`, `max`). Give one when the query has the same function twice: `Sum(m => m.Size, "bytes")`.
   A group always takes an alias.
 - `GroupBy(selector, alias)` returns one row per value. `GroupBy(selector, FetchDateGrouping.Month, alias)` groups by
-  a part of a date: day, week, month, quarter, year, fiscal period or fiscal year.
+  a part of a date: day, week, month, quarter, year, fiscal period or fiscal year. The part is a number, except a
+  fiscal period, which is text such as `"2026-04"`.
 - The same methods are available inside `AddLink`, to group by or aggregate a column of the linked table.
-- `AddOrder("alias", descending: true)` orders by an aggregate or a group. An aggregate is ordered by alias, not by
-  attribute.
+- `AddOrder("alias", descending: true)` orders by an aggregate or a group, also one added inside a link. An
+  aggregate is ordered by alias, not by attribute.
 
 ```csharp
 // The ten employers with the most messages, by the month the messages were sent.
@@ -272,8 +273,7 @@ These throw `InvalidOperationException` when the FetchXML is built, because Data
 - an aggregate or group together with `AddAttribute`, `AddAttributes` or `AddAllAttributes` (group by the column to
   read it);
 - the same alias twice;
-- `AddOrder` by attribute in an aggregate query, or by an alias that no aggregate or group has;
-- `Distinct()` together with aggregates (use `CountColumn(selector, distinct: true)`).
+- `AddOrder` by attribute in an aggregate query, or by an alias that no aggregate or group has.
 
 Dataverse refuses an aggregate over more than 50,000 rows (error `0x8004e023`): filter the rows first. An aggregate
 with more than 5,000 groups is read page by page. An aggregate over rows with no value is left out of the row, so give

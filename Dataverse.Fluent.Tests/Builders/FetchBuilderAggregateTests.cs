@@ -153,7 +153,18 @@ public class FetchBuilderAggregateTests
             "<attribute name=\"revenue\" aggregate=\"max\" alias=\"revenue\" />" +
             "<attribute name=\"new_portalemployerid\" aggregate=\"countcolumn\" distinct=\"true\" alias=\"ids\" />",
             fetchXml);
-        Assert.Contains("<order alias=\"employer\" />", fetchXml);
+
+        // The order by an alias of the link is written inside the link, where Dataverse looks for it.
+        Assert.EndsWith("<order alias=\"employer\" /></link-entity></entity></fetch>", fetchXml);
+    }
+
+    [Fact]
+    public void Distinct_WithAnAggregate_IsWritten()
+    {
+        // Dataverse accepts distinct on an aggregate fetch (checked 2026-12-09).
+        var fetchXml = Fetch().Count(m => m.MessageId).Distinct().BuildFetchXml();
+
+        Assert.StartsWith("<fetch distinct=\"true\" aggregate=\"true\">", fetchXml);
     }
 
     [Fact]
@@ -174,7 +185,6 @@ public class FetchBuilderAggregateTests
         { "all attributes", b => b.AddAllAttributes().GroupBy(m => m.Subject, "subject"), "cannot also read plain attributes" },
         { "link attribute", b => b.Count(m => m.MessageId, "count").AddLink(m => m.Employer, (Employer a) => a.AccountId, l => l.Alias("e").AddAttribute(a => a.Name)), "cannot also read plain attributes" },
         { "order by attribute", b => b.Count(m => m.MessageId, "count").AddOrder(m => m.Subject), "ordered by alias, not by attribute ('new_subject')" },
-        { "distinct", b => b.Count(m => m.MessageId, "count").Distinct(), "CountColumn" },
         { "same alias", b => b.Count(m => m.MessageId, "n").Sum(m => m.Size, "n"), "alias 'n' is used more than once" },
         { "same alias in a link", b => b.Count(m => m.MessageId, "n").AddLink(m => m.Employer, (Employer a) => a.AccountId, l => l.GroupBy(a => a.Name, "n")), "alias 'n' is used more than once" },
         { "order by an unknown alias", b => b.Count(m => m.MessageId, "count").AddOrder("total"), "'total', which is not the alias of an aggregate or a group (count)" },

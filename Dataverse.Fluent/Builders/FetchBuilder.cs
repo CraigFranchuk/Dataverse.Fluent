@@ -245,7 +245,8 @@ public sealed class FetchBuilder<T>
 
     /// <summary>
     /// Groups the aggregates by a part of a date column (<c>groupby="true"</c> with <c>dategrouping</c>): one row
-    /// per month, year and so on. The part comes back under <paramref name="alias"/> as a number.
+    /// per month, year and so on. The part comes back under <paramref name="alias"/>: a number, except a fiscal
+    /// period, which is text such as <c>"2026-04"</c> (checked 2026-12-09).
     /// </summary>
     /// <param name="selector">The date column to group by.</param>
     /// <param name="dateGrouping">The part of the date.</param>
@@ -260,9 +261,14 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
-    /// Orders an aggregate query by the alias of one of its aggregates or groups. An aggregate is ordered by alias,
-    /// not by attribute. Repeated calls add orders after the earlier ones.
+    /// Orders an aggregate query by the alias of one of its aggregates or groups, whether it was added here or inside
+    /// a link. An aggregate is ordered by alias, not by attribute. Repeated calls add orders after the earlier ones.
     /// </summary>
+    /// <remarks>
+    /// The order is written where the alias is declared: on the table, or inside the link. FetchXML has no single list
+    /// of orders across the two, so an order on the table's own alias and one on a link's alias are not a first and a
+    /// second sort key in the order of the calls.
+    /// </remarks>
     /// <param name="alias">The alias given to the aggregate or the group.</param>
     /// <param name="descending">Whether to sort in descending order.</param>
     /// <exception cref="ArgumentException">The alias is empty or not an alias, or it is already ordered.</exception>
@@ -343,7 +349,7 @@ public sealed class FetchBuilder<T>
     /// Builds the FetchXML string without executing it.
     /// </summary>
     /// <exception cref="InvalidOperationException">The query combines what Dataverse refuses: an aggregate or group
-    /// with plain attributes, with an order by attribute or with <see cref="Distinct"/>; the same alias twice; an order
+    /// with plain attributes or with an order by attribute; the same alias twice; an order
     /// by an alias that is not an aggregate's or a group's; or a link that reads attributes without an alias.</exception>
     public string BuildFetchXml()
     {
@@ -430,21 +436,18 @@ public sealed class FetchBuilder<T>
             writer.WriteEndElement();
         }
 
-        foreach (var (alias, descending) in _aliasOrders)
+        // An order by alias is written in the element that declares the alias: Dataverse refuses an order on the
+        // entity that names an alias of a link-entity ("alias specified in order does not exist", 0x8004110a, checked
+        // 2026-12-09).
+        foreach (var order in _aliasOrders.Where(o => _aggregates.Exists(a => a.Alias == o.alias)))
         {
-            writer.WriteStartElement("order");
-            writer.WriteAttributeString("alias", alias);
-            if (descending)
-            {
-                writer.WriteAttributeString("descending", "true");
-            }
-            writer.WriteEndElement();
+            FetchLink.WriteAliasOrder(writer, order);
         }
 
         // Links
         foreach (var link in _links)
         {
-            link.Write(writer);
+            link.Write(writer, _aliasOrders);
         }
 
         writer.WriteEndElement(); // entity
@@ -484,13 +487,6 @@ public sealed class FetchBuilder<T>
             throw new InvalidOperationException(
                 $"An aggregate query is ordered by alias, not by attribute ('{_orders[0].attribute}'). " +
                 "Use AddOrder(\"alias\") with the alias of an aggregate or a group.");
-        }
-
-        if (_distinct)
-        {
-            throw new InvalidOperationException(
-                "Distinct() cannot be combined with aggregates. To count each different value once, use " +
-                "CountColumn(x => x.Column, distinct: true).");
         }
 
         var repeated = aggregates.GroupBy(a => a.Alias, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);

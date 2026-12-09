@@ -149,7 +149,8 @@ public sealed class FetchLinkBuilder<TLinked>
 
     /// <summary>
     /// Groups the aggregates by a part of a date column of the linked table (<c>groupby="true"</c> with <c>dategrouping</c>): one row
-    /// per month, year and so on. The part comes back under <paramref name="alias"/> as a number.
+    /// per month, year and so on. The part comes back under <paramref name="alias"/>: a number, except a fiscal
+    /// period, which is text such as <c>"2026-04"</c> (checked 2026-12-09).
     /// </summary>
     /// <param name="selector">The date column to group by.</param>
     /// <param name="dateGrouping">The part of the date.</param>
@@ -215,7 +216,17 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
         return link;
     }
 
-    public void Write(XmlWriter writer)
+    public static void WriteAliasOrder(XmlWriter writer, (string Alias, bool Descending) order)
+    {
+        writer.WriteStartElement("order");
+        writer.WriteAttributeString("alias", order.Alias);
+        if (order.Descending)
+            writer.WriteAttributeString("descending", "true");
+        writer.WriteEndElement();
+    }
+
+    /// <summary>Writes the link, with the orders by alias that name an aggregate or a group of this link.</summary>
+    public void Write(XmlWriter writer, IReadOnlyList<(string Alias, bool Descending)> aliasOrders)
     {
         // Without an alias Dataverse names the link itself, and the values would come back under a name no property
         // of the result type reads.
@@ -253,8 +264,11 @@ internal sealed class FetchLink(string entityLogicalName, string from, string to
             writer.WriteEndElement();
         }
 
+        foreach (var order in aliasOrders.Where(o => Aggregates.Exists(a => a.Alias == o.Alias)))
+            WriteAliasOrder(writer, order);
+
         foreach (var link in Links)
-            link.Write(writer);
+            link.Write(writer, aliasOrders);
 
         writer.WriteEndElement();
     }
