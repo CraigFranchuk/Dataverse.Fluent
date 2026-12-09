@@ -35,7 +35,7 @@ public sealed class EntityReadBuilder<T>
     /// </summary>
     public EntityReadBuilder<T> WithId(Guid id)
     {
-        _request.EntityId = id;
+        _request.EntityId = RecordId.ThrowIfEmpty(id, nameof(id));
         return this;
     }
 

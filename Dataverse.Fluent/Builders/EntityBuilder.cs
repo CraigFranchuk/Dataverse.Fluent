@@ -31,7 +31,8 @@ public sealed class EntityBuilder<T>
 
     internal EntityBuilder(IDataverseTransport client, Guid? id = null, string? entitySet = null)
     {
-        _request = new EntityRequest(client, typeof(T), entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>(), id);
+        _request = new EntityRequest(client, typeof(T), entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>(),
+            id is { } given ? RecordId.ThrowIfEmpty(given, nameof(id)) : null);
     }
 
     private EntityReadBuilder<T> Read => _read ??= new EntityReadBuilder<T>(_request);
@@ -45,7 +46,7 @@ public sealed class EntityBuilder<T>
     /// </summary>
     public EntityBuilder<T> WithId(Guid id)
     {
-        _request.EntityId = id;
+        _request.EntityId = RecordId.ThrowIfEmpty(id, nameof(id));
         return this;
     }
 

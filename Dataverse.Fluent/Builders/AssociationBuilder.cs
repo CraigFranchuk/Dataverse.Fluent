@@ -49,7 +49,7 @@ public class AssociationBuilder
     {
         _state.SourceEntitySet = InferEntitySet<TSource>();
         _state.SourceType = typeof(TSource);
-        _state.SourceKeySegment = id.ToString();
+        _state.SourceKeySegment = RecordId.ThrowIfEmpty(id, nameof(id)).ToString();
         return new AssociationBuilder<TSource>(_state);
     }
 
@@ -62,7 +62,7 @@ public class AssociationBuilder
     {
         _state.SourceEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
         _state.SourceType = null;
-        _state.SourceKeySegment = id.ToString();
+        _state.SourceKeySegment = RecordId.ThrowIfEmpty(id, nameof(id)).ToString();
         return this;
     }
 
@@ -186,6 +186,7 @@ public class AssociationBuilder
     public AssociationBuilder To<TTarget>(Guid id)
     {
         _state.TargetEntitySet = InferEntitySet<TTarget>();
+        RecordId.ThrowIfEmpty(id, nameof(id));
         _state.TargetKey = _ => id.ToString();
         return this;
     }
@@ -198,6 +199,7 @@ public class AssociationBuilder
     public AssociationBuilder To(string entitySet, Guid id)
     {
         _state.TargetEntitySet = ValidateEntitySet(entitySet, nameof(entitySet));
+        RecordId.ThrowIfEmpty(id, nameof(id));
         _state.TargetKey = _ => id.ToString();
         return this;
     }

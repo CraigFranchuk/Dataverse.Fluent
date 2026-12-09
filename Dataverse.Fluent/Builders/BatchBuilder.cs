@@ -141,6 +141,7 @@ public sealed class BatchBuilder
     /// </summary>
     public BatchBuilder AddUpdate<T>(Guid id, T entity, string? entitySet = null) where T : class
     {
+        RecordId.ThrowIfEmpty(id, nameof(id));
         ArgumentNullException.ThrowIfNull(entity);
         var payload = SerializeEntity(entity, DataverseOperation.Create, DataverseOperation.Update);
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Patch, $"{entitySet ?? InferEntitySet<T>()}({id})", payload, UpdateOnlyHeaders));
@@ -152,6 +153,7 @@ public sealed class BatchBuilder
     /// </summary>
     public BatchBuilder AddUpsert<T>(Guid id, T entity, string? entitySet = null) where T : class
     {
+        RecordId.ThrowIfEmpty(id, nameof(id));
         ArgumentNullException.ThrowIfNull(entity);
         var payload = SerializeEntity(entity, DataverseOperation.Create, DataverseOperation.Update);
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Patch, $"{entitySet ?? InferEntitySet<T>()}({id})", payload));
@@ -169,6 +171,7 @@ public sealed class BatchBuilder
     /// <param name="entitySet">Optional entity set name (inferred from <typeparamref name="T"/> if not provided).</param>
     public BatchBuilder AddDelete<T>(Guid id, string? entitySet = null)
     {
+        RecordId.ThrowIfEmpty(id, nameof(id));
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Delete, $"{entitySet ?? InferEntitySet<T>()}({id})", null));
         return this;
     }
@@ -180,6 +183,7 @@ public sealed class BatchBuilder
     /// <param name="id">The ID of the record to delete.</param>
     public BatchBuilder AddDelete(string entitySet, Guid id)
     {
+        RecordId.ThrowIfEmpty(id, nameof(id));
         ArgumentException.ThrowIfNullOrWhiteSpace(entitySet);
         GetOrCreateChangeSet().Requests.Add(CreateRequest(HttpMethod.Delete, $"{entitySet}({id})", null));
         return this;
@@ -230,6 +234,8 @@ public sealed class BatchBuilder
     /// <exception cref="ArgumentException">An entity set or the navigation property is <see langword="null"/> or blank.</exception>
     public BatchBuilder AddAssociate(string entitySet1, Guid id1, string navigationProperty, string entitySet2, Guid id2)
     {
+        RecordId.ThrowIfEmpty(id1, nameof(id1));
+        RecordId.ThrowIfEmpty(id2, nameof(id2));
         ArgumentException.ThrowIfNullOrWhiteSpace(entitySet1);
         ArgumentException.ThrowIfNullOrWhiteSpace(navigationProperty);
         ArgumentException.ThrowIfNullOrWhiteSpace(entitySet2);
@@ -347,6 +353,7 @@ public sealed class BatchBuilder
 
     private BatchBuilder AddRetrieveCore<T>(string entitySet, Guid id, string[] select)
     {
+        RecordId.ThrowIfEmpty(id, nameof(id));
         ArgumentNullException.ThrowIfNull(select);
         foreach (var column in select)
             ArgumentException.ThrowIfNullOrWhiteSpace(column, nameof(select));
