@@ -9,6 +9,7 @@ included.
 - [Basic Queries](#basic-queries)
 - [Filtering](#filtering)
 - [Joining a Related Table](#joining-a-related-table)
+- [Aggregates](#aggregates)
 - [Ordering](#ordering)
 - [Pagination](#pagination)
 - [Performance Options](#performance-options)
@@ -216,6 +217,67 @@ var messages = await client.FetchBuilder<Message>()
         .AddAttribute(a => a.Name))
     .ExecuteAsync();
 ```
+
+## Aggregates
+
+`Count`, `CountColumn`, `Sum`, `Average`, `Min` and `Max` make the query an aggregate (`aggregate="true"`), and
+`GroupBy` groups it. Each result has an alias, and the rows are read with `ExecuteAsync<TResult>()` (or
+`StreamAsync<TResult>()`) into a type whose properties are mapped to the aliases. That type needs no table mapping: the
+query is sent to the entity set of the builder's type.
+
+```csharp
+public class CountRow
+{
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+// <fetch aggregate="true"><entity name="new_message">
+//   <attribute name="new_messageid" aggregate="count" alias="count" />
+//   <filter type="and"><condition attribute="new_isarchived" operator="eq" value="0" /></filter>
+//   <link-entity name="account" from="accountid" to="new_employerlookup" link-type="inner">...</link-entity>
+// </entity></fetch>
+var rows = await client.FetchBuilder<Message>()
+    .Count(m => m.MessageId)
+    .AddFilter(m => m.IsArchived == false)
+    .AddLink(m => m.Employer, (Account a) => a.AccountId, link => link
+        .AddFilter(a => a.PortalEmployerId == employerId))
+    .ExecuteAsync<CountRow>();
+```
+
+- `Count(selector)` counts rows; `CountColumn(selector)` counts the rows with a value in the column, and with
+  `distinct: true` its different values.
+- The alias of an aggregate is optional: left out, it is the method's name in lowercase (`count`, `countcolumn`,
+  `sum`, `average`, `min`, `max`). Give one when the query has the same function twice: `Sum(m => m.Size, "bytes")`.
+  A group always takes an alias.
+- `GroupBy(selector, alias)` returns one row per value. `GroupBy(selector, FetchDateGrouping.Month, alias)` groups by
+  a part of a date: day, week, month, quarter, year, fiscal period or fiscal year.
+- The same methods are available inside `AddLink`, to group by or aggregate a column of the linked table.
+- `AddOrder("alias", descending: true)` orders by an aggregate or a group. An aggregate is ordered by alias, not by
+  attribute.
+
+```csharp
+// The ten employers with the most messages, by the month the messages were sent.
+var rows = await client.FetchBuilder<Message>()
+    .GroupBy(m => m.Employer, "employer")
+    .GroupBy(m => m.SentOn, FetchDateGrouping.Month, "month")
+    .Count(m => m.MessageId)
+    .AddOrder("count", descending: true)
+    .Top(10)
+    .ExecuteAsync<MessagesByEmployer>();
+```
+
+These throw `InvalidOperationException` when the FetchXML is built, because Dataverse refuses them:
+
+- an aggregate or group together with `AddAttribute`, `AddAttributes` or `AddAllAttributes` (group by the column to
+  read it);
+- the same alias twice;
+- `AddOrder` by attribute in an aggregate query, or by an alias that no aggregate or group has;
+- `Distinct()` together with aggregates (use `CountColumn(selector, distinct: true)`).
+
+Dataverse refuses an aggregate over more than 50,000 rows (error `0x8004e023`): filter the rows first. An aggregate
+with more than 5,000 groups is read page by page. An aggregate over rows with no value is left out of the row, so give
+such properties nullable types.
 
 ## Ordering
 

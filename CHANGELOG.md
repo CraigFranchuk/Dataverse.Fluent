@@ -4,6 +4,22 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent
+
+- `FetchBuilder<T>` builds aggregate queries ([#366](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/366)):
+  `client.FetchBuilder<Message>().Count(m => m.MessageId).AddFilter(...).AddLink(...).ExecuteAsync<CountRow>()`.
+  `Count`, `CountColumn` (with an optional `distinct`), `Sum`, `Average`, `Min` and `Max` write an aggregate, and
+  `GroupBy` a group, optionally by a part of a date (`FetchDateGrouping`); adding one makes the query
+  `aggregate="true"`. An aggregate's alias is optional and defaults to the method's name in lowercase (`count`,
+  `average`); a group's is required. The same methods are on `FetchLinkBuilder<TLinked>`. `AddOrder("alias")` orders by alias.
+  `ExecuteAsync<TResult>()` and `StreamAsync<TResult>()` read the rows into a type mapped to the aliases, which needs no
+  table mapping: the query goes to the entity set of `T`. What Dataverse refuses throws `InvalidOperationException` when
+  the FetchXML is built: an aggregate with plain attributes, with an order by attribute or with `Distinct()`, the same
+  alias twice, and an order by an alias that is not declared. An aggregate query read with `ExecuteAsync()` or
+  `StreamAsync()` (as `T`) throws too.
+
 ## 2.1.0-beta.2 (2026-12-08)
 
 ### Dataverse.Fluent
