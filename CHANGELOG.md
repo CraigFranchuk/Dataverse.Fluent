@@ -4,6 +4,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent
+
+- A filter on a polymorphic lookup reached through a related record ends its path at the lookup value
+  ([#352](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/352)).
+  `Where(x => x.ParentCase.Customer.Id == id)` writes `parentcaseid/_customerid_value eq ...`; until now it wrote
+  `parentcaseid/_customerid_value/id`, which Dataverse rejects. Reading another member of the reference there
+  (`x.ParentCase.Customer.LogicalName`) throws `NotSupportedException`, as it does on the record's own lookup.
+
 ## 2.0.0 (2026-12-06)
 
 2.0 makes each call do what it says: a request 1.x would have sent wrong, or that Dataverse refuses, fails when it is
