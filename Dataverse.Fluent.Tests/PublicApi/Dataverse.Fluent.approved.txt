@@ -230,7 +230,9 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TProperty, TRelated, TKey>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
         public Dataverse.Fluent.DataverseRequest ToDeleteRequest() { }
         public Dataverse.Fluent.DataverseRequest ToDeleteRequest(string etag) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> UsingAlternateKey(string keyName, object keyValue) { }
@@ -281,7 +283,9 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TRelated, TKey>(string lookupField, string relatedEntitySet, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey<TProperty, TRelated, TKey>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Linq.Expressions.Expression<System.Func<TRelated, TKey>> keyExpression, TKey keyValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys(string lookupField, string relatedEntitySet, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKeys<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Collections.Generic.Dictionary<string, object> alternateKeys) { }
         public Dataverse.Fluent.DataverseRequest ToCreateRequest() { }
         public Dataverse.Fluent.DataverseRequest ToUpdateRequest() { }
         public Dataverse.Fluent.DataverseRequest ToUpsertRequest(Dataverse.Fluent.UpsertConflictResolution conflictResolution = 0) { }

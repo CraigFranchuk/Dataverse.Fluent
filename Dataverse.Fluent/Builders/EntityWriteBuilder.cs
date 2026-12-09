@@ -325,6 +325,102 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
+    /// Sets a <see cref="DataverseLookupAttribute"/> property to reference a record by its alternate key. The
+    /// navigation property and the related entity set come from the attribute.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the lookup property</typeparam>
+    /// <typeparam name="TRelated">The type of the related entity</typeparam>
+    /// <typeparam name="TKey">The type of the alternate key property</typeparam>
+    /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.Employer)</param>
+    /// <param name="keyExpression">Expression pointing to the alternate key property of the related entity</param>
+    /// <param name="keyValue">The alternate key value</param>
+    /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <remarks>
+    /// A polymorphic lookup (<see cref="DataverseReference"/>) is bound to the target whose table is
+    /// <typeparamref name="TRelated"/>'s, as named by its <see cref="DataverseEntityAttribute"/>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// // [DataverseLookup("parentcustomerid_account", "accounts")] public Guid? ParentAccount { get; set; }
+    /// await client.Entity&lt;Contact&gt;()
+    ///     .Set(c => c.LastName, "Doe")
+    ///     .SetLookupByAlternateKey(c => c.ParentAccount, (Account a) => a.AccountNumber, "ACC-001")
+    ///     .CreateAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, or
+    /// it is a polymorphic lookup and <typeparamref name="TRelated"/> is not one of its targets.</exception>
+    public EntityWriteBuilder<T> SetLookupByAlternateKey<TProperty, TRelated, TKey>(Expression<Func<T, TProperty>> lookup,
+        Expression<Func<TRelated, TKey>> keyExpression, TKey keyValue)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        ArgumentNullException.ThrowIfNull(keyExpression);
+
+        var (navigation, relatedEntitySet) = ResolveLookup(lookup, typeof(TRelated));
+        return SetLookupByAlternateKey(navigation, relatedEntitySet, EntityRequest.GetJsonPropertyName(keyExpression), keyValue!);
+    }
+
+    /// <summary>
+    /// Sets a <see cref="DataverseLookupAttribute"/> property to reference a record by multiple alternate keys
+    /// (composite key). The navigation property and the related entity set come from the attribute.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the lookup property</typeparam>
+    /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.Product)</param>
+    /// <param name="alternateKeys">Dictionary of alternate key names and values</param>
+    /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, it
+    /// is a polymorphic lookup (<see cref="DataverseReference"/>), which does not say which table the keys belong to,
+    /// or <paramref name="alternateKeys"/> is empty.</exception>
+    public EntityWriteBuilder<T> SetLookupByAlternateKeys<TProperty>(Expression<Func<T, TProperty>> lookup,
+        Dictionary<string, object> alternateKeys)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+
+        var (navigation, relatedEntitySet) = ResolveLookup(lookup, related: null);
+        return SetLookupByAlternateKeys(navigation, relatedEntitySet, alternateKeys);
+    }
+
+    // The navigation property and entity set a [DataverseLookup] property binds to. A polymorphic lookup binds to the
+    // target of the related type's table; its other navigation properties are dropped from the payload, as Set does.
+    private (string Navigation, string EntitySet) ResolveLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Type? related)
+    {
+        var property = Expressions.MemberPathExtractor.GetProperty(lookup);
+        var member = EntityTypeMetadata.For(typeof(T)).Find(property);
+        var name = $"{typeof(T).Name}.{property.Name}";
+
+        switch (member?.Kind)
+        {
+            case EntityMemberKind.Lookup:
+                return (member.Lookup!.NavigationProperty, member.Lookup.TargetEntitySet!);
+
+            case EntityMemberKind.PolymorphicLookup when related is null:
+                throw new ArgumentException(
+                    $"{name} can point at more than one table, so the keys do not say which one. " +
+                    "Use SetLookupByAlternateKeys(lookupField, relatedEntitySet, alternateKeys).",
+                    nameof(lookup));
+
+            case EntityMemberKind.PolymorphicLookup:
+                var target = member.FindTarget(AttributeNameResolver.ResolveEntityLogicalName(related))
+                    ?? throw new ArgumentException(
+                        $"{related.Name} is not one of the targets of {name} " +
+                        $"({string.Join(", ", member.Targets.Select(t => t.LogicalName))}). The related type needs " +
+                        "[DataverseEntity] with the logical name of a [DataverseLookupTarget] on the property.",
+                        nameof(lookup));
+
+                foreach (var writeName in member.WriteNames)
+                    _payload.Remove(writeName);
+
+                return (target.NavigationProperty, target.EntitySet);
+
+            default:
+                throw new ArgumentException(
+                    $"{name} is not a lookup. Map it with [DataverseLookup(\"logicalname\", \"entityset\")], " +
+                    "or name the lookup and the entity set with the string overload.",
+                    nameof(lookup));
+        }
+    }
+
+    /// <summary>
     /// Sets all properties from an entity instance.
     /// Uses JsonSerializer to respect [JsonPropertyName] attributes and ignore conditions.
     /// Properties marked with [DataverseReadOnly] are excluded according to the operation that is executed:
