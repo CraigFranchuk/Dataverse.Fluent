@@ -263,9 +263,10 @@ public sealed class BatchBuilder
     /// </remarks>
     /// <exception cref="ArgumentException">
     /// The request has an absolute URL, a raw <see cref="DataverseRequest.Content"/> body, or an impersonation header
-    /// (<c>CallerObjectId</c> or <c>MSCRMCallerID</c>), which Dataverse ignores in an operation inside a batch; or its
+    /// (<c>CallerObjectId</c> or <c>MSCRMCallerID</c>), which Dataverse ignores in an operation inside a batch; its
     /// URL addresses a batch reference (<c>$1</c>) that is not an operation in the current changeset, or it is a GET
-    /// that does.
+    /// that does; or it binds a lookup to a batch reference (<c>SetLookup(x =&gt; x.Lookup, reference)</c>) that is
+    /// not an operation in the current changeset.
     /// </exception>
     /// <exception cref="InvalidOperationException">The URL is longer than Dataverse accepts inside a batch.</exception>
     public BatchBuilder Add(DataverseRequest request)
@@ -332,6 +333,17 @@ public sealed class BatchBuilder
                     $"The request addresses the batch reference ${referenced}, which is not an operation in the current changeset. " +
                     "Content-ID references are resolved only within the same changeset; add the request after the operation " +
                     "it refers to, and do not call NewChangeset() or add a GET between them.", nameof(request));
+        }
+
+        // A lookup bound to $n points at the record an earlier operation creates. Dataverse resolves it only within
+        // that operation's changeset, which is the check AddCreate makes for its lookup bindings.
+        if (BatchReferenceBinds.Find(request.Payload) is var (navigationProperty, contentId)
+            && (request.Method == HttpMethod.Get || _currentChangeSet?.Requests.Any(r => r.ContentId == contentId) != true))
+        {
+            throw new ArgumentException(
+                $"The reference ${contentId} bound to '{navigationProperty}' is not an operation in the current changeset. " +
+                "Content-ID references are resolved only within the same changeset; add the request after the operation " +
+                "it refers to, and do not call NewChangeset() or add a GET between them.", nameof(request));
         }
 
         var headers = request.Headers.Count > 0
