@@ -249,8 +249,10 @@ public sealed class BatchBuilder
     /// Adds a request produced by a fluent builder, such as
     /// <see cref="EntityWriteBuilder{T}.ToUpsertRequest(UpsertConflictResolution)"/>,
     /// <see cref="EntityBuilder{T}.ToDeleteRequest()"/>, <see cref="ActionBuilder{TRequest, TResponse}.ToRequestAsync"/> or
-    /// <see cref="FunctionBuilder{TResponse}.ToRequestAsync"/>. This gives batched operations everything the builders
-    /// support: alternate keys, ETags, lookups, actions and functions.
+    /// <see cref="FunctionBuilder{TResponse}.ToRequestAsync"/>, or a read:
+    /// <see cref="EntityReadBuilder{T}.ToRetrieveRequest"/>, <see cref="QueryBuilder{T}.ToRequest"/> or
+    /// <see cref="FetchBuilder{T}.ToRequest"/>. This gives batched operations everything the builders
+    /// support: alternate keys, ETags, lookups, actions and functions, and typed filters, selects, expands and links.
     /// </summary>
     /// <param name="request">The request. A GET is added at the top level of the batch (closing the current
     /// changeset); any other method is added to the current changeset.</param>
@@ -265,6 +267,7 @@ public sealed class BatchBuilder
     /// URL addresses a batch reference (<c>$1</c>) that is not an operation in the current changeset, or it is a GET
     /// that does.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The URL is longer than Dataverse accepts inside a batch.</exception>
     public BatchBuilder Add(DataverseRequest request)
     {
         AddCore(request);
@@ -272,9 +275,23 @@ public sealed class BatchBuilder
     }
 
     /// <summary>
-    /// Adds a request produced by a fluent builder and returns a <see cref="BatchReference"/> to it, so later
-    /// operations in the same changeset can bind to the record it creates (see <see cref="Add(DataverseRequest)"/>).
+    /// Adds a request produced by a fluent builder and returns a <see cref="BatchReference"/> to it (see
+    /// <see cref="Add(DataverseRequest)"/>). The reference finds the operation's result,
+    /// <see cref="BatchResult.this[BatchReference]"/>, and lets later operations in the same changeset bind to the
+    /// record a write creates.
     /// </summary>
+    /// <example>
+    /// <code>
+    /// var result = await client.Batch()
+    ///     .Add(client.Entity&lt;Account&gt;().UsingAlternateKey(a =&gt; a.AccountNumber, "A-1001")
+    ///         .Select(a =&gt; new { a.AccountId, a.StateCode }).ToRetrieveRequest(), out var account)
+    ///     .Add(client.Query&lt;Contact&gt;().Where(c =&gt; c.LastName == "Smith").Top(10).ToRequest(), out var contacts)
+    ///     .ExecuteAsync();
+    ///
+    /// Account? a = result[account].GetEntity&lt;Account&gt;();
+    /// List&lt;Contact&gt; c = result[contacts].GetEntities&lt;Contact&gt;();
+    /// </code>
+    /// </example>
     /// <param name="request">The request.</param>
     /// <param name="reference">Receives a reference to the queued operation.</param>
     public BatchBuilder Add(DataverseRequest request, out BatchReference reference)
@@ -451,6 +468,16 @@ public sealed class BatchBuilder
     private BatchRequest CreateRequest(HttpMethod method, string relativeUrl, JsonNode? payload, IReadOnlyDictionary<string, string>? headers = null)
     {
         _guard.ThrowIfUsed();
+
+        // A URL travels in the batch's body, so it can be longer than a direct request's, up to the length Dataverse
+        // fails to parse (see RequestSender.MaxBatchedUrlLength): a long In() list or FetchXML query in a read.
+        var fullLength = _client.BaseUrl.TrimEnd('/').Length + 1 + RequestUrl.ToRelative(_client.BaseUrl, relativeUrl).Length;
+        if (fullLength > RequestSender.MaxBatchedUrlLength)
+            throw new InvalidOperationException(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "The URL of a batch operation is {0:N0} characters, more than Dataverse accepts inside $batch (about {1:N0}). " +
+                "Split a long In() list or FetchXML condition into several queries and combine the results.",
+                fullLength, RequestSender.MaxBatchedUrlLength));
+
         return new(method, relativeUrl, payload, _nextContentId++, headers);
     }
 

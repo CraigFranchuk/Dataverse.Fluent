@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 
 namespace Dataverse.Fluent.Models;
 
@@ -91,10 +92,69 @@ public class BatchOperationResult
     /// Returns <c>default</c> when the operation returned no body.
     /// </summary>
     /// <typeparam name="T">The POCO type to deserialize into.</typeparam>
+    /// <exception cref="DataverseException">Dataverse rejected the operation, such as a retrieve of a record that does
+    /// not exist (404): the error a direct request throws. Check <see cref="IsSuccess"/> first for a record that may
+    /// be missing.</exception>
+    /// <exception cref="InvalidOperationException">The operation has no response: it was rolled back or not
+    /// executed.</exception>
     public T? GetEntity<T>()
-        => string.IsNullOrWhiteSpace(Body)
+    {
+        ThrowIfNotSucceeded();
+        return string.IsNullOrWhiteSpace(Body)
             ? default
-            : System.Text.Json.JsonSerializer.Deserialize<T>(Body, Builders.JsonDefaults.CaseInsensitive);
+            : JsonSerializer.Deserialize<T>(Body, Builders.JsonDefaults.CaseInsensitive);
+    }
+
+    /// <summary>
+    /// Deserializes the rows of a collection response (a query from
+    /// <see cref="Builders.QueryBuilder{T}.ToRequest"/> or <see cref="Builders.FetchBuilder{T}.ToRequest"/>, or any GET
+    /// of a collection) with the naming rules and converters of a direct read.
+    /// </summary>
+    /// <remarks>
+    /// The rows are those of the one response: a batched query does not follow the link to a next page. The whole
+    /// response, with <c>@odata.count</c> and <c>@odata.nextLink</c> when it has them, is <see cref="Body"/>.
+    /// </remarks>
+    /// <typeparam name="T">The POCO type of a row.</typeparam>
+    /// <exception cref="DataverseException">Dataverse rejected the operation: the error a direct request throws.</exception>
+    /// <exception cref="InvalidOperationException">The operation has no response (it was rolled back or not
+    /// executed), or its response is not a collection: read a single record with <see cref="GetEntity{T}"/>.</exception>
+    public List<T> GetEntities<T>()
+    {
+        ThrowIfNotSucceeded();
+
+        // Parsed first to tell a collection from a single record, which would otherwise read as no rows. The rows are
+        // then read from the parsed body's own bytes.
+        using var document = string.IsNullOrWhiteSpace(Body) ? null : JsonDocument.Parse(Body);
+        if (document is null
+            || document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("value", out var value)
+            || value.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException(
+                $"The response of the operation with Content-ID {ContentId} ({(int)StatusCode} {StatusCode}) is not a collection: " +
+                "it has no \"value\" array. Read a single record with GetEntity<T>().");
+        }
+
+        var rows = value.Deserialize<List<T>>(Builders.JsonDefaults.CaseInsensitive) ?? [];
+        rows.RemoveAll(row => row is null);
+        return rows;
+    }
+
+    // A failed operation's body is an error, which would otherwise be read as a record with nothing set.
+    private void ThrowIfNotSucceeded()
+    {
+        switch (Outcome)
+        {
+            case BatchOperationOutcome.Succeeded:
+                return;
+            case BatchOperationOutcome.Failed or BatchOperationOutcome.ChangesetFailed:
+                throw DataverseException.FromBatchOperation(this);
+            default:
+                throw new InvalidOperationException(
+                    $"The operation with Content-ID {ContentId} has no response to read: its outcome is {Outcome}. " +
+                    "Check IsSuccess, or call BatchResult.ThrowIfAnyFailed(), before reading a result.");
+        }
+    }
 
     /// <summary>
     /// The ID Dataverse gave this operation (its <c>REQ_ID</c> header in the batch response), reported as
@@ -133,14 +193,15 @@ public class BatchOperationResult
 }
 
 /// <summary>
-/// A handle to a write operation queued in a batch changeset. Use the <see cref="ContentId"/> to
-/// reference a record that is created earlier in the same changeset (for example, to set a lookup
-/// on a child record to its not-yet-created parent). The reference is resolved server-side via the
+/// A handle to an operation queued in a batch. It finds the operation's result
+/// (<see cref="BatchResult.this[BatchReference]"/>), and for a write queued in a changeset, the
+/// <see cref="ContentId"/> references the record it creates from later operations of that changeset (for example, to
+/// set a lookup on a child record to its not-yet-created parent). That reference is resolved server-side via the
 /// OData <c>$&lt;content-id&gt;</c> syntax.
 /// </summary>
 /// <remarks>
-/// A reference is only valid within the same changeset and only for operations added before the
-/// referencing operation.
+/// As a reference to a created record it is only valid within the same changeset and only for operations added before
+/// the referencing operation. As a handle to a result it is valid for the batch it came from.
 /// </remarks>
 public readonly struct BatchReference
 {
@@ -172,6 +233,28 @@ public class BatchResult
     /// The individual operation results, in the same order as the batch requests.
     /// </summary>
     public IReadOnlyList<BatchOperationResult> Results { get; }
+
+    /// <summary>
+    /// The result of the operation <paramref name="reference"/> was returned for, by
+    /// <see cref="Builders.BatchBuilder.Add(DataverseRequest, out BatchReference)"/> or an <c>AddCreate</c> of the
+    /// batch this result came from.
+    /// </summary>
+    /// <param name="reference">The reference to the queued operation.</param>
+    /// <exception cref="KeyNotFoundException">The batch has no operation with the reference's Content-ID.</exception>
+    public BatchOperationResult this[BatchReference reference]
+    {
+        get
+        {
+            // Results are in batch order and Content-IDs count from 1, so the result is normally at that position.
+            var index = reference.ContentId - 1;
+            if (index >= 0 && index < Results.Count && Results[index].ContentId == reference.ContentId)
+                return Results[index];
+
+            return Results.FirstOrDefault(r => r.ContentId == reference.ContentId)
+                ?? throw new KeyNotFoundException(
+                    $"The batch result has no operation with Content-ID {reference.ContentId}. Use a reference returned by the batch that produced this result.");
+        }
+    }
 
     /// <summary>
     /// Whether all operations in the batch succeeded.

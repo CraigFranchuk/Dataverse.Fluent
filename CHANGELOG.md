@@ -23,6 +23,34 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `$1/contact_customer_accounts`) to an operation that is not in the current changeset, or that is a GET
   ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)). It is the check `AddCreate` makes for a
   lookup bound to a reference; until now Dataverse rejected such a request after the round trip.
+- A batch takes the reads the typed builders build, and reads their results typed
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)), so several independent lookups cost one
+  round trip without a hand-written URL:
+  `batch.Add(client.Query<Contact>().Where(c => c.ExternalId == "C-2002").ToRequest(), out var contacts)`, then
+  `result[contacts].GetEntities<Contact>()`.
+  - `EntityBuilder<T>.ToRetrieveRequest()` and `EntityReadBuilder<T>.ToRetrieveRequest()` build the request
+    `RetrieveAsync` sends: the ID or alternate key, `Select`, `Expand`, and the `Prefer` header for formatted values
+    and a polymorphic lookup.
+  - `QueryBuilder<T>.ToRequest()` builds the request `GetListAsync` sends. A `Top` above 5,000 throws
+    `InvalidOperationException`: it takes several requests.
+  - `FetchBuilder<T>.ToRequest()` builds the query's request, and `ToRequest<TResult>()` that of a query whose rows are
+    another type, such as an aggregate.
+  - `BatchOperationResult.GetEntities<T>()` reads the rows of a collection response, with the naming rules and
+    converters of a direct read. It throws `InvalidOperationException` for a response that is not a collection.
+  - `BatchResult` has an indexer that takes the `BatchReference` of `Add(request, out reference)` or `AddCreate`, so a
+    result is found without counting Content-IDs.
+
+  A batched query is one request and returns one page (at most 5,000 rows): nothing follows a next link, so state the
+  limit with `Top`. A retrieve of a record that does not exist is a failed operation (404), as it is an exception
+  from `RetrieveAsync`; add `ContinueOnError()` and check `IsSuccess` when the record may be missing.
+- **Behaviour change:** `BatchOperationResult.GetEntity<T>()` throws for an operation that did not succeed
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)): the `DataverseException` a direct request
+  throws when Dataverse rejected the operation, and `InvalidOperationException` when it was rolled back or not
+  executed. Until now it read the error body as a record and returned one with nothing set.
+- A batch operation whose URL is longer than Dataverse accepts inside `$batch` (about 65,000 characters with the base
+  URL) throws `InvalidOperationException` when it is added
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)). A URL too long for a direct request, such as
+  a FetchXML query with a long `In` list, is fine in a batch.
 
 ## 2.1.0-beta.3 (2026-12-09)
 

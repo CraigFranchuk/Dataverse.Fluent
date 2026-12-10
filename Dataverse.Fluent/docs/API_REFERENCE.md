@@ -94,6 +94,7 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | `GetPagedAsync(continuationToken)` | Page by page across requests: the page after the one whose `ContinuationToken` is given, or the first page for `null`. The same query is built for every page; the token holds the position only. Needs `PageSize` with a token |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |
+| `ToRequest()` | The `DataverseRequest` `GetListAsync()` sends, for a batch: one page, read with `GetEntities<T>()`. A `Top` above 5,000 throws |
 | `CountAsync()` | `$count` (Dataverse caps it at 5,000) |
 
 `DataverseFunctions` holds markers for the Dataverse query functions (`Under`, `EqualUserId`, `LastXDays`, `In`, ...)
@@ -137,6 +138,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 |----------|---------|
 | `RetrieveAsync()` | `T?` |
 | `RetrieveWithMetadataAsync()` | `DataverseEntityResult<T>`: `Entity`, `ETag`, `FormattedValues` |
+| `ToRetrieveRequest()` | The `DataverseRequest`, for a batch; read with `GetEntity<T>()` |
 
 ### `EntityWriteBuilder<T>`
 
@@ -166,9 +168,10 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `AddDeepInsert(parent, navigation, children)`, `AddAssociate(...)` | Related records |
 | `AddRetrieve<T>(id, select...)`, `AddRetrieve<T>(entitySet, id, select...)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
 | `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`. One whose URL starts with a reference (`WithReference`, or `$"{reference}/relationship"`) must follow the operation it refers to in the same changeset |
+| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`: a write, an action or function, or a read (`ToRetrieveRequest()`, `QueryBuilder<T>.ToRequest()`, `FetchBuilder<T>.ToRequest()`). The reference finds its result |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation |
-| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
+| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()` for a record, `GetEntities<T>()` for the rows of a query; both throw when the operation did not succeed), `result[reference]` (the result of the operation a `BatchReference` was returned for), `ThrowIfAnyFailed()` |
 
 ## Related records
 
@@ -182,7 +185,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 
 | Builder | Methods |
 |---------|---------|
-| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddFilterAny(predicates)` (a run-time list joined with `or`), `AddLink(to, from, link => ...)` (a `link-entity`; in the link: `LinkType`, `Alias`, `AddAttribute`, `AddAttributes`, `AddFilter`, `AddLink`), aggregates (`Count`, `CountColumn`, `Sum`, `Average`, `Min`, `Max`, `GroupBy`; an aggregate's alias defaults to the method's name, a group's is required; also inside a link; read with `ExecuteAsync<TResult>()` or `StreamAsync<TResult>()`), `AddOrder` (by column, or by alias in an aggregate), `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
+| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddFilterAny(predicates)` (a run-time list joined with `or`), `AddLink(to, from, link => ...)` (a `link-entity`; in the link: `LinkType`, `Alias`, `AddAttribute`, `AddAttributes`, `AddFilter`, `AddLink`), aggregates (`Count`, `CountColumn`, `Sum`, `Average`, `Min`, `Max`, `GroupBy`; an aggregate's alias defaults to the method's name, a group's is required; also inside a link; read with `ExecuteAsync<TResult>()` or `StreamAsync<TResult>()`), `AddOrder` (by column, or by alias in an aggregate), `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()`, `ToRequest()` and `ToRequest<TResult>()` (the `DataverseRequest`, for a batch: one page, read with `GetEntities<T>()`) |
 | `FetchQueryExecutor<T>` | `WithOptions(...)`, `ExecuteAsync()`, `StreamAsync()` |
 
 `FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top` or `page` are paged

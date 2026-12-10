@@ -161,6 +161,9 @@ public sealed class EntityBuilder<T>
     public Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)
         => Read.RetrieveWithMetadataAsync(ct);
 
+    /// <inheritdoc cref="EntityReadBuilder{T}.ToRetrieveRequest"/>
+    public DataverseRequest ToRetrieveRequest() => Read.ToRetrieveRequest();
+
     // ────────── Write stage ──────────
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.WithETag(string)"/>
