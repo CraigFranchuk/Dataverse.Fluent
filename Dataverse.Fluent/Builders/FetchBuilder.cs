@@ -561,6 +561,42 @@ public sealed class FetchBuilder<T>
         return new FetchXmlExecutor<TResult>(_client).StreamAsync(fetchXml, OptionsForResult(), ct);
     }
 
+    /// <summary>
+    /// Builds the request for the query, without sending it, so it can be queued in a batch with
+    /// <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/> and its rows read with
+    /// <see cref="Models.BatchOperationResult.GetEntities{T}"/>. The builder is consumed.
+    /// </summary>
+    /// <remarks>
+    /// A batched query is one request, so it returns one page, where <see cref="ExecuteAsync"/> reads every page:
+    /// the rows of <see cref="Top"/> or <see cref="Page"/>, and without them as many as Dataverse returns in one
+    /// response (5,000). State the limit with <see cref="Top"/> when more rows could match.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The query is an aggregate: its rows are not <typeparamref name="T"/>.
+    /// Use <see cref="ToRequest{TResult}"/>.</exception>
+    // Checked 2026-12-10 (BatchReadContractTests): a query without top, page or count answers in a batch with one
+    // response that carries morerecords. Needs live check: that the response stops at 5,000 rows.
+    public DataverseRequest ToRequest()
+    {
+        var fetchXml = BuildFetchXml();
+        ThrowIfAggregate(nameof(ToRequest));
+        _guard.Use();
+        return FetchXmlExecutor<T>.CreateRequest(fetchXml, _options);
+    }
+
+    /// <summary>
+    /// Builds the request for a query whose rows are read as <typeparamref name="TResult"/>, such as an aggregate,
+    /// without sending it: see <see cref="ToRequest"/> and <see cref="ExecuteAsync{TResult}(CancellationToken)"/>.
+    /// Read the rows with <see cref="Models.BatchOperationResult.GetEntities{T}"/> of <typeparamref name="TResult"/>.
+    /// The builder is consumed.
+    /// </summary>
+    /// <typeparam name="TResult">The type of a result row.</typeparam>
+    public DataverseRequest ToRequest<TResult>()
+    {
+        var fetchXml = BuildFetchXml();
+        _guard.Use();
+        return FetchXmlExecutor<TResult>.CreateRequest(fetchXml, OptionsForResult());
+    }
+
     // A result row has no table of its own: the query goes to the entity set of the table it reads.
     private FetchXmlOptions OptionsForResult() => new()
     {
