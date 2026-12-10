@@ -241,6 +241,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> WithId(System.Guid id) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> WithPrefer(string preferValue) { }
+        public Dataverse.Fluent.Builders.EntityBuilder<T> WithReference(Dataverse.Fluent.Models.BatchReference reference) { }
     }
     public sealed class EntityFluentBuilder<T>
     {
@@ -298,6 +299,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithETag(string etag) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithId(System.Guid id) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithPrefer(string preferValue) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithReference(Dataverse.Fluent.Models.BatchReference reference) { }
     }
     public sealed class ExpandBuilder<TRelated>
     {

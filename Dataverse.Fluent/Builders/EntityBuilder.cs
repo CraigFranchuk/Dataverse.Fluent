@@ -51,6 +51,35 @@ public sealed class EntityBuilder<T>
     }
 
     /// <summary>
+    /// Addresses the record an earlier operation of the same batch changeset creates, in place of an ID or alternate
+    /// key: the request's URL is the reference (<c>$1</c>), which Dataverse resolves to the new record. For an update
+    /// or delete that must follow a create atomically, such as moving a new record to its final state.
+    /// </summary>
+    /// <param name="reference">The reference <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/>
+    /// or an <c>AddCreate</c> returned for the operation that creates the record.</param>
+    /// <remarks>
+    /// The request exists only for a batch: build it with <c>ToUpdateRequest()</c>, <c>ToUpsertRequest()</c> or
+    /// <c>ToDeleteRequest()</c> and add it to the changeset of the operation the reference came from.
+    /// <see cref="BatchBuilder.Add(DataverseRequest)"/> throws when that operation is not in the current changeset,
+    /// and a terminal that sends the request on its own, or reads the record, throws
+    /// <see cref="InvalidOperationException"/>. The record may be created by a POST or by an upsert (checked 2026-12-10).
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await client.Batch()
+    ///     .Add(client.Entity&lt;Task&gt;().Set(t =&gt; t.Subject, "Handoff").ToCreateRequest(), out var task)
+    ///     .Add(client.Entity&lt;Task&gt;().WithReference(task).Set(t =&gt; t.StateCode, 1).ToUpdateRequest())
+    ///     .ExecuteAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="reference"/> is not one a batch returned.</exception>
+    public EntityBuilder<T> WithReference(Models.BatchReference reference)
+    {
+        _request.SetReference(reference);
+        return this;
+    }
+
+    /// <summary>
     /// Uses an alternate key for Retrieve/Update/Upsert/Delete operations. Call once per key attribute for a composite key.
     /// </summary>
     public EntityBuilder<T> UsingAlternateKey(string keyName, object keyValue)
@@ -251,6 +280,8 @@ public sealed class EntityBuilder<T>
 
     private async Task SendDeleteAsync(string? etag, CancellationToken ct)
     {
+        _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference("Build the request with ToDeleteRequest() and add it to that changeset.");
         var request = BuildDeleteRequestOnce(etag);
         await RequestSender.DeleteRecordAsync(_request.Client, request, ct).ConfigureAwait(false);
     }

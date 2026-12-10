@@ -120,6 +120,7 @@ the rows, every page is read.
 | Method | Purpose |
 |--------|---------|
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
+| `WithReference(batchReference)` | Target the record an earlier operation of the same batch changeset creates (`$1`), for `ToUpdateRequest()`, `ToUpsertRequest()` and `ToDeleteRequest()`. Sending the builder on its own throws |
 | `WithPrefer(value)` | Add a `Prefer` value. `odata.include-annotations` is merged with the library's; `return=` is set with `ReturnRepresentation()` or `ReturnMinimal()` and throws here |
 | `DeleteAsync()`, `ToDeleteRequest()` | Delete. `DeleteAsync` completes without an exception when the record is already gone (404 "does not exist") |
 | `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
@@ -164,7 +165,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `AddUpdate(id, entity)`, `AddUpsert(id, entity)`, `AddDelete<T>(id)`, `AddDelete(entitySet, id)` | Write by ID |
 | `AddDeepInsert(parent, navigation, children)`, `AddAssociate(...)` | Related records |
 | `AddRetrieve<T>(id, select...)`, `AddRetrieve<T>(entitySet, id, select...)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
-| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()` |
+| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`. One whose URL starts with a reference (`WithReference`, or `$"{reference}/relationship"`) must follow the operation it refers to in the same changeset |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation |
 | `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
