@@ -23,6 +23,19 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   `$1/contact_customer_accounts`) to an operation that is not in the current changeset, or that is a GET
   ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)). It is the check `AddCreate` makes for a
   lookup bound to a reference; until now Dataverse rejected such a request after the round trip.
+- `SetLookup(c => c.ParentAccount, reference)` binds a `[DataverseLookup]` property to the record an earlier operation
+  of the same batch changeset creates ([#369](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/369)):
+  `batch.Add(client.Entity<Account>().Set(...).ToCreateRequest(), out var account)`, then
+  `batch.Add(client.Entity<Contact>().Set(...).SetLookup(c => c.ParentAccount, account).ToCreateRequest())`. The
+  navigation property comes from the attribute and the bind is the reference (`$1`). For a polymorphic lookup,
+  `SetLookup(c => c.Customer, "accounts", reference)` names the entity set of the target. On `EntityBuilder<T>` and
+  `EntityWriteBuilder<T>`, for `ToCreateRequest()`, `ToUpdateRequest()` and `ToUpsertRequest()`.
+- A lookup bound to a batch reference is checked wherever it was written, a bind by name
+  (`Set("x@odata.bind", reference.Token)`) included ([#369](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/369)):
+  `Batch().Add(request)` throws `ArgumentException` when the reference is not an operation in the current changeset,
+  the check `AddCreate` makes for its lookup bindings, and `CreateAsync`, `UpdateAsync` and `UpsertAsync` throw
+  `InvalidOperationException`, because a reference means nothing outside a batch. Until now Dataverse rejected such a
+  request after the round trip.
 - A batch takes the reads the typed builders build, and reads their results typed
   ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)), so several independent lookups cost one
   round trip without a hand-written URL:

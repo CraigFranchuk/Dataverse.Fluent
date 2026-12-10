@@ -184,6 +184,14 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
         => Write.SetLookup(lookup, relatedEntitySet, relatedEntityId);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Models.BatchReference reference)
+        => Write.SetLookup(lookup, reference);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Models.BatchReference reference)
+        => Write.SetLookup(lookup, relatedEntitySet, reference);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey(string, string, string, object)"/>
     public EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet,
         string alternateKeyName, object alternateKeyValue)

@@ -504,6 +504,24 @@ await client.Batch()
     .ExecuteAsync();
 ```
 
+A request from a write builder binds a lookup to a record created earlier in the changeset with
+`SetLookup(x => x.Lookup, reference)`. The navigation property comes from `[DataverseLookup]`:
+
+```csharp
+await client.Batch()
+    .Add(client.Entity<Account>().Set(a => a.Name, "Contoso").ToCreateRequest(), out var account)
+    .Add(client.Entity<Contact>()
+        .Set(c => c.LastName, "Rivera")
+        .SetLookup(c => c.ParentAccount, account)   // "parentcustomerid_account@odata.bind": "$1"
+        .ToCreateRequest())
+    .ExecuteAsync();
+```
+
+For a lookup that can point at several tables, name the entity set of the new record:
+`SetLookup(c => c.Customer, "accounts", account)`. `Add` throws when the reference is not an operation in the current
+changeset (after `NewChangeset()` or a GET), and a request that carries a reference throws when it is sent on its own
+(`CreateAsync()`).
+
 A write can address the record an earlier operation of the same changeset creates, with `WithReference`. The create
 and the write that follows it then succeed or fail together, for example to create a record and move it to a state
 it cannot be created in:
@@ -530,6 +548,7 @@ an upsert can be referenced as well as one created by a POST, and a bound action
 (`$"{queue}/Microsoft.Dynamics.CRM.AddToQueue"`). A reference stands in a URL, a lookup binding or the `@odata.id` of
 an association: Dataverse does not resolve one in an action's record parameter (404 "Resource not found for the
 segment '$1'"), so call an unbound action on the new record after the batch, with the ID from the create's result.
+
 The read builders do the same, so several independent reads cost one round trip. `Add(request, out reference)` hands
 back a reference that finds the operation's result:
 

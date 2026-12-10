@@ -284,6 +284,106 @@ public sealed class EntityWriteBuilder<T>
     }
 
     /// <summary>
+    /// Sets a <see cref="DataverseLookupAttribute"/> property to reference the record an earlier operation of the same
+    /// batch changeset creates. The navigation property comes from the attribute, and the bind is the reference
+    /// (<c>"parentcustomerid_account@odata.bind": "$1"</c>), which Dataverse resolves to the new record.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the lookup property</typeparam>
+    /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.ParentAccount)</param>
+    /// <param name="reference">The reference <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/>
+    /// or an <c>AddCreate</c> returned for the operation that creates the record.</param>
+    /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <remarks>
+    /// The request exists only for a batch: build it with <see cref="ToCreateRequest"/>, <see cref="ToUpdateRequest"/>
+    /// or <see cref="ToUpsertRequest"/> and add it to the changeset of the operation the reference came from.
+    /// <see cref="BatchBuilder.Add(DataverseRequest)"/> throws when that operation is not in the current changeset,
+    /// and <see cref="CreateAsync"/>, <see cref="UpdateAsync"/> and <see cref="UpsertAsync"/> throw
+    /// <see cref="InvalidOperationException"/>. For a polymorphic lookup (<see cref="DataverseReference"/>), name the
+    /// target with <see cref="SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Models.BatchReference)"/>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await client.Batch()
+    ///     .Add(client.Entity&lt;Account&gt;().Set(a =&gt; a.Name, "Contoso").ToCreateRequest(), out var account)
+    ///     .Add(client.Entity&lt;Contact&gt;().Set(c =&gt; c.LastName, "Rivera").SetLookup(c =&gt; c.ParentAccount, account).ToCreateRequest())
+    ///     .ExecuteAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, it
+    /// is a polymorphic lookup, which does not say which table the new record is in, or
+    /// <paramref name="reference"/> is not one a batch returned.</exception>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Models.BatchReference reference)
+        => SetLookupToReference(lookup, relatedEntitySet: null, reference);
+
+    /// <summary>
+    /// Sets a <see cref="DataverseLookupAttribute"/> property to reference the record an earlier operation of the same
+    /// batch changeset creates, naming the entity set that record is in: for a polymorphic lookup
+    /// (<see cref="DataverseReference"/>), which is bound through the navigation property of the target with that
+    /// entity set. See <see cref="SetLookup{TProperty}(Expression{Func{T, TProperty}}, Models.BatchReference)"/>.
+    /// </summary>
+    /// <typeparam name="TProperty">The type of the lookup property</typeparam>
+    /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.Customer)</param>
+    /// <param name="relatedEntitySet">The entity set of the record the reference stands for (e.g., "accounts")</param>
+    /// <param name="reference">The reference to the operation that creates the record.</param>
+    /// <returns>Current EntityWriteBuilder instance for chaining</returns>
+    /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, it
+    /// is a polymorphic lookup and <paramref name="relatedEntitySet"/> is not the entity set of one of its targets, or
+    /// <paramref name="reference"/> is not one a batch returned.</exception>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Models.BatchReference reference)
+    {
+        if (string.IsNullOrWhiteSpace(relatedEntitySet))
+            throw new ArgumentNullException(nameof(relatedEntitySet));
+
+        return SetLookupToReference(lookup, relatedEntitySet, reference);
+    }
+
+    private EntityWriteBuilder<T> SetLookupToReference<TProperty>(Expression<Func<T, TProperty>> lookup, string? relatedEntitySet, Models.BatchReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        if (reference.ContentId <= 0)
+            throw new ArgumentException(
+                "The reference is not one a batch returned. Use the reference from BatchBuilder.Add(request, out reference) or AddCreate(entity, out reference).",
+                nameof(reference));
+
+        var property = Expressions.MemberPathExtractor.GetProperty(lookup);
+        var member = EntityTypeMetadata.For(typeof(T)).Find(property);
+        var name = $"{typeof(T).Name}.{property.Name}";
+
+        switch (member?.Kind)
+        {
+            // The reference names the record, table included, so the attribute's entity set is not written.
+            case EntityMemberKind.Lookup:
+                return Set($"{member.Lookup!.NavigationProperty}@odata.bind", reference.Token);
+
+            case EntityMemberKind.PolymorphicLookup when relatedEntitySet is null:
+                throw new ArgumentException(
+                    $"{name} can point at more than one table ({string.Join(", ", member.Targets.Select(t => t.EntitySet))}), " +
+                    "and the reference does not say which one the new record is in. Name its entity set: " +
+                    "SetLookup(lookup, relatedEntitySet, reference).",
+                    nameof(lookup));
+
+            case EntityMemberKind.PolymorphicLookup:
+                var target = member.Targets.FirstOrDefault(t => string.Equals(t.EntitySet, relatedEntitySet, StringComparison.Ordinal))
+                    ?? throw new ArgumentException(
+                        $"'{relatedEntitySet}' is not the entity set of one of the targets of {name} " +
+                        $"({string.Join(", ", member.Targets.Select(t => t.EntitySet))}). Add a [DataverseLookupTarget] for it.",
+                        nameof(relatedEntitySet));
+
+                // Every navigation property of the lookup writes the same column: drop any earlier value first.
+                foreach (var writeName in member.WriteNames)
+                    _payload.Remove(writeName);
+
+                return Set($"{target.NavigationProperty}@odata.bind", reference.Token);
+
+            default:
+                throw new ArgumentException(
+                    $"{name} is not a lookup. Map it with [DataverseLookup(\"logicalname\", \"entityset\")], " +
+                    "or write the bind by name: Set(\"navigationproperty@odata.bind\", reference.Token).",
+                    nameof(lookup));
+        }
+    }
+
+    /// <summary>
     /// Sets a lookup field to reference an entity by its alternate key.
     /// </summary>
     /// <param name="lookupField">The lookup field name (e.g., "parentcustomerid_account")</param>
@@ -764,6 +864,7 @@ public sealed class EntityWriteBuilder<T>
     {
         _request.ThrowIfAlreadyExecuted();
         var request = BuildCreateRequest();
+        BatchReferenceBinds.ThrowIfSentDirectly(request.Payload, "ToCreateRequest");
         _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
@@ -789,6 +890,7 @@ public sealed class EntityWriteBuilder<T>
         _request.ThrowIfAlreadyExecuted();
         _request.ThrowIfAddressedByReference("Build the request with ToUpdateRequest() and add it to that changeset.");
         var request = BuildUpdateRequest();
+        BatchReferenceBinds.ThrowIfSentDirectly(request.Payload, "ToUpdateRequest");
         _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
@@ -835,6 +937,7 @@ public sealed class EntityWriteBuilder<T>
         _request.ThrowIfAlreadyExecuted();
         _request.ThrowIfAddressedByReference("Build the request with ToUpsertRequest() and add it to that changeset.");
         var request = BuildUpsertRequest(conflictResolution);
+        BatchReferenceBinds.ThrowIfSentDirectly(request.Payload, "ToUpsertRequest");
         _request.MarkExecuted();
 
         using var response = await RequestSender.SendAsync(_request.Client, request, ct).ConfigureAwait(false);
