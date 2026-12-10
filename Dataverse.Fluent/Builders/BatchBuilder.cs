@@ -256,9 +256,16 @@ public sealed class BatchBuilder
     /// </summary>
     /// <param name="request">The request. A GET is added at the top level of the batch (closing the current
     /// changeset); any other method is added to the current changeset.</param>
+    /// <remarks>
+    /// A write can address the record an earlier operation of the current changeset creates: build it with
+    /// <see cref="EntityBuilder{T}.WithReference(BatchReference)"/>, or give a raw request a URL that starts with the
+    /// reference, such as <c>$"{reference}/contact_customer_accounts"</c> to create a related record.
+    /// </remarks>
     /// <exception cref="ArgumentException">
     /// The request has an absolute URL, a raw <see cref="DataverseRequest.Content"/> body, or an impersonation header
-    /// (<c>CallerObjectId</c> or <c>MSCRMCallerID</c>), which Dataverse ignores in an operation inside a batch.
+    /// (<c>CallerObjectId</c> or <c>MSCRMCallerID</c>), which Dataverse ignores in an operation inside a batch; or its
+    /// URL addresses a batch reference (<c>$1</c>) that is not an operation in the current changeset, or it is a GET
+    /// that does.
     /// </exception>
     /// <exception cref="InvalidOperationException">The URL is longer than Dataverse accepts inside a batch.</exception>
     public BatchBuilder Add(DataverseRequest request)
@@ -311,6 +318,22 @@ public sealed class BatchBuilder
                 "batch's own to every operation. Build the batch from a client that impersonates the user, " +
                 "client.WithOptions(o => o.CallerObjectId = ...).Batch(), or send this operation on its own.", nameof(request));
 
+        // A URL that starts with $n addresses the record an earlier operation creates. Dataverse resolves it only
+        // within that operation's changeset, as it does a lookup bound to $n (see AddCreateCore).
+        if (ReferencedContentId(request.Url) is { } referenced)
+        {
+            if (request.Method == HttpMethod.Get)
+                throw new ArgumentException(
+                    $"A GET cannot address the batch reference ${referenced}: a GET is not part of a changeset, and a Content-ID " +
+                    "reference is resolved only within the changeset of the operation it refers to.", nameof(request));
+
+            if (_currentChangeSet?.Requests.Any(r => r.ContentId == referenced) != true)
+                throw new ArgumentException(
+                    $"The request addresses the batch reference ${referenced}, which is not an operation in the current changeset. " +
+                    "Content-ID references are resolved only within the same changeset; add the request after the operation " +
+                    "it refers to, and do not call NewChangeset() or add a GET between them.", nameof(request));
+        }
+
         var headers = request.Headers.Count > 0
             ? new Dictionary<string, string>(request.Headers, StringComparer.OrdinalIgnoreCase)
             : null;
@@ -322,6 +345,23 @@ public sealed class BatchBuilder
             GetOrCreateChangeSet().Requests.Add(batchRequest);
 
         return new BatchReference(batchRequest.ContentId);
+    }
+
+    // The Content-ID a URL addresses when it starts with a reference: "$1", "$1/contact_customer_accounts", "$1?...".
+    // Null for any other URL, "$batch" and "$metadata" included.
+    private static int? ReferencedContentId(string url)
+    {
+        if (url.Length < 2 || url[0] != '$')
+            return null;
+
+        var end = 1;
+        while (end < url.Length && char.IsAsciiDigit(url[end]))
+            end++;
+
+        return end > 1 && (end == url.Length || url[end] is '/' or '?')
+               && int.TryParse(url.AsSpan(1, end - 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var contentId)
+            ? contentId
+            : null;
     }
 
     /// <summary>

@@ -33,6 +33,35 @@ internal sealed class EntityRequest
 
     public bool HasAlternateKey => _alternateKey != null;
 
+    /// <summary>
+    /// The operation of a batch that creates the record, when the record is addressed as <c>$n</c> and not by an ID
+    /// or an alternate key. Such a request means something only inside that operation's changeset.
+    /// </summary>
+    public Models.BatchReference? Reference { get; private set; }
+
+    public void SetReference(Models.BatchReference reference)
+    {
+        if (reference.ContentId <= 0)
+            throw new ArgumentException(
+                "The reference is not one a batch returned. Use the reference from BatchBuilder.Add(request, out reference) or AddCreate(entity, out reference).",
+                nameof(reference));
+
+        Reference = reference;
+    }
+
+    /// <summary>
+    /// Throws when the record is addressed by a <see cref="Reference"/>, for a request that is sent on its own or
+    /// read: <c>$n</c> is resolved only for a write in the changeset of the operation it refers to.
+    /// </summary>
+    /// <param name="instead">What to call instead, to end the message.</param>
+    public void ThrowIfAddressedByReference(string instead)
+    {
+        if (Reference is { } reference)
+            throw new InvalidOperationException(
+                $"The record is addressed by the batch reference {reference.Token}, which Dataverse resolves only inside the " +
+                $"changeset of the operation that creates the record. {instead}");
+    }
+
     // Explicit Prefer values (WithPrefer, ReturnRepresentation, ReturnMinimal)
     public List<string> Prefer { get; } = [];
 
@@ -52,8 +81,18 @@ internal sealed class EntityRequest
     public void MarkExecuted() => _guard.Use();
 
     // The record path: entityset(alternate key), entityset(id) or the bare entity set. An alternate key wins over an ID.
+    // A batch reference is the whole path, $n: the operation it refers to names the entity set.
     public string BuildPath(bool requireKey = false)
     {
+        if (Reference is { } reference)
+        {
+            if (EntityId.HasValue || _alternateKey != null)
+                throw new InvalidOperationException(
+                    $"The record is addressed both by the batch reference {reference.Token} and by an ID or alternate key. Use one.");
+
+            return reference.Token;
+        }
+
         if (requireKey && !EntityId.HasValue && _alternateKey == null)
             throw new InvalidOperationException("Entity ID or alternate key required for this operation.");
 

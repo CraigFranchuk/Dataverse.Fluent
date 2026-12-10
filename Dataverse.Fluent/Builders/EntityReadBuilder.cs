@@ -346,7 +346,15 @@ public sealed class EntityReadBuilder<T>
         }
     }
 
-    private string BuildUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);
+    // A read is a GET, which sits outside any changeset, so it can never address a batch reference.
+    private string BuildUrl()
+    {
+        _request.ThrowIfAddressedByReference(
+            "A retrieve is not part of a changeset: read the record after the batch, by the ID in the create's result, or ask the write for ReturnRepresentation().");
+        return BuildRecordUrl();
+    }
+
+    private string BuildRecordUrl() => EntityRequest.AppendQueryOptions(_request.BuildPath(requireKey: true), _selectProperties, _expandClauses);
 
     private Dictionary<string, string>? BuildHeaders() => _request.BuildHeaders(_includeFormattedValues, readsRecord: true);
 }

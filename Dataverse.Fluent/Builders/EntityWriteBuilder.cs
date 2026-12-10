@@ -56,6 +56,13 @@ public sealed class EntityWriteBuilder<T>
         return this;
     }
 
+    /// <inheritdoc cref="EntityBuilder{T}.WithReference(Models.BatchReference)"/>
+    public EntityWriteBuilder<T> WithReference(Models.BatchReference reference)
+    {
+        _request.SetReference(reference);
+        return this;
+    }
+
     /// <summary>
     /// Updates or upserts the entity by an alternate key. Call once per key attribute for a composite key.
     /// </summary>
@@ -780,6 +787,7 @@ public sealed class EntityWriteBuilder<T>
     public async Task<T?> UpdateAsync(CancellationToken ct = default)
     {
         _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference("Build the request with ToUpdateRequest() and add it to that changeset.");
         var request = BuildUpdateRequest();
         _request.MarkExecuted();
 
@@ -825,6 +833,7 @@ public sealed class EntityWriteBuilder<T>
         CancellationToken ct = default)
     {
         _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference("Build the request with ToUpsertRequest() and add it to that changeset.");
         var request = BuildUpsertRequest(conflictResolution);
         _request.MarkExecuted();
 
@@ -849,7 +858,7 @@ public sealed class EntityWriteBuilder<T>
     /// Builds the request <see cref="CreateAsync"/> would send, without sending it, so it can be queued in a
     /// batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown when an ID or alternate key was specified.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when an ID, alternate key or batch reference was specified.</exception>
     public DataverseRequest ToCreateRequest()
     {
         _request.ThrowIfAlreadyExecuted();
@@ -862,6 +871,9 @@ public sealed class EntityWriteBuilder<T>
     /// Builds the request <see cref="UpdateAsync"/> would send, without sending it, so it can be queued in a
     /// batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
+    /// <remarks>
+    /// With <see cref="WithReference"/> the update addresses the record an earlier operation of the changeset creates.
+    /// </remarks>
     public DataverseRequest ToUpdateRequest()
     {
         _request.ThrowIfAlreadyExecuted();
@@ -889,6 +901,7 @@ public sealed class EntityWriteBuilder<T>
     {
         if (_request.EntityId.HasValue)
             throw new InvalidOperationException("ID should not be set for Create.");
+        _request.ThrowIfAddressedByReference("A create addresses no record: use ToUpdateRequest() to write to the record the reference stands for.");
         if (_request.HasAlternateKey)
             throw new InvalidOperationException("Alternate key should not be set for Create. Use UpsertAsync to create a record by alternate key.");
 

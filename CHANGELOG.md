@@ -8,6 +8,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- A write in a batch can address the record an earlier operation of the same changeset creates
+  ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)), so a create and the update that must follow
+  it are one atomic round trip:
+  `batch.Add(client.Entity<Task>().Set(...).ToCreateRequest(), out var task)`, then
+  `batch.Add(client.Entity<Task>().WithReference(task).Set(t => t.StateCode, 1).ToUpdateRequest())`.
+  `WithReference(BatchReference)` is on `EntityBuilder<T>` and `EntityWriteBuilder<T>`, and `ToUpdateRequest()`,
+  `ToUpsertRequest()` and `ToDeleteRequest()` then write the reference (`$1`) as the URL. Such a builder is for a batch
+  only: `UpdateAsync`, `UpsertAsync`, `DeleteAsync`, `RetrieveAsync` and a create throw `InvalidOperationException`,
+  and so does a reference combined with an ID or alternate key. Dataverse resolves a reference in a URL (a bound
+  action's included) and in a lookup binding, for a record created by a POST or an upsert; it does not resolve one in
+  an action's record parameter.
+- `Batch().Add(request)` throws `ArgumentException` for a request whose URL starts with a reference (`$1`,
+  `$1/contact_customer_accounts`) to an operation that is not in the current changeset, or that is a GET
+  ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)). It is the check `AddCreate` makes for a
+  lookup bound to a reference; until now Dataverse rejected such a request after the round trip.
 - A batch takes the reads the typed builders build, and reads their results typed
   ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)), so several independent lookups cost one
   round trip without a hand-written URL:

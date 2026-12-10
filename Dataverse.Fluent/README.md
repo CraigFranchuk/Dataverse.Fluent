@@ -504,6 +504,32 @@ await client.Batch()
     .ExecuteAsync();
 ```
 
+A write can address the record an earlier operation of the same changeset creates, with `WithReference`. The create
+and the write that follows it then succeed or fail together, for example to create a record and move it to a state
+it cannot be created in:
+
+```csharp
+await client.Batch()
+    .Add(client.Entity<Task>()
+        .Set(t => t.Subject, "Handoff 2026-Q3")
+        .ToCreateRequest(), out var task)
+    .Add(client.Entity<Task>()
+        .WithReference(task)            // the URL is $1, which Dataverse resolves to the new task
+        .Set(t => t.StateCode, 1)
+        .Set(t => t.StatusCode, 5)
+        .ToUpdateRequest())
+    .ExecuteAsync();
+```
+
+The reference is resolved only inside its changeset: `Add` throws when the operation it refers to is not in the
+current changeset (after `NewChangeset()` or a GET), and a builder addressed by a reference throws when it is sent on
+its own (`UpdateAsync()`) or read. `ToDeleteRequest()` and `ToUpsertRequest()` take a reference too. For anything else
+at the new record, start a raw request's URL with the reference, such as
+`new DataverseRequest(HttpMethod.Post, $"{task}/Task_Annotation")` to create a related record. A record created by
+an upsert can be referenced as well as one created by a POST, and a bound action can be called at the reference
+(`$"{queue}/Microsoft.Dynamics.CRM.AddToQueue"`). A reference stands in a URL, a lookup binding or the `@odata.id` of
+an association: Dataverse does not resolve one in an action's record parameter (404 "Resource not found for the
+segment '$1'"), so call an unbound action on the new record after the batch, with the ID from the create's result.
 The read builders do the same, so several independent reads cost one round trip. `Add(request, out reference)` hands
 back a reference that finds the operation's result:
 
