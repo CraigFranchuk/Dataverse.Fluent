@@ -324,6 +324,39 @@ public sealed class QueryBuilder<T>
         return await CollectUpToTopAsync(page, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Builds the request <see cref="GetListAsync"/> would send, without sending it, so the query can be queued in a
+    /// batch with <see cref="BatchBuilder.Add(DataverseRequest, out BatchReference)"/> and its rows read with
+    /// <see cref="BatchOperationResult.GetEntities{T}"/>. The builder is consumed.
+    /// </summary>
+    /// <remarks>
+    /// A batched query is one request, so it returns one page: at most 5,000 rows, or <see cref="PageSize"/>, and
+    /// nothing follows a next link. State the limit with <see cref="Top"/> when more rows could match, or run the
+    /// query on its own with <see cref="GetAllAsync"/> or <see cref="StreamAsync"/>.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException"><see cref="Top"/> is above 5,000, which takes several requests;
+    /// <see cref="Top"/> and <see cref="PageSize"/> are combined; or the builder was already executed.</exception>
+    public DataverseRequest ToRequest()
+    {
+        _guard.ThrowIfUsed();
+        ThrowIfTopAndPageSizeCombined();
+        if (_top > ODataPaging.MaxPageSize)
+            throw new InvalidOperationException(
+                $"Top({_top}) takes more than one request: Dataverse returns at most {ODataPaging.MaxPageSize} rows per response, " +
+                "and a request built for a batch cannot follow the link to the next page. Use a Top of at most " +
+                $"{ODataPaging.MaxPageSize}, or run the query on its own with GetListAsync().");
+
+        var request = new DataverseRequest(HttpMethod.Get, BuildUrl(includeTop: true, includeCount: _includeCount));
+        if (BuildPreferHeaders(_pageSize, _includeFormattedValues) is { } headers)
+        {
+            foreach (var header in headers)
+                request.Headers[header.Key] = header.Value;
+        }
+
+        _guard.Use();
+        return request;
+    }
+
     // Dataverse returns at most 5,000 rows per response. A $top above that comes back as 5,000 rows and a next link
     // (confirmed 2026-11-18), so a single response would silently hold fewer rows than Top asked for.
     private async Task<List<T>> CollectUpToTopAsync(ODataCollectionResponse<T> page, CancellationToken ct)

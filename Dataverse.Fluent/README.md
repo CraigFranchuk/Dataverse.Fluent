@@ -495,7 +495,7 @@ catch (BatchOperationException ex)
 ```
 
 Any write builder can produce its request without sending it, so a batch supports alternate keys, ETags, lookups and
-actions as well:
+actions as well. Writes go to the current changeset:
 
 ```csharp
 await client.Batch()
@@ -503,6 +503,44 @@ await client.Batch()
     .Add(client.Entity<Contact>(oldContactId).ToDeleteRequest())
     .ExecuteAsync();
 ```
+
+The read builders do the same, so several independent reads cost one round trip. `Add(request, out reference)` hands
+back a reference that finds the operation's result:
+
+```csharp
+var batch = client.Batch();
+
+batch.Add(client.Entity<Account>()
+        .UsingAlternateKey(a => a.AccountNumber, "A-1001")
+        .Select(a => new { a.AccountId, a.StateCode })
+        .ToRetrieveRequest(), out var account)
+    .Add(client.Query<Contact>()
+        .Select(c => c.ContactId)
+        .Where(c => c.ExternalId == "C-2002")
+        .ToRequest(), out var contacts)
+    .Add(client.FetchBuilder<Team>()
+        .AddAttribute(t => t.TeamId)
+        .AddFilter(t => t.Name == "Reviewers")
+        .ToRequest(), out var teams);
+
+var result = await batch.ExecuteAsync();
+
+Account? a = result[account].GetEntity<Account>();
+List<Contact> c = result[contacts].GetEntities<Contact>();
+List<Team> t = result[teams].GetEntities<Team>();
+```
+
+- **One page.** A batched query is one request: it returns at most 5,000 rows (or `PageSize`), and nothing follows a
+  next link. State the limit with `Top` when more rows could match, or run the query on its own with `GetAllAsync()`
+  or `StreamAsync()`. A FetchXML query that `ExecuteAsync()` pages through returns its first page only.
+- **A record that may be missing.** A retrieve of a record that does not exist is a failed operation (404), as it is
+  an exception from `RetrieveAsync()`, and without `ContinueOnError()` the batch stops there. Add `ContinueOnError()`
+  and check `result[account].IsSuccess` before reading it; `GetEntity<T>()` and `GetEntities<T>()` throw the
+  operation's `DataverseException` when it failed.
+- **Aggregates.** `FetchBuilder<T>.ToRequest<TResult>()` builds a query whose rows are another type; read them with
+  `GetEntities<TResult>()`.
+- **Long URLs.** A URL travels in the batch's body, so a query too long for a direct request works here, up to about
+  65,000 characters; a longer one throws when it is added.
 
 ## Bulk operations
 

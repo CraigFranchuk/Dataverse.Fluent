@@ -299,6 +299,34 @@ public sealed class EntityReadBuilder<T>
         return DataverseClient.DeserializeEntityResult<T>(document?.RootElement ?? default);
     }
 
+    /// <summary>
+    /// Builds the request <see cref="RetrieveAsync"/> would send, without sending it, so the retrieve can be queued in
+    /// a batch with <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/> and its record read
+    /// with <see cref="Models.BatchOperationResult.GetEntity{T}"/>. The builder is consumed.
+    /// </summary>
+    /// <remarks>
+    /// The request carries what a direct retrieve does: the ID or alternate key, <c>$select</c>, <c>$expand</c>, and
+    /// the <c>Prefer</c> header for formatted values and for the table of a polymorphic lookup. A record that does not
+    /// exist is a failed operation (404), as it is an exception from <see cref="RetrieveAsync"/>: without
+    /// <see cref="BatchBuilder.ContinueOnError"/> the batch stops there.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Neither an ID nor an alternate key was specified, or the builder
+    /// was already executed.</exception>
+    public DataverseRequest ToRetrieveRequest()
+    {
+        // Built first: a retrieve with no ID or alternate key throws without consuming the builder.
+        _request.ThrowIfAlreadyExecuted();
+        var request = new DataverseRequest(HttpMethod.Get, BuildUrl());
+        if (BuildHeaders() is { } headers)
+        {
+            foreach (var header in headers)
+                request.Headers[header.Key] = header.Value;
+        }
+
+        _request.MarkExecuted();
+        return request;
+    }
+
     // Parses the record, warning when Dataverse cut an expanded collection short (see ExpandedCollections). The caller
     // disposes the document; null when the response has no body.
     private async Task<JsonDocument?> ReadRecordAsync(string url, CancellationToken ct)
