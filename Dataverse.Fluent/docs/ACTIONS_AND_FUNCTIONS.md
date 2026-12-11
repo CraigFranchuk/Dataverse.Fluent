@@ -236,6 +236,22 @@ await client.Batch()
     .ExecuteOrThrowAsync();
 ```
 
+A parameter can name a record that an earlier operation of the same changeset creates, with its reference
+(`"incidentid@odata.bind": "$1"`). Dataverse resolves it (checked 2026-12-10, #376: a case created and resolved by
+`CloseIncident` in one changeset). A property of a request class can be a `BatchReference`, which is written as its token
+(`[JsonPropertyName("incidentid@odata.bind")] public BatchReference? Incident { get; set; }`). The request means something
+only inside that changeset, so `ExecuteAsync()` refuses to send it on its own, and `Batch().Add(request)` refuses it unless
+the operation it names is in the current changeset:
+
+```csharp
+var batch = client.Batch().Add(client.Entity<Incident>().Set(i => i.Title, "Printer").ToCreateRequest(), out var created);
+batch.Add(await sales.CloseIncident(new CloseIncidentRequest
+{
+    IncidentResolution = new IncidentResolutionRecord { Subject = "Fixed", IncidentReference = created },
+    Status = (int)IncidentStatus.ProblemSolved
+}).ToRequestAsync());
+```
+
 Checked against a live environment (2026-12-10, #384): an action after a write in the same changeset runs, and the
 write is rolled back when the action fails; an action bound to a record (`QualifyLead`) or to a collection
 (`FulfillSalesOrder`) runs in a changeset; and a batched action answers with its response body, honouring the `Prefer`

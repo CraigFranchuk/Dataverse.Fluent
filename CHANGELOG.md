@@ -8,6 +8,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- An action's parameter can be bound to a record an earlier operation of the same changeset creates: Dataverse resolves
+  `"incidentid@odata.bind": "$1"` in `CloseIncident`'s `IncidentResolution` (checked 2026-12-10). A `BatchReference` is written
+  as its token, so a property of a request class can hold one. `ActionBuilder.ExecuteAsync()` now throws, before anything is
+  sent, for a request with such a bind at any depth, and `BatchBuilder.Add` checks it against the current changeset as it
+  does a top-level one. (#376)
 - `WithRelated(x => x.Collection, builders)` and `WithRelated(name, builders)` on `EntityBuilder<T>` and `EntityWriteBuilder<T>`
   create related records with the record in one request (a deep insert), each written by its own write builder: lookups by
   alternate key or batch reference, explicit nulls and read-only rules apply to each, and `ToCreateRequest()` builds the
@@ -105,6 +110,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent.Sales
 
+- The close records' ID is no longer `required`. `IncidentResolutionRecord`, `OpportunityCloseRecord`,
+  `QuoteCloseRecord` and `OrderCloseRecord` name their record by the ID, or by a new `IncidentReference`,
+  `OpportunityReference`, `QuoteReference` or `SalesOrderReference`: a `BatchReference` for a record an earlier operation of
+  the same changeset creates (checked 2026-12-10, a case created and resolved in one changeset). Naming the record both
+  ways, or neither, throws when the request is built. (#376)
 - **Breaking:** every `SalesClient` action is built first and sent second, so it can also be queued in a batch
   ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). The 23 `...Async` methods are removed,
   with no obsolete forms. Each is replaced by a method of the same name without `Async` and without the cancellation

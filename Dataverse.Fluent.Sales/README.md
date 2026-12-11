@@ -129,6 +129,12 @@ SalesOrder? order = result[convert].GetEntity<SalesOrder>();
 - A response read from a batch is nullable: `GetEntity<T>()` returns `null` for an operation without a body, or with an
   empty object (`{}`), as a direct call reads them. A direct conversion throws `JsonException` for such a response; a
   batched one leaves you `null` to handle, such as `result[convert].GetEntity<SalesOrder>() ?? throw ...`.
+- The record a close action names can be one an earlier operation of the same changeset creates: set the `...Reference`
+  property of its record (`IncidentResolutionRecord.IncidentReference`, `OpportunityCloseRecord.OpportunityReference`,
+  `QuoteCloseRecord.QuoteReference`, `OrderCloseRecord.SalesOrderReference`) to the `BatchReference` the batch returned, and
+  leave its `...Id` empty. Naming the record both ways, or neither, throws when the request is built. The request cannot be
+  sent on its own, and `Add` refuses it unless that operation is in the current changeset. Checked 2026-12-10: a case
+  created and resolved by `CloseIncident` in one changeset.
 - Checked against a live environment (2026-12-10): `CloseIncident` after an update in one changeset applies both, and
   the update is rolled back when the action fails; `QualifyLead` and `FulfillSalesOrder` run in a changeset; a batched
   `QualifyLead` answers with its created records, and a batched conversion with the order or invoice it created, with

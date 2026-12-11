@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Sales.Actions;
 
@@ -19,10 +20,21 @@ public class QuoteCloseRecord
     [JsonPropertyName("actualend")]
     public DateTime? ActualEnd { get; set; }
 
-    /// <summary>The ID of the quote to close.</summary>
+    /// <summary>The ID of the quote to close. Set this, or <see cref="QuoteReference"/> for one that does not exist yet.</summary>
+    [JsonIgnore]
+    public Guid QuoteId { get; set; }
+
+    /// <summary>
+    /// The quote an earlier operation of the same batch changeset creates, in place of <see cref="QuoteId"/>
+    /// (the bind is <c>"$1"</c>; checked 2026-12-10). The request is for a batch: it cannot be sent on its own.
+    /// </summary>
+    [JsonIgnore]
+    public BatchReference? QuoteReference { get; set; }
+
+    // The bind Dataverse reads: written when the request is built, so a record named twice or not at all fails there.
+    [JsonInclude]
     [JsonPropertyName("quoteid@odata.bind")]
-    [Bind("quotes")]
-    public required Guid QuoteId { get; set; }
+    internal string QuoteIdBind => RecordBind.Write("quotes", QuoteId, QuoteReference, nameof(QuoteId), nameof(QuoteReference));
 }
 
 /// <summary>
@@ -75,10 +87,21 @@ public class OrderCloseRecord
     [JsonPropertyName("actualend")]
     public DateTime? ActualEnd { get; set; }
 
-    /// <summary>The ID of the order to close.</summary>
+    /// <summary>The ID of the order to close. Set this, or <see cref="SalesOrderReference"/> for one that does not exist yet.</summary>
+    [JsonIgnore]
+    public Guid SalesOrderId { get; set; }
+
+    /// <summary>
+    /// The order an earlier operation of the same batch changeset creates, in place of <see cref="SalesOrderId"/>
+    /// (the bind is <c>"$1"</c>; checked 2026-12-10). The request is for a batch: it cannot be sent on its own.
+    /// </summary>
+    [JsonIgnore]
+    public BatchReference? SalesOrderReference { get; set; }
+
+    // The bind Dataverse reads: written when the request is built, so a record named twice or not at all fails there.
+    [JsonInclude]
     [JsonPropertyName("salesorderid@odata.bind")]
-    [Bind("salesorders")]
-    public required Guid SalesOrderId { get; set; }
+    internal string SalesOrderIdBind => RecordBind.Write("salesorders", SalesOrderId, SalesOrderReference, nameof(SalesOrderId), nameof(SalesOrderReference));
 }
 
 /// <summary>
