@@ -286,7 +286,9 @@ public class BatchResult
     /// The exception is the same whatever the number of failures and wherever they are in the batch. Its
     /// <see cref="AggregateException.InnerExceptions"/> hold one <see cref="DataverseException"/> for each error
     /// Dataverse returned; operations that were rolled back or not executed as a consequence are in
-    /// <see cref="BatchOperationException.FailedOperations"/> only.
+    /// <see cref="BatchOperationException.FailedOperations"/> only. For a batch that must succeed as a whole,
+    /// <see cref="Builders.BatchBuilder.ExecuteOrThrowAsync"/> throws the first of them, the rejected operation's
+    /// <see cref="DataverseException"/>, instead.
     /// </remarks>
     /// <exception cref="BatchOperationException">An operation did not succeed.</exception>
     public void ThrowIfAnyFailed()
@@ -297,7 +299,9 @@ public class BatchResult
 }
 
 /// <summary>
-/// Thrown by <see cref="BatchResult.ThrowIfAnyFailed"/> when a batch did not apply every operation.
+/// Thrown by <see cref="BatchResult.ThrowIfAnyFailed"/> when a batch did not apply every operation, and by
+/// <see cref="Builders.BatchBuilder.ExecuteOrThrowAsync"/> when the response of a failed batch carries no error, or more
+/// than one.
 /// </summary>
 /// <remarks>
 /// <see cref="AggregateException.InnerExceptions"/> hold one <see cref="DataverseException"/> for each error the

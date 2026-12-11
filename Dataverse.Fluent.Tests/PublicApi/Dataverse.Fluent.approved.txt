@@ -119,6 +119,7 @@ namespace Dataverse.Fluent.Builders
             where T :  class { }
         public Dataverse.Fluent.Builders.BatchBuilder ContinueOnError(bool value = true) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BatchResult> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.BatchResult> ExecuteOrThrowAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.BatchBuilder NewChangeset() { }
     }
     public sealed class BulkBuilder<T>

@@ -101,6 +101,38 @@ public class FakeBatchTests
     }
 
     [Fact]
+    public async Task ExecuteOrThrowAsync_ThrowsTheRejectedOperationsDataverseException()
+    {
+        // The fake answers a batch stopped at a failure with the failing status and a multipart body (#208).
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated();
+        fake.OnPost("contacts").RespondWithError(HttpStatusCode.BadRequest, "0x80040237", "Duplicate contact");
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "Contoso" })
+            .AddCreate(new Contact { LastName = "Smith" })
+            .ExecuteOrThrowAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80040237", ex.ErrorCode);
+        Assert.NotNull(ex.ActivityId);
+        Assert.Contains("Duplicate contact", ex.Message);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_WhenEveryOperationSucceeds_ReturnsTheResult()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPost("accounts").RespondWithCreated(AccountId);
+
+        var result = await fake.CreateClient().Batch()
+            .AddCreate(new Account { Name = "Contoso" }, out var account)
+            .ExecuteOrThrowAsync(Ct);
+
+        Assert.Equal(AccountId, result[account].EntityId);
+    }
+
+    [Fact]
     public async Task OperationsAfterAFailureInTheSameChangeset_AreNotRun()
     {
         var fake = new FakeDataverseTransport();
@@ -485,6 +517,28 @@ public class FakeBatchTests
 
         Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
         Assert.Equal(BatchOperationOutcome.Failed, result.Results[1].Outcome);
+    }
+
+    // The case #385 reports: an update and a Sales action made into one changeset, whose failure is thrown.
+    [Fact]
+    public async Task ASalesActionThatFails_InABatchSentWithExecuteOrThrowAsync_ThrowsItsDataverseException()
+    {
+        var caseId = AccountId;
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("incidents(*)").RespondWithNoContent();
+        fake.OnPost("CloseIncident").RespondWithError(HttpStatusCode.BadRequest, "0x80040216", "The case is already resolved");
+        var client = fake.CreateClient();
+
+        var batch = client.Batch()
+            .Add(client.Entity<Incident>(caseId).Set(i => i.Title, "Printer offline").ToUpdateRequest())
+            .Add(await new SalesClient(client).CloseIncident(caseId).ToRequestAsync(Ct));
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => batch.ExecuteOrThrowAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80040216", ex.ErrorCode);
+        Assert.Contains("The case is already resolved", ex.Message);
+        Assert.Single(fake.Requests);
     }
 
     // Records the $batch response as the client receives it: its body, or the exception the transport threw.

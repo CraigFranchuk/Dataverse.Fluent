@@ -230,11 +230,10 @@ The actions of `Dataverse.Fluent.Sales` are queued the same way, without naming 
 
 ```csharp
 // Update a case, then resolve it, in one changeset
-var result = await client.Batch()
+await client.Batch()
     .Add(client.Entity<Incident>(caseId).Set(i => i.Description, "Restarted the service").ToUpdateRequest())
     .Add(await sales.CloseIncident(caseId, "Fixed by restart").ToRequestAsync())
-    .ExecuteAsync();
-result.ThrowIfAnyFailed();
+    .ExecuteOrThrowAsync();
 ```
 
 Checked against a live environment (2026-12-10, #384): an action after a write in the same changeset runs, and the

@@ -100,11 +100,10 @@ request throws `ArgumentNullException`, and a `DataverseReference` without its t
 batch's changeset. To update a case and then resolve it, atomically:
 
 ```csharp
-var result = await client.Batch()
+await client.Batch()
     .Add(client.Entity<Incident>(caseId).Set(i => i.Description, "Restarted the service").ToUpdateRequest())
     .Add(await sales.CloseIncident(caseId, "Fixed by restart").ToRequestAsync())
-    .ExecuteAsync();
-result.ThrowIfAnyFailed();
+    .ExecuteOrThrowAsync();
 ```
 
 An action's response is read from its operation, with `GetEntity<T>()`:

@@ -494,6 +494,28 @@ catch (BatchOperationException ex)
 }
 ```
 
+A batch that must succeed as a whole, such as a sequence of single requests made into one changeset, can throw a
+`DataverseException` when it fails, so its callers keep catching `DataverseException`. `ExecuteOrThrowAsync()` sends
+the batch and, when Dataverse rejects an operation, throws that operation's `DataverseException` (the first of
+`ThrowIfAnyFailed()`'s `InnerExceptions`):
+
+```csharp
+var result = await client.Batch()
+    .AddCreate(new Account { Name = "Parent" }, out var parent)
+    .AddCreate(new Contact { LastName = "Child" },
+        new Dictionary<string, BatchReference> { ["parentcustomerid_account"] = parent })
+    .ExecuteOrThrowAsync(); // DataverseException when Dataverse rejects an operation
+var parentId = result[parent].EntityId;
+```
+
+Without `ContinueOnError()`, Dataverse stops a batch at its first failure, so a failed batch has one error; changesets
+before it stay applied. `ExecuteOrThrowAsync()` refuses `ContinueOnError()`, and a conditional GET beside other
+operations (which needs it), with `InvalidOperationException` before sending: such a batch can have several failures,
+so read its results from `ExecuteAsync()`. It throws `BatchOperationException` when the response carries no error to
+throw (it could not be read), or more than one. The error is the one Dataverse gives the operation inside the batch,
+which is not always what the request does on its own: a delete of a record that is already gone fails inside a batch
+(404, and its changeset is rolled back), where `DeleteAsync` completes.
+
 Any write builder can produce its request without sending it, so a batch supports alternate keys, ETags, lookups and
 actions as well. Writes go to the current changeset:
 

@@ -11,8 +11,8 @@ namespace Dataverse.Fluent.Builders;
 /// </summary>
 /// <remarks>
 /// This type is not thread-safe. Each instance should be used for a single operation and not shared across threads.
-/// <see cref="ExecuteAsync"/> marks the builder as consumed: a second call, and any operation added afterwards,
-/// throws <see cref="InvalidOperationException"/>.
+/// <see cref="ExecuteAsync"/> and <see cref="ExecuteOrThrowAsync"/> mark the builder as consumed: a second call, and
+/// any operation added afterwards, throws <see cref="InvalidOperationException"/>.
 /// </remarks>
 public sealed class BatchBuilder
 {
@@ -167,6 +167,10 @@ public sealed class BatchBuilder
     /// <summary>
     /// Adds a delete operation to the current changeset.
     /// </summary>
+    /// <remarks>
+    /// A record that is already gone fails the operation (404), and with it its changeset, where <c>DeleteAsync</c>
+    /// completes.
+    /// </remarks>
     /// <param name="id">The ID of the record to delete.</param>
     /// <param name="entitySet">Optional entity set name (inferred from <typeparamref name="T"/> if not provided).</param>
     public BatchBuilder AddDelete<T>(Guid id, string? entitySet = null)
@@ -179,6 +183,10 @@ public sealed class BatchBuilder
     /// <summary>
     /// Adds a delete operation to the current changeset, using an explicit entity set name.
     /// </summary>
+    /// <remarks>
+    /// A record that is already gone fails the operation (404), and with it its changeset, where <c>DeleteAsync</c>
+    /// completes.
+    /// </remarks>
     /// <param name="entitySet">The entity set name (e.g., "accounts").</param>
     /// <param name="id">The ID of the record to delete.</param>
     public BatchBuilder AddDelete(string entitySet, Guid id)
@@ -457,6 +465,7 @@ public sealed class BatchBuilder
     /// <summary>
     /// Continues with the remaining operations when one fails (<c>Prefer: odata.continue-on-error</c>).
     /// Without it, Dataverse stops at the first failure. A changeset is still applied atomically.
+    /// <see cref="ExecuteOrThrowAsync"/> refuses it: read each result from <see cref="ExecuteAsync"/>.
     /// </summary>
     public BatchBuilder ContinueOnError(bool value = true)
     {
@@ -508,7 +517,8 @@ public sealed class BatchBuilder
     /// <param name="ct">Optional cancellation token.</param>
     /// <returns>A <see cref="BatchResult"/> containing per-operation results. Call
     /// <see cref="BatchResult.ThrowIfAnyFailed"/> to throw a <see cref="BatchOperationException"/>
-    /// if any individual operation did not succeed.</returns>
+    /// if any individual operation did not succeed, or send a batch that must succeed as a whole with
+    /// <see cref="ExecuteOrThrowAsync"/>, which throws the rejected operation's <see cref="DataverseException"/>.</returns>
     /// <exception cref="DataverseException">Thrown when the overall batch HTTP request fails (non-2xx).</exception>
     /// <exception cref="InvalidOperationException">The batch holds more than 1,000 operations, which Dataverse
     /// rejects as a whole; it holds a conditional GET (<c>If-None-Match</c>) beside other operations without
@@ -517,7 +527,7 @@ public sealed class BatchBuilder
     {
         _guard.ThrowIfUsed();
 
-        var operations = _items.Sum(item => item is ChangeSet changeSet ? changeSet.Requests.Count : 1);
+        var operations = CountOperations();
         if (operations > MaxOperations)
             throw new InvalidOperationException(
                 $"The batch holds {operations} operations, and Dataverse accepts at most {MaxOperations} in one batch, counting " +
@@ -527,8 +537,7 @@ public sealed class BatchBuilder
         // 304 Not Modified, as it does at a failure, and answers the whole batch with 304. A 304 has no body, so the
         // results of the operations before it, changesets already applied included, would be lost. With
         // continue-on-error the batch is a 200 whose part for that GET is the 304.
-        var hasConditionalGet = _items.Any(item => item is StandaloneItem { Request.Headers: { } headers }
-            && headers.Keys.Any(name => name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)));
+        var hasConditionalGet = HasConditionalGet();
         if (hasConditionalGet && operations > 1 && !_continueOnError)
             throw new InvalidOperationException(
                 "A batch with a conditional GET (If-None-Match) beside other operations needs ContinueOnError(): when the " +
@@ -604,6 +613,73 @@ public sealed class BatchBuilder
         var results = ReconcileResults(layout, parsed);
         return new BatchResult(results);
     }
+
+    /// <summary>
+    /// Sends the batch and, when Dataverse rejected an operation, throws that operation's
+    /// <see cref="DataverseException"/>. Use it for a batch that must succeed as a whole, such as a sequence of single
+    /// requests made into one changeset, so callers keep catching <see cref="DataverseException"/>.
+    /// </summary>
+    /// <remarks>
+    /// Without <see cref="ContinueOnError"/>, Dataverse stops a batch at its first failure, so a failed batch has one
+    /// error: the operation it rejected, or a changeset that failed without naming one. The exception is the one
+    /// <see cref="BatchResult.ThrowIfAnyFailed"/> puts first in its <see cref="AggregateException.InnerExceptions"/>, with
+    /// that operation's <see cref="DataverseException.StatusCode"/>, <see cref="DataverseException.ErrorCode"/> and
+    /// <see cref="DataverseException.ActivityId"/> (the operation's own request ID). Operations rolled back or not executed
+    /// because of it are not errors of their own. Changesets and GETs before the failure stay applied, as the requests
+    /// before a failed one in a sequence do; their results are not returned. To read every operation's result, call
+    /// <see cref="ExecuteAsync"/>.
+    /// <para>
+    /// The error is the one Dataverse gives the operation inside the batch, which is not always what the request does on
+    /// its own: a delete of a record that is already gone fails inside a batch (404, and its changeset is rolled back),
+    /// where <c>DeleteAsync</c> completes.
+    /// </para>
+    /// </remarks>
+    /// <param name="ct">Optional cancellation token.</param>
+    /// <returns>The <see cref="BatchResult"/>, every operation of which succeeded (a conditional GET answered
+    /// 304 Not Modified counts as a success).</returns>
+    /// <exception cref="DataverseException">Dataverse rejected an operation; or the batch request itself failed, as
+    /// <see cref="ExecuteAsync"/> throws it.</exception>
+    /// <exception cref="BatchOperationException">An operation did not succeed, and the response carries no single error
+    /// to throw: it could not be read, or it holds more than one error, which Dataverse does not send without
+    /// continue-on-error.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="ContinueOnError"/> is on, or the batch holds a conditional
+    /// GET (<c>If-None-Match</c>) beside other operations, which needs it: such a batch can have several failures, so call
+    /// <see cref="ExecuteAsync"/> and read each result. Nothing is sent and the builder can still be executed. Also thrown
+    /// for every reason <see cref="ExecuteAsync"/> gives.</exception>
+    public async Task<BatchResult> ExecuteOrThrowAsync(CancellationToken ct = default)
+    {
+        _guard.ThrowIfUsed();
+
+        if (_continueOnError)
+            throw new InvalidOperationException(
+                "ExecuteOrThrowAsync() throws the one error of a batch that stops at its first failure, and ContinueOnError() " +
+                "is on, so several operations can fail and later ones still run. Call ExecuteAsync() and read each result, " +
+                "or call ThrowIfAnyFailed() on it to throw every error.");
+
+        if (HasConditionalGet() && CountOperations() > 1)
+            throw new InvalidOperationException(
+                "ExecuteOrThrowAsync() cannot send a conditional GET (If-None-Match) beside other operations: that needs " +
+                "ContinueOnError(), with which several operations can fail. Call ContinueOnError().ExecuteAsync() and read " +
+                "each result.");
+
+        var result = await ExecuteAsync(ct).ConfigureAwait(false);
+        if (result.AllSucceeded)
+            return result;
+
+        // One error: the rejected operation's DataverseException, built from its part of the response (not always what
+        // the request does on its own: a batched delete of a missing record fails, where DeleteAsync completes). None
+        // (an unreadable response) or several (a response Dataverse does not send without continue-on-error): the
+        // aggregate, so no error is dropped.
+        var failure = new BatchOperationException(result);
+        throw failure.InnerExceptions.Count == 1 ? failure.InnerExceptions[0] : failure;
+    }
+
+    // Every operation, counting those inside changesets: the number Dataverse limits a batch to.
+    private int CountOperations() => _items.Sum(item => item is ChangeSet changeSet ? changeSet.Requests.Count : 1);
+
+    // Whether a top-level GET carries If-None-Match, which Dataverse answers 304 when the record is unchanged.
+    private bool HasConditionalGet() => _items.Any(item => item is StandaloneItem { Request.Headers: { } headers }
+        && headers.Keys.Any(name => name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)));
 
     private static JsonNode SerializeEntity<T>(T entity, params DataverseOperation[] operations) where T : class
         => EntityPayload.Serialize(entity, operations);
