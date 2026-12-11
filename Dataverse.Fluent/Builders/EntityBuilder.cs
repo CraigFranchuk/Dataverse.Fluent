@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -114,6 +115,76 @@ public sealed class EntityBuilder<T>
         PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal()");
         _request.Prefer.Add(preferValue);
         return this;
+    }
+
+    // ────────── Related records ──────────
+
+    /// <summary>
+    /// Queries a collection-valued navigation property of the record, such as <c>x =&gt; x.Contacts</c>:
+    /// <c>GET accounts(id)/contact_customer_accounts</c>. The name of the relationship is the one the property is mapped to.
+    /// The record is addressed by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>, formatted as for
+    /// <see cref="RetrieveAsync"/>.
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type: the rows of the collection.</typeparam>
+    /// <param name="navigation">The collection-valued navigation property to read.</param>
+    /// <returns>
+    /// An ordinary <see cref="QueryBuilder{T}"/> over the records related to this one: <c>Select</c>, <c>Where</c>,
+    /// <c>OrderBy</c>, <c>Top</c>, paging, <c>CountAsync</c> and <c>ToRequest</c> for a batch. This builder is consumed.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// var grants = await client.Entity&lt;Account&gt;()
+    ///     .UsingAlternateKey(a =&gt; a.ExternalId, employerId)
+    ///     .Related(a =&gt; a.Grants)
+    ///     .Select(g =&gt; new { g.GrantId, g.Title })
+    ///     .GetAllAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">Neither an ID nor an alternate key was specified, the record is
+    /// addressed by a batch reference, an option of a read or write was set on this builder, or it was already executed.</exception>
+    public QueryBuilder<TRelated> Related<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation)
+        => Related<TRelated>(NavigationPropertyReader.Read<T>(navigation).Name);
+
+    /// <summary>
+    /// Queries a collection-valued navigation property of the record by its name, for a model that does not map the
+    /// collection. See <see cref="Related{TRelated}(Expression{Func{T, IEnumerable{TRelated}?}})"/>.
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type: the rows of the collection.</typeparam>
+    /// <param name="navigationProperty">The name of the navigation property (<c>contact_customer_accounts</c>), with its
+    /// case. A single-valued navigation property is read with <c>Select</c> and <c>Expand</c>, not as a collection.</param>
+    /// <example>
+    /// <code>
+    /// var count = await client.Entity&lt;Grant&gt;(grantId)
+    ///     .Related&lt;Document&gt;("grant_documents")
+    ///     .CountAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="navigationProperty"/> is blank, or holds a character that does
+    /// not belong in a name (a path, a key or a query).</exception>
+    /// <exception cref="InvalidOperationException">Neither an ID nor an alternate key was specified, the record is
+    /// addressed by a batch reference, an option of a read or write was set on this builder, or it was already executed.</exception>
+    public QueryBuilder<TRelated> Related<TRelated>(string navigationProperty)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(navigationProperty);
+        if (navigationProperty.Any(c => char.IsWhiteSpace(c) || "/?#&()'\"".Contains(c, StringComparison.Ordinal)))
+            throw new ArgumentException(
+                $"'{navigationProperty}' is not a navigation property name: pass the name alone, such as 'contact_customer_accounts'. " +
+                "The record and its key are set with WithId() and UsingAlternateKey().", nameof(navigationProperty));
+
+        // Checked first, so a call that fails sends nothing and leaves the builder usable (see SingleUseGuard).
+        _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference(
+            "A query of the records related to a record is not part of a changeset: query them after the batch, by the ID in the create's result.");
+        if (_read is not null || _write is not null || _request.Prefer.Count > 0)
+            throw new InvalidOperationException(
+                "Related() reads the records related to the record by its ID or alternate key, and the options already set on this " +
+                "builder (Select, Expand, Set, WithPrefer and the like) do not apply to them. Call Related() on the builder before any of them, " +
+                "and set the options on the query it returns.");
+
+        var path = _request.BuildPath(requireKey: true) + "/" + navigationProperty;
+        _request.MarkExecuted();
+        return new QueryBuilder<TRelated>(_request.Client, path);
     }
 
     // ────────── Read stage ──────────
