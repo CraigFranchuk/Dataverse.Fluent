@@ -310,14 +310,15 @@ public class BatchResult
     public bool AllSucceeded => Results.All(r => r.IsSuccess);
 
     /// <summary>
-    /// Whether any operation in the batch failed.
+    /// The operation results that did not succeed, whatever their <see cref="BatchOperationResult.Outcome"/>: those
+    /// Dataverse rejected, those in a changeset that failed, and those rolled back or not executed as a consequence.
     /// </summary>
-    public bool HasErrors => Results.Any(r => !r.IsSuccess);
-
-    /// <summary>
-    /// The operation results that did not succeed, whatever their <see cref="BatchOperationResult.Outcome"/>.
-    /// </summary>
-    public IEnumerable<BatchOperationResult> Errors => Results.Where(r => !r.IsSuccess);
+    /// <remarks>
+    /// Only the rejected operations and the failed changesets carry an <see cref="BatchOperationResult.Error"/>; one
+    /// that was rolled back or not executed has none. <see cref="ThrowIfAnyFailed"/> throws the errors, and
+    /// <see cref="BatchOperationException.FailedOperations"/> lists these operations.
+    /// </remarks>
+    public IEnumerable<BatchOperationResult> Failures => Results.Where(r => !r.IsSuccess);
 
     /// <summary>
     /// Initializes a new <see cref="BatchResult"/>.

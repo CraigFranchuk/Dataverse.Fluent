@@ -780,8 +780,7 @@ namespace Dataverse.Fluent.Models
     {
         public BatchResult(System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Models.BatchOperationResult> results) { }
         public bool AllSucceeded { get; }
-        public System.Collections.Generic.IEnumerable<Dataverse.Fluent.Models.BatchOperationResult> Errors { get; }
-        public bool HasErrors { get; }
+        public System.Collections.Generic.IEnumerable<Dataverse.Fluent.Models.BatchOperationResult> Failures { get; }
         public Dataverse.Fluent.Models.BatchOperationResult this[Dataverse.Fluent.Models.BatchReference reference] { get; }
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.Models.BatchOperationResult> Results { get; }
         public void ThrowIfAnyFailed() { }

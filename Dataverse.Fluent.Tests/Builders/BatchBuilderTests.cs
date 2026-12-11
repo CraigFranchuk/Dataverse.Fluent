@@ -848,6 +848,44 @@ public class BatchBuilderTests
         Assert.Null(result.Results[0].EntityId);
     }
 
+    // #390: Failures lists every operation that did not succeed, whatever its outcome, in batch order. Only the rejected
+    // one carries an Error; the operations rolled back or not executed because of it have none.
+    [Fact]
+    public void Failures_ListsEveryOperationThatDidNotSucceed_AndOnlyTheRejectedOneHasAnError()
+    {
+        var rejected = new BatchOperationResult(2, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"bad\"}}");
+        var rolledBack = new BatchOperationResult(3, HttpStatusCode.FailedDependency, "", outcome: BatchOperationOutcome.RolledBack);
+        var notExecuted = new BatchOperationResult(4, HttpStatusCode.FailedDependency, "", outcome: BatchOperationOutcome.NotExecuted);
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.OK, "{}"),
+            rejected,
+            rolledBack,
+            notExecuted,
+            new BatchOperationResult(5, HttpStatusCode.NotModified, "")
+        ]);
+
+        Assert.False(result.AllSucceeded);
+        Assert.Equal([2, 3, 4], result.Failures.Select(r => r.ContentId));
+        Assert.Same(rejected, result.Failures.First());
+        Assert.NotNull(rejected.Error);
+        Assert.Null(rolledBack.Error);
+        Assert.Null(notExecuted.Error);
+    }
+
+    [Fact]
+    public void Failures_IsEmpty_WhenEveryOperationSucceeded()
+    {
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.OK, "{}"),
+            new BatchOperationResult(2, HttpStatusCode.Created, "{}")
+        ]);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Empty(result.Failures);
+    }
+
     [Fact]
     public void ThrowIfAnyFailed_WithNoFailures_DoesNotThrow()
     {
