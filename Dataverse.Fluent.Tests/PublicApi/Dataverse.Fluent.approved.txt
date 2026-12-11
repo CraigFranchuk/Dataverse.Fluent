@@ -845,11 +845,17 @@ namespace Dataverse.Fluent.Models
         public System.Collections.Generic.IReadOnlyDictionary<string, string> FormattedValues { get; }
         public bool HasETag { get; }
     }
+    public static class DataverseErrorCodes
+    {
+        public const string KeyMatchesNoRecord = "0x80060891";
+        public const string RecordDoesNotExist = "0x80040217";
+    }
     public class DataverseException : System.Exception
     {
         public string? ActivityId { get; }
         public string? ErrorCode { get; }
         public System.Text.Json.Nodes.JsonNode? InnerError { get; }
+        public bool IsRecordNotFound { get; }
         public override string Message { get; }
         public string RawResponse { get; }
         public System.Net.HttpStatusCode StatusCode { get; }

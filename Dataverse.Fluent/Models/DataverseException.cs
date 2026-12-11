@@ -29,6 +29,25 @@ public class DataverseException : Exception
     public string? ActivityId { get; }
 
     /// <summary>
+    /// Whether Dataverse reported that a record does not exist: a 404 with
+    /// <see cref="DataverseErrorCodes.RecordDoesNotExist"/> (an ID that matches no record) or
+    /// <see cref="DataverseErrorCodes.KeyMatchesNoRecord"/> (an alternate key that matches none), compared without regard
+    /// to case. <see langword="false"/> for any other 404, such as an entity set that does not exist
+    /// (<c>0x80060888</c>), which is a mistake in the request.
+    /// </summary>
+    /// <remarks>
+    /// It is the rule <c>DeleteAsync</c> uses to treat a record that is already gone as deleted. It says nothing about
+    /// which record was missing: a POST that binds a lookup to an ID or an alternate key that matches no record fails
+    /// with these codes too, so the property is true for it although the record written to is not the one missing
+    /// (checked 2026-12-10, <c>RecordNotFoundContractTests</c>). A <see cref="BatchOperationException"/> holds one
+    /// <see cref="DataverseException"/> for each error, so the property reads on each of them.
+    /// </remarks>
+    public bool IsRecordNotFound
+        => StatusCode == HttpStatusCode.NotFound
+           && (string.Equals(ErrorCode, DataverseErrorCodes.RecordDoesNotExist, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(ErrorCode, DataverseErrorCodes.KeyMatchesNoRecord, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Inner error details, if available (e.g., stack trace or nested errors).
     /// </summary>
     public JsonNode? InnerError { get; }

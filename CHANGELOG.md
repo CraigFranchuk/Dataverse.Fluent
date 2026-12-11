@@ -8,6 +8,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `DataverseException.IsRecordNotFound` is true for a 404 that says a record does not exist (`0x80040217` for an ID,
+  `0x80060891` for an alternate key), and false for any other 404, such as a table that does not exist (`0x80060888`).
+  The codes are public as `DataverseErrorCodes`. `DeleteAsync` uses the same rule. A write that binds a lookup to an ID
+  or alternate key matching no record reports these codes too (checked 2026-12-10), so `IsRecordNotFound` is true for it. (#379)
 - **Breaking:** `SetLookup(lookupField, relatedEntitySet, id)`, `SetLookup(lookup, relatedEntitySet, id)`,
   `SetLookupByAlternateKey` and `SetLookupByAlternateKeys` throw `ArgumentException` for `Guid.Empty` and for a null,
   empty-string or `Guid.Empty` key value, where `Guid.Empty` was sent as `/accounts(00000000-...)` and a null key as the

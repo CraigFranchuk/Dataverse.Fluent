@@ -26,9 +26,10 @@ try
         .Where(a => a.Revenue > 1000000)
         .GetListAsync();
 }
-catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+catch (DataverseException ex) when (ex.IsRecordNotFound)
 {
-    // record or table does not exist
+    // the record (by ID) or the alternate key matches nothing. Not every 404 is this: a table that does
+    // not exist is a 404 too (0x80060888), a mistake in the request, and IsRecordNotFound is false for it.
 }
 catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.Forbidden)
 {
@@ -71,7 +72,7 @@ or null when the operation succeeded, was rolled back or was not executed; readi
 | 400 Bad Request | Invalid query, payload or option; change tracking not enabled for a delta query; a delta link that is invalid or has expired (treat any 4xx from a `Since` query as a reason to restart) |
 | 401 Unauthorized | Rejected token. The client refreshes once and retries before this surfaces. |
 | 403 Forbidden | Missing security role or privilege |
-| 404 Not Found | Record does not exist, or `UpdateAsync` on a missing record. `DeleteAsync` of a record that is already gone is not an error: it completes. A batched delete of it fails. |
+| 404 Not Found | Record does not exist (`DataverseException.IsRecordNotFound`: code `0x80040217` for an ID, `0x80060891` for an alternate key; see `DataverseErrorCodes`), or a table that does not exist (`0x80060888`, `IsRecordNotFound` is false), or `UpdateAsync` on a missing record. `DeleteAsync` of a record that is already gone is not an error: it completes. A batched delete of it fails. |
 | 412 Precondition Failed | Optimistic concurrency conflict, or `PreventUpdate` on an existing record. See [UPSERT_CONFLICT_RESOLUTION.md](UPSERT_CONFLICT_RESOLUTION.md). |
 | 429 Too Many Requests | Throttled. Retried automatically, honouring `Retry-After`. |
 | 5xx | Server error. GET and DELETE requests, and a `$batch` that holds only GETs, are retried; creates and updates are not. |
