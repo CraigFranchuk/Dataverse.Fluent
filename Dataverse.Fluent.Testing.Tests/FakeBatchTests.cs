@@ -467,8 +467,8 @@ public class FakeBatchTests
     }
 
     // The fake's changeset behaviour: an error set up for a Sales action fails its changeset, as for any operation.
-    // Needs live check for Dataverse: ActionInBatchContractTests.AnUnboundActionThatFails_RollsBackTheUpdateBeforeItInTheChangeset
-    // (not yet run).
+    // Dataverse does the same (checked 2026-12-10:
+    // ActionInBatchContractTests.AnUnboundActionThatFails_RollsBackTheUpdateBeforeItInTheChangeset).
     [Fact]
     public async Task ASalesActionThatFails_RollsBackTheUpdateBeforeIt()
     {

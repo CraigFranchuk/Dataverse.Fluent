@@ -17,9 +17,8 @@ namespace Dataverse.Fluent.Sales;
 /// <c>() =&gt; sales.CloseIncident(caseId).ExecuteAsync(ct)</c>.
 /// </para>
 /// <para>
-/// Needs live check (#384): a Sales action in a batch has not been run against a live environment. That an action
-/// joins the changeset of a write before it, and that the write is rolled back when the action fails, are not yet
-/// confirmed.
+/// A batched action joins the changeset of a write before it, and the write is rolled back when the action fails
+/// (checked 2026-12-10, #384).
 /// </para>
 /// </remarks>
 /// <example>
@@ -91,9 +90,8 @@ public sealed class SalesAction
 /// body, where <see cref="ExecuteAsync"/> never does.
 /// </para>
 /// <para>
-/// Needs live check (#384): a Sales action in a batch has not been run against a live environment. That a batched
-/// action answers with its response body, and that Dataverse honours the header a batched conversion sends for the
-/// table of the record's customer and owner, are not yet confirmed.
+/// A batched action answers with its response body, and Dataverse honours the header a batched conversion sends for
+/// the table of the record's customer and owner (checked 2026-12-10, #384).
 /// </para>
 /// </remarks>
 /// <example>

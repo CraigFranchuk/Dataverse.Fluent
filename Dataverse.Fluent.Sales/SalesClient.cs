@@ -18,8 +18,7 @@ namespace Dataverse.Fluent.Sales;
 /// Each method builds an action and sends nothing: <see cref="SalesAction.ExecuteAsync"/> sends it, and
 /// <see cref="SalesAction.ToRequestAsync"/> builds its request to queue in a batch
 /// (<c>client.Batch().Add(await sales.CloseIncident(caseId).ToRequestAsync())</c>). A call without either does nothing.
-/// An action is used once: call the method again for another request, and for a retry. Needs live check (#384): a
-/// Sales action in a batch has not been run against a live environment.
+/// An action is used once: call the method again for another request, and for a retry.
 /// </para>
 /// <para>
 /// Each action has two overloads: one that takes the common values as arguments, and one that takes the action's
@@ -231,8 +230,7 @@ public class SalesClient
     /// <summary>
     /// Builds the CloseIncident unbound action, which closes (resolves) a case. Nothing is sent until the returned
     /// action's <see cref="SalesAction.ExecuteAsync"/>; <see cref="SalesAction.ToRequestAsync"/> builds its request for
-    /// a batch, for example to resolve a case in the changeset of the update that precedes it (needs live check, #384:
-    /// not yet run against a live environment).
+    /// a batch, for example to resolve a case in the changeset of the update that precedes it (checked 2026-12-10, #384).
     /// </summary>
     /// <param name="incidentId">The ID of the case to resolve.</param>
     /// <param name="subject">Subject of the resolution activity.</param>

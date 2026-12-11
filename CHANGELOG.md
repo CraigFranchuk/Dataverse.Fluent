@@ -44,14 +44,16 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - Every Sales action can be queued in a batch ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)):
   `batch.Add(incidentUpdate.ToUpdateRequest()).Add(await sales.CloseIncident(caseId).ToRequestAsync())` updates a case
   and resolves it in one changeset. `ToRequestAsync` builds the request `ExecuteAsync` sends, and sends nothing itself
-  except, for a record parameter, the one read of its table's primary key. Needs live check: a Sales action in a batch
-  has not been run against a live environment; the only batched action confirmed there is a `GenerateSharedLink`
-  action alone in a batch.
+  except, for a record parameter, the one read of its table's primary key. Checked against a live environment
+  (2026-12-10): `CloseIncident` after an update of the same case in one changeset applies both, a failing
+  `CloseIncident` rolls the update back, and `FulfillSalesOrder` (bound to the `salesorders` collection) after an
+  update of the same order applies both.
 - `QualifyLeadResponse` is read from a batch result, with `result[reference].GetEntity<QualifyLeadResponse>()`
   ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)): `CreatedEntities` maps to the
   response's `value`. A converted order or invoice is read with `GetEntity<SalesOrder>()` or `GetEntity<Invoice>()`.
   Both are nullable there, and a batched conversion does not make the direct call's check that the response holds a
-  record. Needs live check: that a batched action answers with its body, and with the lookup annotations it asks for.
+  record. Checked against a live environment (2026-12-10): a batched `QualifyLead` answers with its created records in
+  `value`, and a batched conversion with the record it created, with the table of its customer.
 - **Behaviour change:** the `JsonException` of `QualifyLead` for a created record without `@odata.type` or its ID has
   new text ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). A direct call throws *The response
   of 'QualifyLead' cannot be read as QualifyLeadResponse: A record created by QualifyLead has no @odata.type.* or *The

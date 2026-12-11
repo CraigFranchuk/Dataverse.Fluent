@@ -67,8 +67,7 @@ public class QualifyLeadRequest
 /// </code>
 /// Either way a created record without its type or its primary key throws <see cref="System.Text.Json.JsonException"/>.
 /// <para>
-/// Needs live check (#384): a QualifyLead in a batch has not been run against a live environment. That the operation
-/// answers with the action's body, the created records in <c>value</c>, is not yet confirmed.
+/// A batched QualifyLead answers with the action's body, the created records in <c>value</c> (checked 2026-12-10, #384).
 /// </para>
 /// <para>
 /// The class is read from the action's response, so it serializes in that shape too: a <c>value</c> array of records,

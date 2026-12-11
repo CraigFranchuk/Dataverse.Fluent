@@ -4,17 +4,17 @@ using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.IntegrationTests.Contracts;
 
-// Needs live check: these tests were written for #384 and have not been run. Dataverse.Fluent.Sales builds each of its
-// actions as a request for a batch (SalesAction.ToRequestAsync) and reads a batched QualifyLead from its operation's
-// body. The only action confirmed inside a batch is GenerateSharedLink, alone in one
-// (BatchTests.Batch_AnActionQueuedFromItsBuilder_RunsAndReturnsItsResponse). These send, as raw requests, the shapes
-// the Sales unit tests pin, to find out whether Dataverse:
+// Dataverse.Fluent.Sales builds each of its actions as a request for a batch (SalesAction.ToRequestAsync) and reads a
+// batched action's response from its operation's body (#384). These send, as raw requests, the shapes the Sales unit
+// tests pin, because this project does not reference Dataverse.Fluent.Sales. They find out whether Dataverse:
 // - applies an unbound action (CloseIncident) queued after an update of the same case, in one changeset;
 // - rolls that update back when the action fails;
 // - answers a bound action (QualifyLead) inside a batch with its body: the created records in "value", each with its
-//   @odata.type and primary key.
-// Not covered here, and still unconfirmed: whether the Prefer header of one operation (the lookup annotations a batched
-// ConvertQuoteToSalesOrder asks for) is honoured, and a collection-bound action (FulfillSalesOrder) in a changeset.
+//   @odata.type and primary key;
+// - answers a batched conversion (ConvertQuoteToSalesOrder, ConvertSalesOrderToInvoice) with the record it created,
+//   honouring the Prefer header of that one operation (the lookup annotations a typed read needs);
+// - applies a collection-bound action (FulfillSalesOrder) queued after an update of the same order, in one changeset.
+// All were checked 2026-12-10 and passed.
 // Each test deletes the records it creates; the fixture's own cleanup is the fallback for those it saw being created.
 // The fixture does not see what an action creates (the account of QualifyLead, a resolution activity), so the cleanup
 // checks itself: a record it could not delete, or could not look for, fails the test when it ends (DisposeAsync).
@@ -26,6 +26,15 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
     private const int Resolved = 1;
     private const int ProblemSolved = 5;
     private const int Qualified = 3;
+    private const int QuoteActive = 1;
+    private const int QuoteInProgress = 2;
+    private const int QuoteWon = 4;
+    private const int OrderFulfilled = 3;
+    private const int OrderPartial = 100002;
+
+    // The header SalesClient's conversions send, so the customer and owner are read with their table.
+    private const string LookupAnnotations = "odata.include-annotations=\"Microsoft.Dynamics.CRM.lookuplogicalname\"";
+    private const string CustomerTable = "_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname";
 
     private readonly DataverseTestFixture _fixture;
 
@@ -198,6 +207,56 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
         await DeleteAsync([.. accounts, .. namedAccounts, .. created.Where(c => c.EntitySet == "accounts")]);
     }
 
+    // A quote is created as a draft; it is made active, then won, as SalesClientTests does before converting it.
+    private async Task<Guid> CreateWonQuoteAsync(Guid accountId, CancellationToken ct)
+    {
+        var quoteId = await CreateAsync("quotes", new JsonObject
+        {
+            ["name"] = Name("quote"),
+            ["customerid_account@odata.bind"] = $"/accounts({accountId})"
+        }, ct);
+
+        using (await _fixture.Client.Transport.SendAsync(new DataverseRequest(HttpMethod.Patch, $"quotes({quoteId})")
+        {
+            Payload = new JsonObject { ["statecode"] = QuoteActive, ["statuscode"] = QuoteInProgress },
+            Headers = { ["If-Match"] = "*" }
+        }, ct)) { }
+
+        using (await _fixture.Client.Transport.SendAsync(new DataverseRequest(HttpMethod.Post, "WinQuote")
+        {
+            Payload = new JsonObject
+            {
+                ["QuoteClose"] = new JsonObject
+                {
+                    ["subject"] = "Won by the contract test",
+                    ["quoteid@odata.bind"] = $"/quotes({quoteId})"
+                },
+                ["Status"] = QuoteWon
+            }
+        }, ct)) { }
+
+        return quoteId;
+    }
+
+    private Task<Guid> CreateOrderAsync(Guid accountId, CancellationToken ct)
+        => CreateAsync("salesorders", new JsonObject
+        {
+            ["name"] = Name("order"),
+            ["customerid_account@odata.bind"] = $"/accounts({accountId})"
+        }, ct);
+
+    // The ID a conversion's response names, or null when it names none (what the test is there to find out).
+    private static Guid? IdIn(string? body, string key)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return null;
+
+        return JsonNode.Parse(body) is JsonObject record && record[key] is JsonValue value
+            && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) && id != Guid.Empty
+            ? id
+            : null;
+    }
+
     // Reports what the cleanup of the test left, or may have left. Here and not in the test's finally, so the report
     // does not replace a failed assertion of the test.
     public ValueTask DisposeAsync()
@@ -213,7 +272,7 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
     public async Task AnUnboundAction_AfterAnUpdateInTheSameChangeset_AppliesBoth()
     {
         ContractTest.RequireOptIn();
-        // Not yet run (#384).
+        // Checked 2026-12-10: passed (#384).
         var ct = TestContext.Current.CancellationToken;
         var client = _fixture.Client;
         var title = Name("resolved");
@@ -246,7 +305,7 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
     public async Task AnUnboundActionThatFails_RollsBackTheUpdateBeforeItInTheChangeset()
     {
         ContractTest.RequireOptIn();
-        // Not yet run (#384).
+        // Checked 2026-12-10: passed (#384).
         var ct = TestContext.Current.CancellationToken;
         var client = _fixture.Client;
         var title = Name("open");
@@ -281,7 +340,7 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
     public async Task ABoundAction_InABatch_AnswersWithTheRecordsItCreated()
     {
         ContractTest.RequireOptIn();
-        // Not yet run (#384).
+        // Checked 2026-12-10: passed (#384).
         var ct = TestContext.Current.CancellationToken;
         var client = _fixture.Client;
         var created = new List<(string EntitySet, Guid? Id)>();
@@ -334,6 +393,155 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
         finally
         {
             await DeleteLeadAndWhatItCreatedAsync(leadId, company, created);
+        }
+    }
+
+    // A conversion creates a record the fixture does not see. It is looked for by the record it came from as well as
+    // by the ID the response names, so the cleanup does not depend on the response under test. An order close or
+    // quote close activity is deleted with its order or quote, as the cleanup of SalesClientTests relies on.
+    [Fact]
+    public async Task AConversion_InABatch_AnswersWithTheRecordItCreated_WithTheLookupAnnotationsItAskedFor()
+    {
+        ContractTest.RequireOptIn();
+        // Checked 2026-12-10: passed (#384).
+        var ct = TestContext.Current.CancellationToken;
+        var client = _fixture.Client;
+        Guid? accountId = null, quoteId = null, orderId = null;
+
+        try
+        {
+            accountId = await CreateAsync("accounts", new JsonObject { ["name"] = Name("customer") }, ct);
+            quoteId = await CreateWonQuoteAsync(accountId.Value, ct);
+
+            // The request SalesClient.ConvertQuoteToSalesOrder builds.
+            var result = await client.Batch()
+                .Add(new DataverseRequest(HttpMethod.Post, "ConvertQuoteToSalesOrder")
+                {
+                    Payload = new JsonObject
+                    {
+                        ["QuoteId"] = quoteId.Value.ToString(),
+                        ["ColumnSet"] = new JsonObject { ["AllColumns"] = true }
+                    },
+                    Headers = { ["Prefer"] = LookupAnnotations }
+                }, out var convert)
+                .ExecuteAsync(ct);
+
+            var operation = result[convert];
+            orderId = IdIn(operation.Body, "salesorderid");
+            Assert.True(operation.IsSuccess, Describe(result));
+            Assert.False(string.IsNullOrWhiteSpace(operation.Body), "The batched ConvertQuoteToSalesOrder answered without a body.");
+
+            var order = Assert.IsType<JsonObject>(JsonNode.Parse(operation.Body));
+            Assert.True(orderId is not null, operation.Body);
+            Assert.Equal(quoteId.Value.ToString(), (string?)order["_quoteid_value"]);
+            Assert.Equal(accountId.Value.ToString(), (string?)order["_customerid_value"]);
+            Assert.Equal("account", (string?)order[CustomerTable]);
+        }
+        finally
+        {
+            var orders = quoteId is { } quote
+                ? await FindAsync("salesorders", "salesorderid", $"_quoteid_value eq {quote}", $"An order converted from quotes({quote})")
+                : [];
+            await DeleteAsync([.. orders, ("salesorders", orderId)]);
+            await DeleteAsync(("quotes", quoteId), ("accounts", accountId));
+        }
+    }
+
+    [Fact]
+    public async Task AnOrderConversion_InABatch_AnswersWithTheInvoiceItCreated_WithTheLookupAnnotationsItAskedFor()
+    {
+        ContractTest.RequireOptIn();
+        // Checked 2026-12-10: passed (#384).
+        var ct = TestContext.Current.CancellationToken;
+        var client = _fixture.Client;
+        Guid? accountId = null, orderId = null, invoiceId = null;
+
+        try
+        {
+            accountId = await CreateAsync("accounts", new JsonObject { ["name"] = Name("customer") }, ct);
+            orderId = await CreateOrderAsync(accountId.Value, ct);
+
+            // The request SalesClient.ConvertSalesOrderToInvoice builds.
+            var result = await client.Batch()
+                .Add(new DataverseRequest(HttpMethod.Post, "ConvertSalesOrderToInvoice")
+                {
+                    Payload = new JsonObject
+                    {
+                        ["SalesOrderId"] = orderId.Value.ToString(),
+                        ["ColumnSet"] = new JsonObject { ["AllColumns"] = true }
+                    },
+                    Headers = { ["Prefer"] = LookupAnnotations }
+                }, out var convert)
+                .ExecuteAsync(ct);
+
+            var operation = result[convert];
+            invoiceId = IdIn(operation.Body, "invoiceid");
+            Assert.True(operation.IsSuccess, Describe(result));
+            Assert.False(string.IsNullOrWhiteSpace(operation.Body), "The batched ConvertSalesOrderToInvoice answered without a body.");
+
+            var invoice = Assert.IsType<JsonObject>(JsonNode.Parse(operation.Body));
+            Assert.True(invoiceId is not null, operation.Body);
+            Assert.Equal(orderId.Value.ToString(), (string?)invoice["_salesorderid_value"]);
+            Assert.Equal(accountId.Value.ToString(), (string?)invoice["_customerid_value"]);
+            Assert.Equal("account", (string?)invoice[CustomerTable]);
+        }
+        finally
+        {
+            var invoices = orderId is { } order
+                ? await FindAsync("invoices", "invoiceid", $"_salesorderid_value eq {order}", $"An invoice converted from salesorders({order})")
+                : [];
+            await DeleteAsync([.. invoices, ("invoices", invoiceId)]);
+            await DeleteAsync(("salesorders", orderId), ("accounts", accountId));
+        }
+    }
+
+    [Fact]
+    public async Task ACollectionBoundAction_AfterAnUpdateInTheSameChangeset_AppliesBoth()
+    {
+        ContractTest.RequireOptIn();
+        // Checked 2026-12-10: passed (#384).
+        var ct = TestContext.Current.CancellationToken;
+        var client = _fixture.Client;
+        var name = Name("fulfilled");
+        Guid? accountId = null, orderId = null;
+
+        try
+        {
+            accountId = await CreateAsync("accounts", new JsonObject { ["name"] = Name("customer") }, ct);
+            orderId = await CreateOrderAsync(accountId.Value, ct);
+
+            // The request SalesClient.FulfillSalesOrder builds: the action is bound to the salesorders collection.
+            var result = await client.Batch()
+                .Add(new DataverseRequest(HttpMethod.Patch, $"salesorders({orderId})")
+                {
+                    Payload = new JsonObject { ["name"] = name },
+                    Headers = { ["If-Match"] = "*" }
+                })
+                .Add(new DataverseRequest(HttpMethod.Post, "salesorders/Microsoft.Dynamics.CRM.FulfillSalesOrder")
+                {
+                    Payload = new JsonObject
+                    {
+                        ["OrderClose"] = new JsonObject
+                        {
+                            ["@odata.type"] = "Microsoft.Dynamics.CRM.orderclose",
+                            ["subject"] = "Fulfilled by the contract test",
+                            ["salesorderid@odata.bind"] = $"/salesorders({orderId})"
+                        },
+                        ["Status"] = OrderPartial
+                    }
+                })
+                .ExecuteAsync(ct);
+
+            Assert.True(result.AllSucceeded, Describe(result));
+            var read = await client.Transport.ExecuteRequestAsync(
+                HttpMethod.Get, $"salesorders({orderId})?$select=name,statecode,statuscode", ct: ct);
+            Assert.Equal(name, (string?)read["name"]);
+            Assert.Equal(OrderFulfilled, (int?)read["statecode"]);
+            Assert.Equal(OrderPartial, (int?)read["statuscode"]);
+        }
+        finally
+        {
+            await DeleteAsync(("salesorders", orderId), ("accounts", accountId));
         }
     }
 }

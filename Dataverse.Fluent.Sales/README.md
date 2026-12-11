@@ -130,11 +130,10 @@ SalesOrder? order = result[convert].GetEntity<SalesOrder>();
 - A response read from a batch is nullable: `GetEntity<T>()` returns `null` for an operation without a body. The check
   a direct conversion makes, that the response holds a record, is not made there, so check the ID of the order or
   invoice you read.
-- Needs live check: Sales actions in a batch are not yet confirmed against a live environment. That covers
-  `CloseIncident` after an update in one changeset and the rollback of the update when it fails, the bound
-  `QualifyLead` and `FulfillSalesOrder` in a changeset, whether a batched action returns its response body, and
-  whether Dataverse honours the header that asks for the table of a converted record's customer and owner. The one
-  batched action confirmed live is a `GenerateSharedLink` action alone in a batch.
+- Checked against a live environment (2026-12-10): `CloseIncident` after an update in one changeset applies both, and
+  the update is rolled back when the action fails; `QualifyLead` and `FulfillSalesOrder` run in a changeset; a batched
+  `QualifyLead` answers with its created records, and a batched conversion with the order or invoice it created, with
+  the table of its customer.
 
 ### Changing an action everywhere
 

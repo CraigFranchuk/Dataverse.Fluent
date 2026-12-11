@@ -237,9 +237,10 @@ var result = await client.Batch()
 result.ThrowIfAnyFailed();
 ```
 
-Needs live check: the only batched action confirmed against a live environment is a `GenerateSharedLink` action alone
-in a batch, which ran and returned its response. An action after a write in the same changeset, the rollback of that
-write when the action fails, and a bound action in a changeset are not yet confirmed.
+Checked against a live environment (2026-12-10, #384): an action after a write in the same changeset runs, and the
+write is rolled back when the action fails; an action bound to a record (`QualifyLead`) or to a collection
+(`FulfillSalesOrder`) runs in a changeset; and a batched action answers with its response body, honouring the `Prefer`
+header of its own operation.
 
 ## Errors
 
