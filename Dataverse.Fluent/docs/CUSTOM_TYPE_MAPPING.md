@@ -57,7 +57,7 @@ at the Dynamics/Dataverse APIs is that they emit huge entity classes with hundre
 properties you never use. With this library you can define **purpose-built POCOs** containing
 only the columns and navigation properties a given use case requires.
 
-This works because the client **omits null-valued properties from write payloads** rather than
+This works because the client **omits null-valued properties from write payloads** by default, rather than
 sending them as JSON `null`. An explicit `null` would clear the column, and Dataverse rejects it for
 required columns. Leaving the property out of the JSON means "not specified", so unset properties
 never reach the API.
@@ -66,7 +66,8 @@ Null omission applies to all entity-instance write paths:
 
 | API | Behavior for null properties |
 |-----|------------------------------|
-| `client.Entity<T>().SetFrom(entity)` (all overloads) | Omitted from the payload |
+| `client.Entity<T>().SetFrom(entity)` (and the overloads without `NullValues.Send`) | Omitted from the payload |
+| `client.Entity<T>().SetFrom(entity, NullValues.Send)` | Null column sent as `null`; null or `Guid.Empty` lookup sent as a null bind |
 | `client.Batch().AddCreate/AddUpdate(entity)` | Omitted from the payload |
 | `client.DeepInsert(parent)` | Omitted from the payload |
 
@@ -133,4 +134,26 @@ await client.Entity<AccountSummary>()
 ```
 
 This gives you both behaviors without a global "ignore nulls" switch: `SetFrom` for
-specify-what-you-set semantics, and `Set(field, null)` for explicit clears.
+specify-what-you-set semantics, and `Set(field, null)` for explicit clears. The omission described above is the
+default, not a rule: a write whose model holds the whole record can ask for the nulls, as the next section shows.
+
+### Replacing a whole record
+
+An application that synchronises records from a system of record writes the whole record on every call, so a value the
+source no longer has must clear the column. `NullValues.Send` says so for one `SetFrom` call:
+
+```csharp
+await client.Entity<Account>()
+	.UsingAlternateKey(x => x.ExternalId, account.ExternalId)
+	.SetFrom(account, NullValues.Send)
+	.UpsertAsync();
+// Payload: { "name": "Contoso", "description": null, "parentcustomerid_account@odata.bind": null }
+```
+
+A null column is written as `"column": null`, and a null or `Guid.Empty` `[DataverseLookup]` property as a null bind,
+which clears the lookup. Everything else is as `SetFrom` writes it: `[DataverseReadOnly]` rules for the operation,
+navigation properties and `[JsonIgnore]` left out, and values given with `Set` or `SetLookup` win. The choice is made
+per call: `NullValues.Omit` stays the default, and `AddCreate` and `AddUpdate` on a batch, `DeepInsert` and the bulk
+operations still omit nulls. To send nulls in a batch, build the request with the builder:
+`batch.Add(client.Entity<T>().UsingAlternateKey(...).SetFrom(entity, NullValues.Send).ToUpsertRequest())`. See
+[SetFrom](SETFROM.md#sending-nulls) for what each kind of property writes and the cautions for a partial model.

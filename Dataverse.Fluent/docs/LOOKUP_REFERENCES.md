@@ -11,7 +11,8 @@ Put `[DataverseLookup]` on a `Guid?` property to make a lookup part of the model
   `Where(c => c.ParentAccountId == id)` becomes `_parentaccountid_value eq '...'`.
 - **Writes** it as a bind: `SetFrom(contact)` and `Set(c => c.ParentAccountId, id)` send
   `"parentaccountid@odata.bind": "/accounts(...)"`. An unset lookup (`null` or `Guid.Empty`) is not written by
-  `SetFrom`; `Set(c => c.ParentAccountId, null)` clears it.
+  `SetFrom`, unless it is called with `NullValues.Send`, which writes a null bind; `Set(c => c.ParentAccountId, null)`
+  clears it.
 - **Uses the logical name in FetchXML** (`<attribute name="parentaccountid" />`).
 
 ```csharp
@@ -67,7 +68,8 @@ if (contact.ParentCustomerId?.LogicalName == "account") { /* ... */ }
 
 - **Writes:** `SetFrom`, `Set`, batches and bulk operations send the bind of the matching target, e.g.
   `"parentcustomerid_account@odata.bind": "/accounts(...)"`. A reference to a table that is not a target throws
-  `InvalidOperationException`. An unset reference is not written by `SetFrom`, and `Set(c => c.ParentCustomerId, null)`
+  `InvalidOperationException`. An unset reference is not written by `SetFrom` (unless it is called with `NullValues.Send`, which writes one null
+  bind on the first navigation property), and `Set(c => c.ParentCustomerId, null)`
   clears the lookup.
 - **Reads:** the ID comes from `_parentcustomerid_value`, and the table from its
   `Microsoft.Dynamics.CRM.lookuplogicalname` annotation. Queries, retrieves, FetchXML, delta queries, batch retrieves
@@ -95,6 +97,32 @@ await client.Entity<Contact>()
     .SetLookup("parentcustomerid_account", "accounts", parentAccountId)
     .CreateAsync();
 ```
+
+For a `[DataverseLookup]` property the attribute already holds the navigation property and the entity set:
+
+```csharp
+await client.Entity<Account>()
+    .Set(a => a.Name, "Contoso")
+    .SetLookup(a => a.PrimaryContact, contactId)
+    .CreateAsync();
+```
+
+`SetLookup(x => x.Lookup, id)` says the lookup must name a record, so it throws `ArgumentException` for `Guid.Empty`
+where `Set` would clear the lookup: an empty ID is usually a bug upstream, such as a lookup that found nothing. It
+throws for a polymorphic lookup too, which does not say which table the ID is in: name it with
+`SetLookup(x => x.Lookup, entitySet, id)`, or use `Set` with a `DataverseReference`.
+
+| Call | With `Guid.Empty` |
+|------|-------------------|
+| `Set(x => x.Lookup, Guid.Empty)` | Clears the lookup (`"navigation@odata.bind": null`) |
+| `SetLookup(x => x.Lookup, Guid.Empty)` | Throws `ArgumentException` |
+| `SetFrom(entity)` | Leaves an empty lookup out |
+| `SetFrom(entity, NullValues.Send)` | Clears it |
+
+The forms that name the entity set (`SetLookup(field, entitySet, id)`, `SetLookup(x => x.Lookup, entitySet, id)`) reject
+`Guid.Empty` the same way, and `SetLookupByAlternateKey` and `SetLookupByAlternateKeys` reject a key value that is `null`,
+an empty string or `Guid.Empty`: such a value names no record. Whitespace is a value, and so are `0` and `false`. To clear a
+lookup, set it to `null` with `Set`.
 
 ## By Alternate Key (String-Based)
 
@@ -164,8 +192,10 @@ await client.Entity<OrderLine>()
 |--------|-------------------------------|
 | `SetLookup(field, entitySet, id)` | `/accounts(12345678-1234-1234-1234-123456789012)` |
 | `SetLookup(c => c.ParentMessage, entitySet, id)` | `/new_messages(12345678-...)`; the navigation property comes from `[DataverseLookup]`, the entity set from the argument, for a record type read from several tables |
+| `SetLookup(a => a.PrimaryContact, id)` | `/contacts(12345678-...)`, the navigation property and the entity set from `[DataverseLookup]`; throws for `Guid.Empty` and for a polymorphic lookup |
 | `SetLookup(c => c.ParentAccount, batchReference)` | `$1`, the record an earlier operation of the same batch changeset creates; the navigation property comes from `[DataverseLookup]`. In a request built for a batch only (`ToCreateRequest()`, `ToUpdateRequest()`, `ToUpsertRequest()`) |
 | `SetLookup(c => c.Customer, entitySet, batchReference)` | `$1`, for a polymorphic lookup: bound through the target with that entity set |
+| `SetLookup("new_EmployeeId", batchReference)` | `$1`, for a lookup named at run time (no entity set; the name is written without `@odata.bind`). Same rules as the typed overload |
 | `SetLookupByAlternateKey(field, entitySet, keyName, value)` | `/accounts(accountnumber='ACC-001')` |
 | `SetLookupByAlternateKey<TRelated, TKey>(field, entitySet, a => a.AccountNumber, value)` | same as above; the key name comes from the expression and honours `[JsonPropertyName]` |
 | `SetLookupByAlternateKeys(field, entitySet, dictionary)` | `/products(dataareaid='USMF',itemnumber='A0001')` |

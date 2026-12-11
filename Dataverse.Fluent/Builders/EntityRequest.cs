@@ -33,6 +33,10 @@ internal sealed class EntityRequest
 
     public bool HasAlternateKey => _alternateKey != null;
 
+    /// <summary>Whether <paramref name="column"/> is a column the record is addressed by, set with <c>UsingAlternateKey</c>.</summary>
+    /// <param name="column">The column name, as written in a payload (compared with its case).</param>
+    public bool IsAlternateKeyColumn(string column) => _alternateKey?.ContainsKey(column) == true;
+
     /// <summary>
     /// The operation of a batch that creates the record, when the record is addressed as <c>$n</c> and not by an ID
     /// or an alternate key. Such a request means something only inside that operation's changeset.
@@ -41,10 +45,7 @@ internal sealed class EntityRequest
 
     public void SetReference(Models.BatchReference reference)
     {
-        if (reference.ContentId <= 0)
-            throw new ArgumentException(
-                "The reference is not one a batch returned. Use the reference from BatchBuilder.Add(request, out reference) or AddCreate(entity, out reference).",
-                nameof(reference));
+        BatchReferenceBinds.ThrowIfNotABatchReference(reference);
 
         Reference = reference;
     }

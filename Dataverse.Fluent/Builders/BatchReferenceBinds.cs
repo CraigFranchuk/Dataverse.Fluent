@@ -11,11 +11,11 @@ internal static class BatchReferenceBinds
 {
     private const string BindSuffix = "@odata.bind";
 
-    /// <summary>The first lookup of <paramref name="payload"/> bound to a reference, with the Content-ID it names.</summary>
-    internal static (string NavigationProperty, int ContentId)? Find(JsonObject? payload)
+    /// <summary>Every lookup of <paramref name="payload"/> bound to a reference, with the Content-ID it names.</summary>
+    internal static IEnumerable<(string NavigationProperty, int ContentId)> FindAll(JsonObject? payload)
     {
         if (payload is null)
-            return null;
+            yield break;
 
         foreach (var (name, value) in payload)
         {
@@ -25,11 +25,20 @@ internal static class BatchReferenceBinds
                 && bind.Length > 1 && bind[0] == '$'
                 && int.TryParse(bind.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var contentId))
             {
-                return (name[..^BindSuffix.Length], contentId);
+                yield return (name[..^BindSuffix.Length], contentId);
             }
         }
+    }
 
-        return null;
+    /// <summary>Throws when <paramref name="reference"/> is not one a batch returned (its Content-ID is not positive).</summary>
+    /// <param name="reference">The reference to check.</param>
+    /// <param name="paramName">The name of the parameter that held it.</param>
+    internal static void ThrowIfNotABatchReference(Models.BatchReference reference, string paramName = "reference")
+    {
+        if (reference.ContentId <= 0)
+            throw new ArgumentException(
+                "The reference is not one a batch returned. Use the reference from BatchBuilder.Add(request, out reference) or AddCreate(entity, out reference).",
+                paramName);
     }
 
     /// <summary>Throws for a request about to be sent on its own while a lookup is bound to a reference.</summary>
@@ -37,10 +46,12 @@ internal static class BatchReferenceBinds
     /// <param name="toRequest">The method that builds the request for a batch, to end the message.</param>
     internal static void ThrowIfSentDirectly(JsonObject? payload, string toRequest)
     {
-        if (Find(payload) is var (navigationProperty, contentId))
+        foreach (var (navigationProperty, contentId) in FindAll(payload))
+        {
             throw new InvalidOperationException(
                 $"The lookup '{navigationProperty}' is bound to the batch reference ${contentId}, which Dataverse resolves only " +
                 $"inside the changeset of the operation that creates the record. Build the request with {toRequest}() and add " +
                 "it to that changeset.");
+        }
     }
 }

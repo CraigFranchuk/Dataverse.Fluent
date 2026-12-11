@@ -227,9 +227,13 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, Dataverse.Fluent.NullValues nulls, params string[] exclude) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, Dataverse.Fluent.NullValues nulls, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, Dataverse.Fluent.Models.BatchReference reference) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, Dataverse.Fluent.Models.BatchReference reference) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, string relatedEntitySet, Dataverse.Fluent.Models.BatchReference reference) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
@@ -286,9 +290,13 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, bool excludeReadOnly) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFrom(T entity, Dataverse.Fluent.NullValues nulls, params string[] exclude) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetFromExcept(T entity, Dataverse.Fluent.NullValues nulls, params System.Linq.Expressions.Expression<System.Func<T, object?>>[] exclude) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, Dataverse.Fluent.Models.BatchReference reference) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, Dataverse.Fluent.Models.BatchReference reference) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, string relatedEntitySet, Dataverse.Fluent.Models.BatchReference reference) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookup<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> lookup, string relatedEntitySet, System.Guid relatedEntityId) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet, string alternateKeyName, object alternateKeyValue) { }
@@ -691,6 +699,11 @@ namespace Dataverse.Fluent
         string BaseUrl { get; }
         Microsoft.Extensions.Logging.ILogger Logger { get; }
         System.Threading.Tasks.Task<Dataverse.Fluent.DataverseResponse> SendAsync(Dataverse.Fluent.DataverseRequest request, System.Threading.CancellationToken ct = default);
+    }
+    public enum NullValues
+    {
+        Omit = 0,
+        Send = 1,
     }
     public static class ServiceCollectionExtensions
     {

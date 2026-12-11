@@ -20,4 +20,21 @@ internal static class RecordId
 
         return id;
     }
+
+    /// <summary>Throws when the ID of the record a lookup is bound to is <see cref="Guid.Empty"/>: it names no record.</summary>
+    /// <param name="id">The ID of the record to bind.</param>
+    /// <param name="paramName">The name of the parameter that held the ID.</param>
+    /// <param name="clearWith">How to clear the lookup instead, for the message.</param>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is <see cref="Guid.Empty"/>.</exception>
+    public static Guid ThrowIfEmptyLookupTarget(Guid id, string paramName, string clearWith)
+    {
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException(
+                $"The related record ID is Guid.Empty, which addresses no record. Pass the ID of the record to bind, or clear the lookup with {clearWith}.",
+                paramName);
+        }
+
+        return id;
+    }
 }

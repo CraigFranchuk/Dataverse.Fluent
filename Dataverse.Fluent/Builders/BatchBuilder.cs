@@ -345,13 +345,15 @@ public sealed class BatchBuilder
 
         // A lookup bound to $n points at the record an earlier operation creates. Dataverse resolves it only within
         // that operation's changeset, which is the check AddCreate makes for its lookup bindings.
-        if (BatchReferenceBinds.Find(request.Payload) is var (navigationProperty, contentId)
-            && (request.Method == HttpMethod.Get || _currentChangeSet?.Requests.Any(r => r.ContentId == contentId) != true))
+        foreach (var (navigationProperty, contentId) in BatchReferenceBinds.FindAll(request.Payload))
         {
-            throw new ArgumentException(
-                $"The reference ${contentId} bound to '{navigationProperty}' is not an operation in the current changeset. " +
-                "Content-ID references are resolved only within the same changeset; add the request after the operation " +
-                "it refers to, and do not call NewChangeset() or add a GET between them.", nameof(request));
+            if (request.Method == HttpMethod.Get || _currentChangeSet?.Requests.Any(r => r.ContentId == contentId) != true)
+            {
+                throw new ArgumentException(
+                    $"The reference ${contentId} bound to '{navigationProperty}' is not an operation in the current changeset. " +
+                    "Content-ID references are resolved only within the same changeset; add the request after the operation " +
+                    "it refers to, and do not call NewChangeset() or add a GET between them.", nameof(request));
+            }
         }
 
         var headers = request.Headers.Count > 0
