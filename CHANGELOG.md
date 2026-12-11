@@ -8,6 +8,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `WithRelated(x => x.Collection, builders)` and `WithRelated(name, builders)` on `EntityBuilder<T>` and `EntityWriteBuilder<T>`
+  create related records with the record in one request (a deep insert), each written by its own write builder: lookups by
+  alternate key or batch reference, explicit nulls and read-only rules apply to each, and `ToCreateRequest()` builds the
+  request for a batch. For a create only: an update or upsert with related records throws, as does a child addressed by an
+  ID, alternate key or batch reference, or one that sets `WithETag`, `WithPrefer` or a `Return...` option. A lookup bound
+  to a batch reference inside a child is now found by the batch's changeset checks and by the direct-send refusal, as the
+  parent's is. Checked 2026-12-10 for a create and in a batch changeset; a child's lookup bound to `$n` is not confirmed against Dataverse. (#381)
 - `Entity<T>().Related(x => x.Collection)` and `Related<TRelated>("navigation_property")` query a collection-valued navigation
   property of one record, addressed by ID or alternate key (`accounts(id)/contact_customer_accounts`), and return a
   `QueryBuilder<TRelated>`: `Select`, `Where`, `OrderBy`, `Top`, paging, `CountAsync()` and `ToRequest()` work on it. The

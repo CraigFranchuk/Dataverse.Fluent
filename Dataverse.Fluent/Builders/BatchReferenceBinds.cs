@@ -11,22 +11,45 @@ internal static class BatchReferenceBinds
 {
     private const string BindSuffix = "@odata.bind";
 
-    /// <summary>Every lookup of <paramref name="payload"/> bound to a reference, with the Content-ID it names.</summary>
+    /// <summary>
+    /// Every lookup of <paramref name="payload"/> bound to a reference, with the Content-ID it names. The related records
+    /// a deep insert nests in the payload are searched too: their lookups are resolved, or refused, as the record's own.
+    /// </summary>
     internal static IEnumerable<(string NavigationProperty, int ContentId)> FindAll(JsonObject? payload)
-    {
-        if (payload is null)
-            yield break;
+        => FindIn(payload);
 
-        foreach (var (name, value) in payload)
+    private static IEnumerable<(string NavigationProperty, int ContentId)> FindIn(JsonNode? node)
+    {
+        switch (node)
         {
-            if (name.EndsWith(BindSuffix, StringComparison.Ordinal)
-                && value is JsonValue json
-                && json.TryGetValue<string>(out var bind)
-                && bind.Length > 1 && bind[0] == '$'
-                && int.TryParse(bind.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var contentId))
-            {
-                yield return (name[..^BindSuffix.Length], contentId);
-            }
+            case JsonObject record:
+                foreach (var (name, value) in record)
+                {
+                    if (name.EndsWith(BindSuffix, StringComparison.Ordinal)
+                        && value is JsonValue json
+                        && json.TryGetValue<string>(out var bind)
+                        && bind.Length > 1 && bind[0] == '$'
+                        && int.TryParse(bind.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var contentId))
+                    {
+                        yield return (name[..^BindSuffix.Length], contentId);
+                    }
+                    else if (value is JsonObject or JsonArray)
+                    {
+                        foreach (var nested in FindIn(value))
+                            yield return nested;
+                    }
+                }
+
+                break;
+
+            case JsonArray records:
+                foreach (var item in records)
+                {
+                    foreach (var nested in FindIn(item))
+                        yield return nested;
+                }
+
+                break;
         }
     }
 

@@ -254,6 +254,8 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityBuilder<T> WithId(System.Guid id) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> WithPrefer(string preferValue) { }
         public Dataverse.Fluent.Builders.EntityBuilder<T> WithReference(Dataverse.Fluent.Models.BatchReference reference) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Collections.Generic.IEnumerable<Dataverse.Fluent.Builders.EntityWriteBuilder<TRelated>> related) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithRelated<TRelated>(string navigationProperty, System.Collections.Generic.IEnumerable<Dataverse.Fluent.Builders.EntityWriteBuilder<TRelated>> related) { }
     }
     public sealed class EntityFluentBuilder<T>
     {
@@ -321,6 +323,8 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithId(System.Guid id) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithPrefer(string preferValue) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithReference(Dataverse.Fluent.Models.BatchReference reference) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithRelated<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Collections.Generic.IEnumerable<Dataverse.Fluent.Builders.EntityWriteBuilder<TRelated>> related) { }
+        public Dataverse.Fluent.Builders.EntityWriteBuilder<T> WithRelated<TRelated>(string navigationProperty, System.Collections.Generic.IEnumerable<Dataverse.Fluent.Builders.EntityWriteBuilder<TRelated>> related) { }
     }
     public sealed class ExpandBuilder<TRelated>
     {

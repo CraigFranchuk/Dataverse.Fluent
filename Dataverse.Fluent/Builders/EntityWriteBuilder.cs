@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -43,6 +44,9 @@ public sealed class EntityWriteBuilder<T>
 
     // Properties of the returned representation ($select), set by ReturnRepresentation(selector)
     private readonly List<string> _representationSelect = [];
+
+    // The related records WithRelated adds, by navigation property: the arrays are in _payload under the same name.
+    private readonly Dictionary<string, JsonArray> _related = new(StringComparer.Ordinal);
 
     internal EntityWriteBuilder(EntityRequest request)
     {
@@ -116,6 +120,8 @@ public sealed class EntityWriteBuilder<T>
     /// </summary>
     public EntityWriteBuilder<T> Set(string logicalName, object? value)
     {
+        ThrowIfRelatedRecordsAreWrittenUnder(logicalName);
+
         // An explicitly set value is always sent, even for a [DataverseReadOnly] property, and replaces a lookup
         // SetFrom could not write.
         MarkExplicit(logicalName);
@@ -1057,6 +1063,156 @@ public sealed class EntityWriteBuilder<T>
         return payload;
     }
 
+    // ────────── Related records (deep insert) ──────────
+
+    /// <summary>
+    /// Creates related records together with this one, in one request (a deep insert), for a collection-valued navigation
+    /// property of the model, such as <c>x =&gt; x.Documents</c>. The name of the relationship is the one the property is
+    /// mapped to. Each related record is written by its own builder: what that builder would send for a create (typed
+    /// columns, lookups by ID, alternate key or batch reference, <c>[DataverseReadOnly]</c> rules, explicit nulls).
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type.</typeparam>
+    /// <param name="navigation">The collection-valued navigation property to create the records under.</param>
+    /// <param name="related">The builders of the records to create. They are read when this method is called, and consumed.</param>
+    /// <remarks>
+    /// <para>
+    /// For <see cref="CreateAsync"/> and <see cref="ToCreateRequest"/> only: Dataverse creates related records only with a
+    /// create, so <see cref="UpdateAsync"/>, <see cref="UpsertAsync"/> and their requests throw when records were added.
+    /// Records for one navigation property add up over calls, and a related record that has related records of its own
+    /// creates them too. An empty collection adds nothing.
+    /// </para>
+    /// <para>
+    /// A related record is created, so its builder must name no ID, alternate key or batch reference, and sets none of
+    /// <see cref="WithETag"/>, <see cref="WithPrefer"/>, <see cref="ReturnRepresentation(bool)"/> and
+    /// <see cref="ReturnMinimal"/>, which apply to a request the related record does not have.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// EntityWriteBuilder&lt;Document&gt; DocumentWrite(DocumentInfo d) =&gt;
+    ///     client.Entity&lt;Document&gt;().Set(x =&gt; x.Name, d.Name);
+    ///
+    /// batch.Add(client.Entity&lt;Case&gt;()
+    ///     .Set(x =&gt; x.Title, title)
+    ///     .SetLookupByAlternateKey(x =&gt; x.Customer, (Account a) =&gt; a.ExternalId, employerId)
+    ///     .WithRelated(x =&gt; x.Documents, documents.Select(DocumentWrite))
+    ///     .ToCreateRequest(), out var created);
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>; a
+    /// related record is addressed by an ID, alternate key or batch reference, sets an option for its own request, is
+    /// <see langword="null"/>, or is given twice; or the record already writes the navigation property, as a column or
+    /// with a lookup.</exception>
+    /// <exception cref="InvalidOperationException">This builder or a related record's was already executed.</exception>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, IEnumerable<EntityWriteBuilder<TRelated>> related)
+        => WithRelated(NavigationPropertyReader.Read<T>(navigation).Name, related);
+
+    /// <summary>
+    /// Creates related records together with this one, for a navigation property named by a string, for a model that does
+    /// not map the collection. See <see cref="WithRelated{TRelated}(Expression{Func{T, IEnumerable{TRelated}?}}, IEnumerable{EntityWriteBuilder{TRelated}})"/>.
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type.</typeparam>
+    /// <param name="navigationProperty">The name of the collection-valued navigation property, with its case.</param>
+    /// <param name="related">The builders of the records to create.</param>
+    /// <exception cref="ArgumentException"><paramref name="navigationProperty"/> is blank or not a name; otherwise as for the
+    /// overload that takes the property of the model.</exception>
+    /// <exception cref="InvalidOperationException">This builder or a related record's was already executed.</exception>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(string navigationProperty, IEnumerable<EntityWriteBuilder<TRelated>> related)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(navigationProperty);
+        ArgumentNullException.ThrowIfNull(related);
+        if (navigationProperty.Contains('@', StringComparison.Ordinal))
+            throw new ArgumentException(
+                $"'{navigationProperty}' is not a navigation property name: pass the name alone, such as 'case_documents'. " +
+                "A lookup is bound with SetLookup.", nameof(navigationProperty));
+
+        _request.ThrowIfAlreadyExecuted();
+        var children = related.ToList();
+        if (children.Count == 0)
+            return this;
+
+        // Everything is checked before anything is taken, so a call that throws leaves this builder and the related
+        // records' builders as they were, and can be corrected and made again.
+        if (_payload.ContainsKey(navigationProperty + "@odata.bind"))
+            throw new ArgumentException(
+                $"The navigation property '{navigationProperty}' is given related records to create, but the record already links " +
+                "it to an existing one with a lookup. Dataverse rejects both together.", nameof(navigationProperty));
+        if (!_related.ContainsKey(navigationProperty) && _payload.ContainsKey(navigationProperty))
+            throw new ArgumentException(
+                $"The navigation property '{navigationProperty}' is given related records to create, but the record already writes " +
+                "a value under that name with Set(). Give the records with WithRelated() alone.", nameof(navigationProperty));
+
+        var payloads = new List<JsonObject>(children.Count);
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < children.Count; i++)
+        {
+            var child = children[i] ?? throw new ArgumentException(
+                $"The related record at position {i} is null.", nameof(related));
+            if (ReferenceEquals(child, this))
+                throw new ArgumentException("A record cannot be created as related to itself.", nameof(related));
+            if (!seen.Add(child))
+                throw new ArgumentException(
+                    $"The same builder is given twice (it is at position {i} and before): it would create the record twice.", nameof(related));
+
+            child.ThrowIfNotACreatedRelatedRecord();
+            payloads.Add(child.BuildPayload(DataverseOperation.Create));
+        }
+
+        if (!_related.TryGetValue(navigationProperty, out var array))
+        {
+            array = [];
+            _related[navigationProperty] = array;
+            _payload[navigationProperty] = array;
+        }
+
+        foreach (var payload in payloads)
+            array.Add(payload);
+
+        foreach (var child in children)
+            child._request.MarkExecuted();
+
+        return this;
+    }
+
+    // A related record created by a deep insert is a create of a new record: its builder names no record, and holds no
+    // option that belongs to a request of its own, which the record does not have.
+    private void ThrowIfNotACreatedRelatedRecord()
+    {
+        _request.ThrowIfAlreadyExecuted();
+        if (_request.EntityId.HasValue || _request.HasAlternateKey || _request.Reference is not null)
+            throw new ArgumentException(
+                "A related record is created together with the record it belongs to, so its builder cannot be addressed by an ID, " +
+                "alternate key or batch reference. Leave the key out, or write that record on its own.");
+
+        if (_etag is not null || _request.Prefer.Count > 0 || _representationSelect.Count > 0)
+            throw new ArgumentException(
+                "A related record's builder sets WithETag, WithPrefer, ReturnRepresentation or ReturnMinimal, which apply to a request " +
+                "the related record does not have: it is created inside its parent's. Set them on the record it is created with.");
+    }
+
+    // Set() on a navigation property that has related records, or on the bind of one, would replace what WithRelated added
+    // or send both, which Dataverse rejects.
+    private void ThrowIfRelatedRecordsAreWrittenUnder(string name)
+    {
+        if (_related.Count == 0)
+            return;
+
+        var navigation = name.EndsWith("@odata.bind", StringComparison.Ordinal) ? name[..^"@odata.bind".Length] : name;
+        if (_related.ContainsKey(navigation))
+            throw new InvalidOperationException(
+                $"'{name}' is written, but WithRelated() already gives the navigation property '{navigation}' related records to create. " +
+                "Dataverse rejects a navigation property that both links an existing record and creates new ones.");
+    }
+
+    // Related records are created only with a create: that is what the Web API documents, and what the issue asked for.
+    private void ThrowIfRelatedRecordsAreAdded(string operation)
+    {
+        if (_related.Count > 0)
+            throw new InvalidOperationException(
+                $"WithRelated() adds records to create with this one, and Dataverse creates related records only with a create, " +
+                $"so {operation} cannot send them. Use CreateAsync() or ToCreateRequest(), or leave the related records out.");
+    }
+
     /// <summary>
     /// Requests the full entity representation in the response.
     /// Mutually exclusive with <see cref="ReturnMinimal"/>; last call wins.
@@ -1297,6 +1453,7 @@ public sealed class EntityWriteBuilder<T>
 
     private DataverseRequest BuildUpdateRequest()
     {
+        ThrowIfRelatedRecordsAreAdded("an update");
         var url = BuildUrl(requireKey: true);
 
         // A PATCH without If-Match is an upsert, so an update always sends one: the ETag (WithETag rejects a blank
@@ -1307,6 +1464,8 @@ public sealed class EntityWriteBuilder<T>
 
     private DataverseRequest BuildUpsertRequest(UpsertConflictResolution conflictResolution)
     {
+        ThrowIfRelatedRecordsAreAdded("an upsert");
+
         if (conflictResolution is not (UpsertConflictResolution.Upsert or UpsertConflictResolution.PreventUpdate))
             throw new ArgumentOutOfRangeException(nameof(conflictResolution), conflictResolution, "Not an UpsertConflictResolution value.");
 
