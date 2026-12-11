@@ -120,7 +120,9 @@ public class BatchOperationResult
     /// <summary>
     /// Deserializes the operation's response body (a retrieved record, a written one returned with
     /// <c>Prefer: return=representation</c>, or the response of an action) using the library's naming rules.
-    /// Returns <c>default</c> when the operation returned no body.
+    /// Returns <c>default</c> when the operation returned no body, or an empty object (<c>{}</c>), which Dataverse
+    /// returns for an action without a result: the rule a direct action read applies, so a response without a record is
+    /// never read as a blank one whose empty ID the next step would send.
     /// </summary>
     /// <typeparam name="T">The POCO type to deserialize into.</typeparam>
     /// <exception cref="DataverseException">Dataverse rejected the operation, such as a retrieve of a record that does
@@ -131,7 +133,7 @@ public class BatchOperationResult
     public T? GetEntity<T>()
     {
         ThrowIfNotSucceeded();
-        return string.IsNullOrWhiteSpace(Body)
+        return string.IsNullOrWhiteSpace(Body) || Builders.OperationResponse.IsEmptyObject(Body)
             ? default
             : JsonSerializer.Deserialize<T>(Body, Builders.JsonDefaults.CaseInsensitive);
     }

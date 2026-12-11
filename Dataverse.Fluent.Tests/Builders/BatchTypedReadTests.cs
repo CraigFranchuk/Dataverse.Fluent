@@ -304,6 +304,44 @@ public class BatchTypedReadTests
         Assert.Throws<InvalidOperationException>(() => result.GetEntities<TestAccount>());
     }
 
+    // #387: Dataverse answers an action without a result with {}, which a direct read takes as no response. A blank record
+    // read from it would carry an empty ID into the next step (#181).
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("  { }  ")]
+    [InlineData("{\n}")]
+    public void GetEntity_OfAnEmptyObject_IsNull_ForARecordAndForRawJson(string body)
+    {
+        var result = new BatchOperationResult(1, HttpStatusCode.OK, body);
+
+        Assert.Null(result.GetEntity<TestAccount>());
+        Assert.Null(result.GetEntity<System.Text.Json.Nodes.JsonObject>());
+    }
+
+    [Fact]
+    public void GetEntity_OfAnEmptyObject_MatchesWhatADirectActionReadGives()
+    {
+        var body = System.Text.Json.Nodes.JsonNode.Parse("{}");
+
+        Assert.Null(OperationResponse.Read<TestAccount>(body, "Action"));
+        Assert.Null(new BatchOperationResult(1, HttpStatusCode.OK, "{}").GetEntity<TestAccount>());
+    }
+
+    [Theory]
+    [InlineData("{\"name\":\"Contoso\"}", "Contoso")]
+    [InlineData("{\"@odata.context\":\"x\"}", "")]
+    public void GetEntity_OfAnObjectWithAProperty_IsStillRead(string body, string? name)
+    {
+        var read = new BatchOperationResult(1, HttpStatusCode.OK, body).GetEntity<TestAccount>();
+
+        Assert.NotNull(read);
+        Assert.Equal(name, read.Name);
+    }
+
+    [Fact]
+    public void GetEntity_OfABodyThatIsNotJson_StillThrowsJsonException()
+        => Assert.ThrowsAny<System.Text.Json.JsonException>(() => new BatchOperationResult(1, HttpStatusCode.OK, "{").GetEntity<TestAccount>());
+
     [Fact]
     public void GetEntity_OfANotModifiedResponse_IsNull()
         => Assert.Null(new BatchOperationResult(1, HttpStatusCode.NotModified, "").GetEntity<TestAccount>());

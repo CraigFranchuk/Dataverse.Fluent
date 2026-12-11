@@ -146,13 +146,19 @@ public class SalesClientQualifyLeadTests
     [InlineData("""{"@odata.context":"ctx","value":[]}""")]
     [InlineData("""{"@odata.context":"ctx","value":null}""")]
     [InlineData("""{"@odata.context":"ctx"}""")]
-    [InlineData("{}")]
     public void ABatchedQualifyLead_ThatCreatedNothing_ReadsAsAnEmptyList(string body)
     {
         var response = Operation(body).GetEntity<QualifyLeadResponse>();
 
         Assert.NotNull(response);
         Assert.Empty(response.CreatedEntities);
+    }
+
+    // #387: an empty object is no response, as for a direct action read, which SalesClient turns into an empty list.
+    [Fact]
+    public void ABatchedQualifyLead_WithAnEmptyObject_ReadsAsNull()
+    {
+        Assert.Null(Operation("{}").GetEntity<QualifyLeadResponse>());
     }
 
     [Fact]
