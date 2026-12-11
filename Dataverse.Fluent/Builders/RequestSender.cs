@@ -234,7 +234,7 @@ internal static class RequestSender
 
         var operation = result.Results[0];
         if (!operation.IsSuccess)
-            throw DataverseException.FromBatchOperation(operation);
+            throw operation.Error ?? DataverseException.FromBatchOperation(operation);
 
         return new DataverseResponse(ToResponseMessage(operation));
     }

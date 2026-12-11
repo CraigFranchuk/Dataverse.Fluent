@@ -55,13 +55,14 @@ using var response = await client.Transport.SendAsync(
 
 A failed operation inside a batch does not make `ExecuteAsync()` throw: its result says what happened (see
 [Batches](../README.md#batches)). Only a failure of the `$batch` request itself, such as a 401, throws
-`DataverseException` there.
+`DataverseException` there. Each result's `Error` is its `DataverseException` (the changeset's for `ChangesetFailed`),
+or null when the operation succeeded, was rolled back or was not executed; reading it does not throw.
 
 | Call | Throws |
 |---|---|
 | `batch.ExecuteOrThrowAsync()` | The `DataverseException` of the operation Dataverse rejected, with its `StatusCode`, `ErrorCode` and `ActivityId`; `BatchOperationException` when the response has no single error; `InvalidOperationException`, before sending, with `ContinueOnError()` or a conditional GET beside other operations |
-| `result.ThrowIfAnyFailed()` | `BatchOperationException` (an `AggregateException`) whose `InnerExceptions` hold a `DataverseException` for each error |
-| `result[reference].GetEntity<T>()`, `GetEntities<T>()` | The operation's `DataverseException` when it was rejected |
+| `result.ThrowIfAnyFailed()` | `BatchOperationException` (an `AggregateException`) whose `InnerExceptions` hold the `Error` of each operation Dataverse rejected (one per changeset that failed without naming an operation) |
+| `result[reference].GetEntity<T>()`, `GetEntities<T>()` | The operation's `Error` when it was rejected |
 
 ## Common status codes
 

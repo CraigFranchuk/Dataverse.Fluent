@@ -938,8 +938,10 @@ public class BatchBuilderTests
     }
 
     [Fact]
-    public void ThrowIfAnyFailed_TwoChangesetsThatFailedWithoutNamingAnOperation_AreTwoErrors()
+    public void ThrowIfAnyFailed_ChangesetFailedResultsBuiltByHand_AreOneErrorEach()
     {
+        // A result built with the public constructor has an Error of its own, so equal ChangesetFailed results next to
+        // each other are not one changeset's error (#374). The parsed case is in BatchResponseParsingTests.
         const string first = "{\"error\":{\"code\":\"0x1\",\"message\":\"first\"}}";
         const string second = "{\"error\":{\"code\":\"0x2\",\"message\":\"second\"}}";
         var result = new BatchResult(
@@ -952,9 +954,88 @@ public class BatchBuilderTests
 
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
 
-        Assert.Equal(["0x1", "0x2", "0x3"], ex.InnerExceptions.Cast<DataverseException>().Select(e => e.ErrorCode));
+        Assert.Equal(["0x1", "0x1", "0x2", "0x3"], ex.InnerExceptions.Cast<DataverseException>().Select(e => e.ErrorCode));
         Assert.Equal([1, 2, 3, 4], ex.FailedOperations.Select(f => f.ContentId));
-        Assert.False(result.Results[0].IsSuccess);
+        for (var i = 0; i < 4; i++)
+            Assert.Same(result.Results[i].Error, ex.InnerExceptions[i]);
+        Assert.Equal(
+            "4 of 4 batch operation(s) did not succeed. " +
+            "The changeset of Content-ID 1 failed with 400 BadRequest, and the response does not say which operation caused it: first (ErrorCode: 0x1). " +
+            "The changeset of Content-ID 2 failed with 400 BadRequest, and the response does not say which operation caused it: first (ErrorCode: 0x1). " +
+            "The changeset of Content-ID 3 failed with 400 BadRequest, and the response does not say which operation caused it: second (ErrorCode: 0x2). " +
+            "Content-ID 4 failed with 404 NotFound: missing (ErrorCode: 0x3).",
+            ex.Message);
+    }
+
+    // ───────────────────────── BatchOperationResult.Error (#374) ─────────────────────────
+
+    [Fact]
+    public void Error_OfAFailedOperation_IsItsDataverseException()
+    {
+        const string body = "{\"error\":{\"code\":\"0x80040217\",\"message\":\"missing\"}}";
+        var failed = new BatchOperationResult(1, HttpStatusCode.NotFound, body);
+
+        var error = Assert.IsType<DataverseException>(failed.Error);
+
+        Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+        Assert.Equal("0x80040217", error.ErrorCode);
+        Assert.Equal("missing (ErrorCode: 0x80040217)", error.Message);
+        Assert.Equal(body, error.RawResponse);
+        Assert.Null(error.ActivityId);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, null)]
+    [InlineData(HttpStatusCode.NoContent, null)]
+    [InlineData(HttpStatusCode.NotModified, null)]
+    [InlineData(HttpStatusCode.FailedDependency, BatchOperationOutcome.RolledBack)]
+    [InlineData(HttpStatusCode.FailedDependency, BatchOperationOutcome.NotExecuted)]
+    public void Error_IsNull_WhenTheOperationHasNoErrorOfItsOwn(HttpStatusCode status, BatchOperationOutcome? outcome)
+    {
+        var result = new BatchOperationResult(1, status, "", outcome: outcome);
+
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public void Error_OfAChangesetFailedResult_IsTheChangesetsError()
+    {
+        var result = new BatchOperationResult(
+            1, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"first\"}}", outcome: BatchOperationOutcome.ChangesetFailed);
+
+        var error = Assert.IsType<DataverseException>(result.Error);
+
+        Assert.Equal("0x1", error.ErrorCode);
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Null(error.ActivityId);
+    }
+
+    [Fact]
+    public void Error_IsTheSameInstanceOnEveryRead_AndTheOneThrowIfAnyFailedLists()
+    {
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"0x1\",\"message\":\"bad one\"}}"),
+            new BatchOperationResult(2, HttpStatusCode.OK, "{}"),
+            new BatchOperationResult(3, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x2\",\"message\":\"missing\"}}")
+        ]);
+
+        Assert.Same(result.Results[0].Error, result.Results[0].Error);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+
+        Assert.Equal(2, ex.InnerExceptions.Count);
+        Assert.Same(result.Results[0].Error, ex.InnerExceptions[0]);
+        Assert.Same(result.Results[2].Error, ex.InnerExceptions[1]);
+    }
+
+    [Fact]
+    public void GetEntity_AndGetEntities_OfAFailedOperation_ThrowItsError()
+    {
+        var failed = new BatchOperationResult(1, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x80040217\",\"message\":\"missing\"}}");
+
+        Assert.Same(failed.Error, Assert.Throws<DataverseException>(() => failed.GetEntity<TestAccount>()));
+        Assert.Same(failed.Error, Assert.Throws<DataverseException>(() => failed.GetEntities<TestAccount>()));
     }
 
     // ───────────────────────── ExecuteOrThrowAsync (#385) ─────────────────────────

@@ -478,9 +478,25 @@ Each result has an `Outcome`:
 | `NotExecuted` | The batch stopped at an earlier failure (without `ContinueOnError()`), so this one never ran. It reports HTTP 424. |
 | `ChangesetFailed` | The operation's changeset failed and the response does not say which operation caused it. Each operation of the changeset carries the changeset's error. Dataverse names the failing operation, so expect this only from a test double or another service. |
 
-`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold one `DataverseException` for each
-error Dataverse returned, so the first is the cause; `FailedOperations` also lists the operations rolled back or
-not executed as a consequence.
+Each result's `Error` is the `DataverseException` Dataverse returned for it: for `Failed`, its own; for
+`ChangesetFailed`, the changeset's, the same on each of its operations. It is null for an operation that succeeded, was
+rolled back or was not executed, so check `IsSuccess` to know whether an operation was applied. A caller can throw one
+operation's error and log another's:
+
+```csharp
+var result = await client.Batch()
+    .Add(client.Entity<Account>(accountId).Set(a => a.Name, "Contoso").ToUpdateRequest(), out var update)
+    .NewChangeset()
+    .AddCreate(new Contact { LastName = "Smith" }, out var contact)
+    .ExecuteAsync();
+
+if (result[update].Error is { } updateError) throw updateError;   // must succeed
+if (result[contact].Error is { } contactError) logger.LogWarning(contactError, "The contact was not created");
+```
+
+`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold the `Error` of each operation
+Dataverse rejected (one per changeset that failed without naming an operation), so the first is the cause;
+`FailedOperations` also lists the operations rolled back or not executed as a consequence.
 
 ```csharp
 try
@@ -496,8 +512,8 @@ catch (BatchOperationException ex)
 
 A batch that must succeed as a whole, such as a sequence of single requests made into one changeset, can throw a
 `DataverseException` when it fails, so its callers keep catching `DataverseException`. `ExecuteOrThrowAsync()` sends
-the batch and, when Dataverse rejects an operation, throws that operation's `DataverseException` (the first of
-`ThrowIfAnyFailed()`'s `InnerExceptions`):
+the batch and, when Dataverse rejects an operation, throws that operation's `DataverseException` (its `Error`, the first
+of `ThrowIfAnyFailed()`'s `InnerExceptions`):
 
 ```csharp
 var result = await client.Batch()

@@ -12,10 +12,31 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   operation, throws that operation's `DataverseException`
   ([#385](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/385)), so a sequence of single requests made into
   one changeset keeps its `catch (DataverseException)`, and a failed batch cannot go unnoticed. The exception is the
+  operation's `BatchOperationResult.Error` ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)), the
   first of `ThrowIfAnyFailed()`'s `InnerExceptions`, with the operation's `StatusCode`, `ErrorCode` and `ActivityId`.
   A response with no error to throw (it could not be read), or more than one, throws `BatchOperationException`.
   `ContinueOnError()`, and a conditional GET beside other operations, are refused with `InvalidOperationException`
   before anything is sent: such a batch can have several failures, so read its results from `ExecuteAsync()`.
+- `BatchOperationResult.Error` is the `DataverseException` Dataverse returned for one operation of a batch
+  ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)).
+  - A caller can throw one operation's error and log another's, or report each changeset of a `ContinueOnError()`
+    batch on its own, without pairing `InnerExceptions` with `FailedOperations`:
+    `if (result[update].Error is { } error) throw error;`.
+  - For a `Failed` operation it is the operation's own error; for `ChangesetFailed` it is the changeset's, one instance
+    shared by its operations.
+  - It is null when the operation succeeded, was rolled back or was not executed, so check `IsSuccess` to know whether
+    an operation was applied.
+  - It is the same instance on every read: the one `ThrowIfAnyFailed()` puts in `InnerExceptions`, and the one
+    `GetEntity<T>()`, `GetEntities<T>()` and `ExecuteOrThrowAsync()` throw. A second `GetEntity<T>()` on a failed
+    operation throws that instance again, where it threw a new one.
+- **Behaviour change:** `ThrowIfAnyFailed()` counts one error for each changeset that failed without naming an
+  operation, found by the `Error` its operations share
+  ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)).
+  - Two such changesets next to each other, whose errors had the same status, body and request ID, were one error;
+    they are now two.
+  - A `ChangesetFailed` result built with the public constructor has an error of its own, so such results built by
+    hand are one error each, where adjacent equal ones were one.
+  - Dataverse names the failing operation, so this changes only responses from a test double or another service.
 
 ### Dataverse.Fluent.Sales
 

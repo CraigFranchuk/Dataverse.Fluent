@@ -158,7 +158,10 @@ public class DataverseException : Exception
         return new DataverseException(statusCode, errorContent ?? string.Empty, activityId: null);
     }
 
-    /// <summary>The exception for an operation that failed inside a <c>$batch</c>, with that operation's request ID.</summary>
+    /// <summary>
+    /// The exception for an operation that failed inside a <c>$batch</c>, with that operation's request ID. Read it
+    /// through <see cref="BatchOperationResult.Error"/>, which builds it once.
+    /// </summary>
     internal static DataverseException FromBatchOperation(BatchOperationResult operation)
         => new(operation.StatusCode, operation.Body, operation.RequestId);
 }

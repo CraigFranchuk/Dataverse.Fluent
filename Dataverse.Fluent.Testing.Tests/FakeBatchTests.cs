@@ -541,6 +541,76 @@ public class FakeBatchTests
         Assert.Single(fake.Requests);
     }
 
+    // ────────── One operation's error (#374) ──────────
+
+    // The case #374 reports: an update that must succeed, and an action in a later changeset whose failure is tolerable.
+    [Fact]
+    public async Task ATolerableFailureInALaterChangeset_IsReadFromItsError()
+    {
+        var caseId = AccountId;
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("incidents(*)").RespondWithNoContent();
+        fake.OnPost("CloseIncident").RespondWithError(HttpStatusCode.BadRequest, "0x80040216", "The case is already resolved");
+        var client = fake.CreateClient();
+
+        var result = await client.Batch()
+            .Add(client.Entity<Incident>(caseId).Set(i => i.Title, "Printer offline").ToUpdateRequest(), out var update)
+            .NewChangeset()
+            .Add(await new SalesClient(client).CloseIncident(caseId).ToRequestAsync(Ct), out var close)
+            .ExecuteAsync(Ct);
+
+        Assert.True(result[update].IsSuccess);
+        Assert.Null(result[update].Error);
+
+        Assert.Equal(BatchOperationOutcome.Failed, result[close].Outcome);
+        var error = Assert.IsType<DataverseException>(result[close].Error);
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal("0x80040216", error.ErrorCode);
+        Assert.Equal("The case is already resolved (ErrorCode: 0x80040216)", error.Message);
+        Assert.NotNull(error.ActivityId);
+
+        Assert.Same(result[close].Error, Assert.Single(Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions));
+    }
+
+    [Fact]
+    public async Task WithContinueOnError_EachChangesetsErrorIsItsOwn()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("accounts(*)").RespondWithError(HttpStatusCode.PreconditionFailed, "0x80060882", "The version has changed");
+        fake.OnPost("contacts").RespondWithCreated(ContactId);
+        fake.OnPost("incidents").RespondWithError(HttpStatusCode.BadRequest, "0x80040237", "Duplicate case");
+        var client = fake.CreateClient();
+
+        var result = await client.Batch()
+            .ContinueOnError()
+            .Add(client.Entity<Account>(AccountId).Set(a => a.Name, "Contoso").ToUpdateRequest(), out var account)
+            .NewChangeset()
+            .AddCreate(new Contact { LastName = "Smith" }, out var contact)
+            .NewChangeset()
+            .AddCreate(new Incident { Title = "Printer" }, out var incident)
+            .ExecuteAsync(Ct);
+
+        var accountError = Assert.IsType<DataverseException>(result[account].Error);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, accountError.StatusCode);
+        Assert.Equal("0x80060882", accountError.ErrorCode);
+
+        Assert.Null(result[contact].Error);
+        Assert.True(result[contact].IsSuccess);
+        Assert.Equal(ContactId, result[contact].EntityId);
+
+        var incidentError = Assert.IsType<DataverseException>(result[incident].Error);
+        Assert.Equal("0x80040237", incidentError.ErrorCode);
+
+        Assert.NotNull(accountError.ActivityId);
+        Assert.NotNull(incidentError.ActivityId);
+        Assert.NotEqual(accountError.ActivityId, incidentError.ActivityId);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        Assert.Equal(2, ex.InnerExceptions.Count);
+        Assert.Same(accountError, ex.InnerExceptions[0]);
+        Assert.Same(incidentError, ex.InnerExceptions[1]);
+    }
+
     // Records the $batch response as the client receives it: its body, or the exception the transport threw.
     private sealed class Capture(IDataverseTransport inner) : IDataverseTransport
     {
