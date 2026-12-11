@@ -325,6 +325,62 @@ public sealed class QueryBuilder<T>
     }
 
     /// <summary>
+    /// Executes the query and returns its first row, or <see langword="null"/> when no row matches. It sends
+    /// <c>$top=1</c>, so Dataverse returns one row, not every match.
+    /// </summary>
+    /// <remarks>
+    /// Which row is first is the one the query's order gives: add <see cref="OrderBy{TKey}(Expression{Func{T, TKey}}, bool)"/> when
+    /// it matters. Use <see cref="SingleOrDefaultAsync"/> where a second match is a data error.
+    /// <see cref="Top"/> and <see cref="PageSize"/> are not combined with it: the method states the limit itself. Like
+    /// <see cref="Top"/>, it is refused by Dataverse when an expand nests a one-to-many relationship.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException"><see cref="Top"/> or <see cref="PageSize"/> was called, or the builder
+    /// was already executed.</exception>
+    public async Task<T?> FirstOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await ReadRowsAsync(1, nameof(FirstOrDefaultAsync), ct).ConfigureAwait(false);
+        return rows.Count == 0 ? default : rows[0];
+    }
+
+    /// <summary>
+    /// Executes the query and returns its only row, or <see langword="null"/> when no row matches. It sends
+    /// <c>$top=2</c>, and throws when both rows come back: a second match is an error, as it is from LINQ's
+    /// <c>SingleOrDefault</c>.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="FirstOrDefaultAsync"/> for <see cref="Top"/>, <see cref="PageSize"/> and expands. It reads at most
+    /// two rows, so it says that more than one row matches, not how many.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The query matches more than one row; <see cref="Top"/> or
+    /// <see cref="PageSize"/> was called; or the builder was already executed.</exception>
+    public async Task<T?> SingleOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await ReadRowsAsync(2, nameof(SingleOrDefaultAsync), ct).ConfigureAwait(false);
+        return rows.Count switch
+        {
+            0 => default,
+            1 => rows[0],
+            _ => throw new InvalidOperationException(
+                $"The query on {_entitySet} matches more than one row, and SingleOrDefaultAsync expects at most one. " +
+                "Narrow the filter, or use FirstOrDefaultAsync() where any match will do.")
+        };
+    }
+
+    // Sends the query with a $top of its own. Top() and PageSize() are refused rather than overridden: a caller who set
+    // either has stated a limit this method would contradict. A builder already used reports that first.
+    private Task<List<T>> ReadRowsAsync(int top, string method, CancellationToken ct)
+    {
+        _guard.ThrowIfUsed();
+        if (_top.HasValue || _pageSize.HasValue)
+            throw new InvalidOperationException(
+                $"{method} states its own limit, so it cannot follow {(_top.HasValue ? "Top()" : "PageSize()")}. " +
+                "Leave it out, or use GetListAsync() to read the rows the query returns.");
+
+        _top = top;
+        return GetListAsync(ct);
+    }
+
+    /// <summary>
     /// Builds the request <see cref="GetListAsync"/> would send, without sending it, so the query can be queued in a
     /// batch with <see cref="BatchBuilder.Add(DataverseRequest, out BatchReference)"/> and its rows read with
     /// <see cref="BatchOperationResult.GetEntities{T}"/>. The builder is consumed.

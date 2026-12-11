@@ -522,6 +522,77 @@ public sealed class FetchBuilder<T>
     }
 
     /// <summary>
+    /// Executes the query and returns its first row, or <see langword="null"/> when no row matches. It sends
+    /// <c>top="1"</c>, so Dataverse returns one row, not every page of matches.
+    /// </summary>
+    /// <remarks>
+    /// Which row is first is the one the query's order gives: add <see cref="AddOrder{TProperty}(Expression{Func{T, TProperty}}, bool)"/>
+    /// when it matters. Use <see cref="SingleOrDefaultAsync"/> where a second match is a data error.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException"><see cref="Top"/> or <see cref="Page"/> was called, which the method
+    /// would contradict; the query is an aggregate, whose rows are not <typeparamref name="T"/> (use
+    /// <see cref="ExecuteAsync{TResult}(CancellationToken)"/>); or the builder was already executed.</exception>
+    public async Task<T?> FirstOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await ReadRowsAsync(1, nameof(FirstOrDefaultAsync), ct).ConfigureAwait(false);
+        return rows.Count == 0 ? default : rows[0];
+    }
+
+    /// <summary>
+    /// Executes the query and returns its only row, or <see langword="null"/> when no row matches. It sends
+    /// <c>top="2"</c>, and throws when both rows come back: a second match is an error, as it is from LINQ's
+    /// <c>SingleOrDefault</c>.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="FirstOrDefaultAsync"/>. It reads at most two rows, so it says that more than one row matches, not
+    /// how many.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The query matches more than one row; <see cref="Top"/> or
+    /// <see cref="Page"/> was called; the query is an aggregate; or the builder was already executed.</exception>
+    public async Task<T?> SingleOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await ReadRowsAsync(2, nameof(SingleOrDefaultAsync), ct).ConfigureAwait(false);
+        return rows.Count switch
+        {
+            0 => default,
+            1 => rows[0],
+            _ => throw new InvalidOperationException(
+                $"The query on {typeof(T).Name} matches more than one row, and SingleOrDefaultAsync expects at most one. " +
+                "Narrow the filter, or use FirstOrDefaultAsync() where any match will do.")
+        };
+    }
+
+    // Sends the query with a top of its own. Top and Page are refused rather than overridden: a caller who set either has
+    // stated a limit this method would contradict. A builder already used reports that first.
+    private async Task<List<T>> ReadRowsAsync(int top, string method, CancellationToken ct)
+    {
+        _guard.ThrowIfUsed();
+        if (_top.HasValue || _pageNumber.HasValue)
+            throw new InvalidOperationException(
+                $"{method} states its own limit, so it cannot follow {(_top.HasValue ? "Top" : "Page")}. " +
+                "Leave it out, or use ExecuteAsync() to read the rows the query returns.");
+
+        // The top is in the FetchXML only: the builder is consumed, and a query that fails to build is left as it was.
+        _top = top;
+        string fetchXml;
+        try
+        {
+            fetchXml = BuildFetchXml();
+            if (_aggregates.Count > 0 || AllLinks(_links).Any(l => l.Aggregates.Count > 0))
+                throw new InvalidOperationException(
+                    $"The query is an aggregate, whose rows are not {typeof(T).Name} records, so {method} cannot read it. " +
+                    "Read its rows with ExecuteAsync<TResult>(), with a type whose properties are mapped to the aliases.");
+        }
+        finally
+        {
+            _top = null;
+        }
+
+        _guard.Use();
+        return await new FetchXmlExecutor<T>(_client).ExecuteAsync(fetchXml, _options, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Streams results with automatic pagination for large datasets.
     /// </summary>
     /// <exception cref="InvalidOperationException">The query is an aggregate: its rows are not <typeparamref name="T"/>.

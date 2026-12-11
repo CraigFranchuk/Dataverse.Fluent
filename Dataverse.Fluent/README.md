@@ -117,6 +117,16 @@ var accounts = await client.Query<Account>()
 `GetListAsync()` returns one page: at most 5,000 rows, even when more match. To read every matching row use
 `GetAllAsync()` or `StreamAsync()`; see [Paging](#paging).
 
+For one row, `FirstOrDefaultAsync()` sends `$top=1` and returns the row or `null`; `SingleOrDefaultAsync()` sends `$top=2`
+and throws `InvalidOperationException` when two rows match. Both are on `FetchBuilder<T>` too (`top="1"` and `top="2"`).
+
+```csharp
+var incident = await client.Query<Incident>()
+    .Select(x => new { x.IncidentId, x.StateCode })
+    .Where(x => x.ExternalId == externalId)
+    .SingleOrDefaultAsync();   // null when none; throws when more than one
+```
+
 ### Create, update and delete
 
 ```csharp
