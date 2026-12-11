@@ -15,9 +15,8 @@ public class BatchResponseParsingTests
     private static readonly Guid Id1 = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly Guid Id2 = Guid.Parse("00000000-0000-0000-0000-000000000002");
 
-    private static async Task<BatchResult> ExecuteAsync(
-        Action<BatchBuilder> configure, string responseBody,
-        HttpStatusCode status = HttpStatusCode.OK, string contentType = "multipart/mixed")
+    private static BatchBuilder CreateBatch(
+        Action<BatchBuilder> configure, string responseBody, HttpStatusCode status, string contentType)
     {
         var handler = new TestHttpMessageHandler();
         var client = new DataverseClient(BaseUrl, () => Task.FromResult("t"), new HttpClient(handler));
@@ -27,8 +26,18 @@ public class BatchResponseParsingTests
 
         var batch = client.Batch();
         configure(batch);
-        return await batch.ExecuteAsync();
+        return batch;
     }
+
+    private static Task<BatchResult> ExecuteAsync(
+        Action<BatchBuilder> configure, string responseBody,
+        HttpStatusCode status = HttpStatusCode.OK, string contentType = "multipart/mixed")
+        => CreateBatch(configure, responseBody, status, contentType).ExecuteAsync();
+
+    private static Task<BatchResult> ExecuteOrThrowAsync(
+        Action<BatchBuilder> configure, string responseBody,
+        HttpStatusCode status = HttpStatusCode.OK, string contentType = "multipart/mixed")
+        => CreateBatch(configure, responseBody, status, contentType).ExecuteOrThrowAsync();
 
     // One application/http response part. The inner headers end with CRLF each.
     private static string Part(string statusLine, int? contentId = null, string innerHeaders = "", string body = "")
@@ -383,6 +392,148 @@ public class BatchResponseParsingTests
         Assert.False(result.AllSucceeded);
         Assert.All(result.Results, r => Assert.Equal(BatchOperationOutcome.NotExecuted, r.Outcome));
         Assert.Empty(Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions);
+    }
+
+    // ────────── ExecuteOrThrowAsync (#385) ──────────
+
+    private const string RequestId = "7d1a2f8e-0000-4000-8000-000000000002";
+
+    // A changeset of two creates whose second Dataverse rejected, in the shape it sends without continue-on-error.
+    private static readonly string RejectedSecondCreate = Batch(Changeset("changesetresponse_1",
+        Part("400 Bad Request", contentId: 2,
+            innerHeaders: $"REQ_ID: {RequestId}\r\nContent-Type: application/json\r\n", body: ErrorBody)));
+
+    private static void AddTwoCreates(BatchBuilder b)
+        => b.AddCreate(new TestAccount { Name = "A" }).AddCreate(new TestAccount { Name = "B" });
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_ARejectedOperationInAChangeset_ThrowsItsDataverseException()
+    {
+        var ex = await Assert.ThrowsAsync<DataverseException>(
+            () => ExecuteOrThrowAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80040265", ex.ErrorCode);
+        Assert.Equal(RequestId, ex.ActivityId);
+        Assert.Equal("validation failed (ErrorCode: 0x80040265)", ex.Message);
+        Assert.Equal(ErrorBody, ex.RawResponse);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_ThrowsTheErrorThrowIfAnyFailedListsFirst()
+    {
+        var result = await ExecuteAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest);
+        var listed = Assert.IsType<DataverseException>(
+            Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions[0]);
+
+        var thrown = await Assert.ThrowsAsync<DataverseException>(
+            () => ExecuteOrThrowAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest));
+
+        Assert.Equal(listed.StatusCode, thrown.StatusCode);
+        Assert.Equal(listed.ErrorCode, thrown.ErrorCode);
+        Assert.Equal(listed.ActivityId, thrown.ActivityId);
+        Assert.Equal(listed.Message, thrown.Message);
+        Assert.Equal(listed.RawResponse, thrown.RawResponse);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_ABatchStoppedAtAFailure_ThrowsTheFailureNotItsConsequences()
+    {
+        // The operations after the failure are NotExecuted: consequences, not errors of their own.
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => ExecuteOrThrowAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .NewChangeset()
+                  .AddCreate(new TestAccount { Name = "B" })
+                  .AddRetrieve<TestAccount>(Guid.NewGuid()),
+            Batch(Changeset("changesetresponse_1", Part("400 Bad Request", contentId: 1, body: ErrorBody))),
+            HttpStatusCode.BadRequest));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80040265", ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_AFailedTopLevelGet_ThrowsItsDataverseException()
+    {
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => ExecuteOrThrowAsync(
+            b => b.AddRetrieve<TestAccount>(Id1),
+            Batch(Part("404 Not Found", innerHeaders: $"REQ_ID: {RequestId}\r\nContent-Type: application/json\r\n",
+                body: "{\"error\":{\"code\":\"0x80040217\",\"message\":\"missing\"}}")),
+            HttpStatusCode.NotFound));
+
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+        Assert.Equal("0x80040217", ex.ErrorCode);
+        Assert.Equal(RequestId, ex.ActivityId);
+        Assert.Equal("missing (ErrorCode: 0x80040217)", ex.Message);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_AChangesetErrorThatNamesNoOperation_ThrowsTheChangesetsOneError()
+    {
+        // Both operations are ChangesetFailed, and they are one error, not two.
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => ExecuteOrThrowAsync(
+            AddTwoCreates,
+            Batch(Changeset("changesetresponse_1", Part("400 Bad Request", contentId: 9,
+                innerHeaders: $"REQ_ID: {RequestId}\r\nContent-Type: application/json\r\n", body: ErrorBody))),
+            HttpStatusCode.BadRequest));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80040265", ex.ErrorCode);
+        Assert.Equal(RequestId, ex.ActivityId);
+        Assert.Equal("validation failed (ErrorCode: 0x80040265)", ex.Message);
+        Assert.Equal(ErrorBody, ex.RawResponse);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_SeveralErrorsInTheResponse_ThrowsBatchOperationException()
+    {
+        // Dataverse does not send two errors without continue-on-error; a custom transport can. None is dropped.
+        var ex = await Assert.ThrowsAsync<BatchOperationException>(() => ExecuteOrThrowAsync(
+            b => b.AddRetrieve<TestAccount>(Id1).AddRetrieve<TestAccount>(Id2),
+            Batch(
+                Part("404 Not Found", body: "{\"error\":{\"code\":\"0x1\",\"message\":\"one\"}}"),
+                Part("404 Not Found", body: "{\"error\":{\"code\":\"0x2\",\"message\":\"two\"}}"))));
+
+        Assert.Equal(["0x1", "0x2"], ex.InnerExceptions.Select(e => Assert.IsType<DataverseException>(e).ErrorCode));
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_UnparseableResponse_ThrowsBatchOperationExceptionWithNoInnerExceptions()
+    {
+        var ex = await Assert.ThrowsAsync<BatchOperationException>(() => ExecuteOrThrowAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" }).AddRetrieve<TestAccount>(Guid.NewGuid()),
+            "--batchresponse_1\r\nnot an http response\r\n--batchresponse_1--"));
+
+        Assert.Empty(ex.InnerExceptions);
+        Assert.EndsWith("the batch response could not be read.", ex.Message);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_WhenAllSucceed_ReturnsTheResult()
+    {
+        BatchReference first = default;
+
+        var result = await ExecuteOrThrowAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" }, out first).AddCreate(new TestAccount { Name = "B" }),
+            Batch(Changeset("cs", Created(Id1, 1), Created(Id2, 2))));
+
+        Assert.Equal(Id1, result[first].EntityId);
+        Assert.True(result.AllSucceeded);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NotModified)]
+    public async Task ExecuteOrThrowAsync_ALoneConditionalGetAnswered304_ReturnsTheResult(HttpStatusCode batchStatus)
+    {
+        // A 304 part, or the whole batch answered 304 with no body, as Dataverse answers a lone conditional GET (#165).
+        var request = new DataverseRequest(HttpMethod.Get, $"testaccounts({Id1})");
+        request.Headers["If-None-Match"] = "W/\"1\"";
+        var body = batchStatus == HttpStatusCode.OK ? Batch(Part("304 Not Modified")) : string.Empty;
+
+        var result = await ExecuteOrThrowAsync(b => b.Add(request), body, batchStatus);
+
+        Assert.Equal(HttpStatusCode.NotModified, Assert.Single(result.Results).StatusCode);
     }
 
     // ────────── Lookup bindings to earlier operations ──────────

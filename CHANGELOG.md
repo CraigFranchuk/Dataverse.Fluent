@@ -6,6 +6,17 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ## Unreleased
 
+### Dataverse.Fluent
+
+- `BatchBuilder.ExecuteOrThrowAsync()` sends a batch that must succeed as a whole and, when Dataverse rejects an
+  operation, throws that operation's `DataverseException`
+  ([#385](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/385)), so a sequence of single requests made into
+  one changeset keeps its `catch (DataverseException)`, and a failed batch cannot go unnoticed. The exception is the
+  first of `ThrowIfAnyFailed()`'s `InnerExceptions`, with the operation's `StatusCode`, `ErrorCode` and `ActivityId`.
+  A response with no error to throw (it could not be read), or more than one, throws `BatchOperationException`.
+  `ContinueOnError()`, and a conditional GET beside other operations, are refused with `InvalidOperationException`
+  before anything is sent: such a batch can have several failures, so read its results from `ExecuteAsync()`.
+
 ### Dataverse.Fluent.Sales
 
 - **Breaking:** every `SalesClient` action is built first and sent second, so it can also be queued in a batch

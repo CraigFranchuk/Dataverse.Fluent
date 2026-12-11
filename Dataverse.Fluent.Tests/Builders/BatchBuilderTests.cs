@@ -957,6 +957,161 @@ public class BatchBuilderTests
         Assert.False(result.Results[0].IsSuccess);
     }
 
+    // ───────────────────────── ExecuteOrThrowAsync (#385) ─────────────────────────
+
+    private static HttpResponseMessage CreatedChangesetResponse() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            "--batchresponse_1\r\n" +
+            "Content-Type: multipart/mixed; boundary=changesetresponse_1\r\n\r\n" +
+            "--changesetresponse_1\r\n" +
+            "Content-Type: application/http\r\n" +
+            "Content-ID: 1\r\n\r\n" +
+            "HTTP/1.1 201 Created\r\n\r\n\r\n" +
+            "--changesetresponse_1--\r\n" +
+            "--batchresponse_1--",
+            Encoding.UTF8, "multipart/mixed")
+    };
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_WithContinueOnError_IsRefusedBeforeSending()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        var batch = client.Batch().AddCreate(new TestAccount { Name = "A" }).ContinueOnError();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => batch.ExecuteOrThrowAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("ContinueOnError()", ex.Message);
+        Assert.Contains("ExecuteAsync()", ex.Message);
+        Assert.Empty(handler.Requests);
+
+        // Nothing was sent, so the builder was not consumed.
+        handler.AddResponse(_ => true, CreatedChangesetResponse());
+        var result = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+        Assert.True(result.AllSucceeded);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_WithContinueOnErrorTurnedOff_SendsTheBatch()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, CreatedChangesetResponse());
+
+        var result = await client.Batch()
+            .AddCreate(new TestAccount { Name = "A" })
+            .ContinueOnError()
+            .ContinueOnError(false)
+            .ExecuteOrThrowAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.AllSucceeded);
+        Assert.Null(Assert.Single(handler.Requests).Header("Prefer"));
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_AConditionalGetBesideOtherOperations_IsRefusedBeforeSending()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        var get = new DataverseRequest(HttpMethod.Get, $"testaccounts({Guid.NewGuid()})");
+        get.Headers["If-None-Match"] = "W/\"1\"";
+        var batch = client.Batch().AddCreate(new TestAccount { Name = "A" }).Add(get);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => batch.ExecuteOrThrowAsync(TestContext.Current.CancellationToken));
+
+        // Points at the call that reads each result, not at ContinueOnError(), which ExecuteOrThrowAsync refuses.
+        Assert.Contains("ContinueOnError().ExecuteAsync()", ex.Message);
+        Assert.Empty(handler.Requests);
+
+        // The builder was not consumed: the call the message names sends it.
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "--batchresponse_1\r\n" +
+                "Content-Type: multipart/mixed; boundary=changesetresponse_1\r\n\r\n" +
+                "--changesetresponse_1\r\n" +
+                "Content-Type: application/http\r\n" +
+                "Content-ID: 1\r\n\r\n" +
+                "HTTP/1.1 201 Created\r\n\r\n\r\n" +
+                "--changesetresponse_1--\r\n" +
+                "--batchresponse_1\r\n" +
+                "Content-Type: application/http\r\n\r\n" +
+                "HTTP/1.1 304 Not Modified\r\n\r\n\r\n" +
+                "--batchresponse_1--",
+                Encoding.UTF8, "multipart/mixed")
+        });
+        var result = await batch.ContinueOnError().ExecuteAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(handler.Requests);
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.NotModified], result.Results.Select(r => r.StatusCode));
+        Assert.True(result.AllSucceeded);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_AfterExecute_IsRefused()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, CreatedChangesetResponse());
+        handler.AddResponse(_ => true, CreatedChangesetResponse());
+
+        var executed = client.Batch().AddCreate(new TestAccount { Name = "A" });
+        await executed.ExecuteAsync(TestContext.Current.CancellationToken);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => executed.ExecuteOrThrowAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("already been executed", ex.Message);
+
+        // The guard comes first, also when ContinueOnError would be refused.
+        executed.ContinueOnError();
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => executed.ExecuteOrThrowAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("already been executed", ex.Message);
+
+        var thrown = client.Batch().AddCreate(new TestAccount { Name = "B" });
+        await thrown.ExecuteOrThrowAsync(TestContext.Current.CancellationToken);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => thrown.ExecuteAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("already been executed", ex.Message);
+
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_WithEmptyBatch_ReturnsAnEmptyResultWithoutSending()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+
+        var result = await client.Batch().ExecuteOrThrowAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(result.Results);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ExecuteOrThrowAsync_TheBatchRequestItselfFails_ThrowsTheTransportsDataverseException()
+    {
+        var handler = new TestHttpMessageHandler();
+        var client = CreateTestClient(handler);
+        handler.AddResponse(_ => true, new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(
+                "{\"error\":{\"code\":\"0x80060888\",\"message\":\"The current batch message contains too many parts\"}}",
+                Encoding.UTF8, "application/json")
+        });
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Batch()
+            .AddCreate(new TestAccount { Name = "A" })
+            .ExecuteOrThrowAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);
+        Assert.Equal("0x80060888", ex.ErrorCode);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, BatchOperationOutcome.Succeeded)]
     [InlineData(HttpStatusCode.NoContent, BatchOperationOutcome.Succeeded)]
