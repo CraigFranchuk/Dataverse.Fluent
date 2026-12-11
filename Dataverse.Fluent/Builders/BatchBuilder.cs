@@ -465,7 +465,8 @@ public sealed class BatchBuilder
     /// <summary>
     /// Continues with the remaining operations when one fails (<c>Prefer: odata.continue-on-error</c>).
     /// Without it, Dataverse stops at the first failure. A changeset is still applied atomically.
-    /// <see cref="ExecuteOrThrowAsync"/> refuses it: read each result from <see cref="ExecuteAsync"/>.
+    /// <see cref="ExecuteOrThrowAsync"/> refuses it: read each result, and its <see cref="BatchOperationResult.Error"/>,
+    /// from <see cref="ExecuteAsync"/>.
     /// </summary>
     public BatchBuilder ContinueOnError(bool value = true)
     {
@@ -515,10 +516,11 @@ public sealed class BatchBuilder
     /// providing consistent error handling with other builders.
     /// </summary>
     /// <param name="ct">Optional cancellation token.</param>
-    /// <returns>A <see cref="BatchResult"/> containing per-operation results. Call
-    /// <see cref="BatchResult.ThrowIfAnyFailed"/> to throw a <see cref="BatchOperationException"/>
-    /// if any individual operation did not succeed, or send a batch that must succeed as a whole with
-    /// <see cref="ExecuteOrThrowAsync"/>, which throws the rejected operation's <see cref="DataverseException"/>.</returns>
+    /// <returns>A <see cref="BatchResult"/> containing per-operation results; each failed operation's error is its
+    /// <see cref="BatchOperationResult.Error"/>. Call <see cref="BatchResult.ThrowIfAnyFailed"/> to throw a
+    /// <see cref="BatchOperationException"/> if any operation did not succeed, or send a batch that must succeed as a
+    /// whole with <see cref="ExecuteOrThrowAsync"/>, which throws the rejected operation's
+    /// <see cref="DataverseException"/>.</returns>
     /// <exception cref="DataverseException">Thrown when the overall batch HTTP request fails (non-2xx).</exception>
     /// <exception cref="InvalidOperationException">The batch holds more than 1,000 operations, which Dataverse
     /// rejects as a whole; it holds a conditional GET (<c>If-None-Match</c>) beside other operations without
@@ -621,13 +623,14 @@ public sealed class BatchBuilder
     /// </summary>
     /// <remarks>
     /// Without <see cref="ContinueOnError"/>, Dataverse stops a batch at its first failure, so a failed batch has one
-    /// error: the operation it rejected, or a changeset that failed without naming one. The exception is the one
-    /// <see cref="BatchResult.ThrowIfAnyFailed"/> puts first in its <see cref="AggregateException.InnerExceptions"/>, with
-    /// that operation's <see cref="DataverseException.StatusCode"/>, <see cref="DataverseException.ErrorCode"/> and
-    /// <see cref="DataverseException.ActivityId"/> (the operation's own request ID). Operations rolled back or not executed
-    /// because of it are not errors of their own. Changesets and GETs before the failure stay applied, as the requests
-    /// before a failed one in a sequence do; their results are not returned. To read every operation's result, call
-    /// <see cref="ExecuteAsync"/>.
+    /// error: the operation it rejected, or a changeset that failed without naming one. The exception is that operation's
+    /// <see cref="BatchOperationResult.Error"/>, the one <see cref="BatchResult.ThrowIfAnyFailed"/> puts first in its
+    /// <see cref="AggregateException.InnerExceptions"/>, with that operation's <see cref="DataverseException.StatusCode"/>,
+    /// <see cref="DataverseException.ErrorCode"/> and <see cref="DataverseException.ActivityId"/> (the operation's own
+    /// request ID). Operations rolled back or not executed because of it are not errors of their own. Changesets and GETs
+    /// before the failure stay applied, as the requests before a failed one in a sequence do; their results are not
+    /// returned. To read every operation's result and error, call <see cref="ExecuteAsync"/> and read each
+    /// <see cref="BatchOperationResult.Error"/>.
     /// <para>
     /// The error is the one Dataverse gives the operation inside the batch, which is not always what the request does on
     /// its own: a delete of a record that is already gone fails inside a batch (404, and its changeset is rolled back),
@@ -666,9 +669,9 @@ public sealed class BatchBuilder
         if (result.AllSucceeded)
             return result;
 
-        // One error: the rejected operation's DataverseException, built from its part of the response (not always what
-        // the request does on its own: a batched delete of a missing record fails, where DeleteAsync completes). None
-        // (an unreadable response) or several (a response Dataverse does not send without continue-on-error): the
+        // One error: the rejected operation's BatchOperationResult.Error, built from its part of the response (not always
+        // what the request does on its own: a batched delete of a missing record fails, where DeleteAsync completes).
+        // None (an unreadable response) or several (a response Dataverse does not send without continue-on-error): the
         // aggregate, so no error is dropped.
         var failure = new BatchOperationException(result);
         throw failure.InnerExceptions.Count == 1 ? failure.InnerExceptions[0] : failure;
@@ -710,7 +713,7 @@ public sealed class BatchBuilder
             if (!group.IsChangeSet)
             {
                 // A GET's part has no Content-ID of its own; its position identifies it.
-                reconciled.Add(parts.Count > 0 ? WithContentId(parts[0], group.ContentIds[0]) : NotExecuted(group.ContentIds[0]));
+                reconciled.Add(parts.Count > 0 ? parts[0].WithContentId(group.ContentIds[0]) : NotExecuted(group.ContentIds[0]));
             }
             else if (parts.Find(p => p.Outcome == BatchOperationOutcome.Failed) is { } error)
             {
@@ -751,13 +754,7 @@ public sealed class BatchBuilder
                 // The error names no operation of this changeset, which Dataverse does not do (see
                 // BatchResponseParser). Nothing says which operation failed, so none is singled out: every operation
                 // reports the changeset's error.
-                reconciled.Add(new BatchOperationResult(
-                    opId,
-                    error.StatusCode,
-                    error.Body,
-                    entityId: null,
-                    location: null,
-                    outcome: BatchOperationOutcome.ChangesetFailed) { RequestId = error.RequestId, Headers = error.Headers });
+                reconciled.Add(error.AsChangesetFailure(opId));
             }
         }
     }
@@ -779,7 +776,7 @@ public sealed class BatchBuilder
             if (byId != null)
                 reconciled.Add(byId.TryGetValue(opId, out var part) ? part : NotExecuted(opId));
             else
-                reconciled.Add(i < parts.Count ? WithContentId(parts[i], opId) : NotExecuted(opId));
+                reconciled.Add(i < parts.Count ? parts[i].WithContentId(opId) : NotExecuted(opId));
         }
     }
 
@@ -792,22 +789,6 @@ public sealed class BatchBuilder
             HttpStatusCode.FailedDependency,
             "No response was returned for this operation: the batch stopped at an earlier failure, or the response could not be parsed.",
             outcome: BatchOperationOutcome.NotExecuted);
-
-    // Returns the result under the Content-ID the batch's layout gives its operation, for a part that has none (0)
-    // or is matched by position.
-    private static BatchOperationResult WithContentId(BatchOperationResult result, int contentId)
-    {
-        if (result.ContentId == contentId)
-            return result;
-
-        return new BatchOperationResult(
-            contentId,
-            result.StatusCode,
-            result.Body,
-            result.EntityId,
-            result.Location,
-            result.Outcome) { RequestId = result.RequestId, Headers = result.Headers };
-    }
 
     internal sealed record BatchRequest(HttpMethod Method, string RelativeUrl, JsonNode? Payload, int ContentId, IReadOnlyDictionary<string, string>? Headers = null);
 

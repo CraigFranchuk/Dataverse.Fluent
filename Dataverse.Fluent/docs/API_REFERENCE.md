@@ -172,7 +172,7 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`: a write, an action or function, or a read (`ToRetrieveRequest()`, `QueryBuilder<T>.ToRequest()`, `FetchBuilder<T>.ToRequest()`). The reference finds its result |
 | `NewChangeset()` | Start an independent transaction |
 | `ContinueOnError()` | Keep going after a failed operation (not with `ExecuteOrThrowAsync()`) |
-| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()` for a record, `GetEntities<T>()` for the rows of a query; both throw when the operation did not succeed), `result[reference]` (the result of the operation a `BatchReference` was returned for), `ThrowIfAnyFailed()` |
+| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `Error` (the operation's `DataverseException`, or null), `GetEntity<T>()` for a record, `GetEntities<T>()` for the rows of a query; both throw when the operation did not succeed), `result[reference]` (the result of the operation a `BatchReference` was returned for), `ThrowIfAnyFailed()` |
 | `ExecuteOrThrowAsync()` | For a batch that must succeed as a whole: the `BatchResult`, or the `DataverseException` of the operation Dataverse rejected (`BatchOperationException` when the response has no single error). Refuses `ContinueOnError()`, and a conditional GET beside other operations, before sending |
 
 ## Related records
@@ -285,9 +285,9 @@ ready-made fake: see its [README](../../Dataverse.Fluent.Testing/README.md).
 
 `DataverseException`: `StatusCode`, `ErrorCode`, `ActivityId`, `InnerError`, `RawResponse` and `Message`.
 `BatchResult.ThrowIfAnyFailed()` throws a `BatchOperationException` when any operation did not succeed: its
-`InnerExceptions` hold a `DataverseException` for each operation Dataverse rejected, and `FailedOperations` also lists
-those rolled back or not executed. `BatchBuilder.ExecuteOrThrowAsync()` throws the rejected operation's
-`DataverseException` instead. See [Error Handling](ERROR_HANDLING.md).
+`InnerExceptions` hold the `Error` of each operation Dataverse rejected, and `FailedOperations` also lists those rolled
+back or not executed. `result[reference].Error` is one operation's error. `BatchBuilder.ExecuteOrThrowAsync()` throws
+the rejected operation's `DataverseException` instead. See [Error Handling](ERROR_HANDLING.md).
 
 ## Telemetry
 

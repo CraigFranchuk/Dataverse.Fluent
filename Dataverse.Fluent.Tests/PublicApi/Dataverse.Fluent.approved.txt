@@ -762,6 +762,7 @@ namespace Dataverse.Fluent.Models
         public string Body { get; }
         public int ContentId { get; }
         public System.Guid? EntityId { get; }
+        public Dataverse.Fluent.Models.DataverseException? Error { get; }
         public bool IsSuccess { get; }
         public string? Location { get; }
         public Dataverse.Fluent.Models.BatchOperationOutcome Outcome { get; }

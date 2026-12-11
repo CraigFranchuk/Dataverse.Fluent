@@ -166,13 +166,53 @@ public class BatchResponseParsingTests
         });
         Assert.Equal(HttpStatusCode.NoContent, result.Results[2].StatusCode);
 
+        // The changeset's operations share one Error (#374); the operation that succeeded has none.
+        Assert.Same(result.Results[0].Error, result.Results[1].Error);
+        Assert.Equal("0x80040265", result.Results[0].Error?.ErrorCode);
+        Assert.Null(result.Results[2].Error);
+
         // One error for the changeset, not one for each of its operations.
         var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        Assert.Same(result.Results[0].Error, Assert.Single(ex.InnerExceptions));
         Assert.Equal("0x80040265", Assert.IsType<DataverseException>(Assert.Single(ex.InnerExceptions)).ErrorCode);
         Assert.Equal([1, 2], ex.FailedOperations.Select(f => f.ContentId));
         Assert.Equal(
             "2 of 3 batch operation(s) did not succeed. The changeset of Content-ID 1, 2 failed with 400 BadRequest, and the " +
             "response does not say which operation caused it: validation failed (ErrorCode: 0x80040265).",
+            ex.Message);
+    }
+
+    [Fact]
+    public async Task TwoChangesetsThatFailWithTheSameErrorAndNameNoOperation_AreTwoErrors()
+    {
+        // Each changeset's operations share their own Error, so two adjacent changesets whose errors have the same
+        // status and body, and no request ID, stay two errors (#374). Whether Dataverse sends this: needs live check.
+        var result = await ExecuteAsync(
+            b => b.AddCreate(new TestAccount { Name = "A" })
+                  .AddCreate(new TestAccount { Name = "B" })
+                  .NewChangeset()
+                  .AddCreate(new TestAccount { Name = "C" })
+                  .AddCreate(new TestAccount { Name = "D" })
+                  .ContinueOnError(),
+            Batch(
+                Part("400 Bad Request", body: ErrorBody),
+                Part("400 Bad Request", body: ErrorBody)));
+
+        var r = result.Results;
+        Assert.All(r, op => Assert.Equal(BatchOperationOutcome.ChangesetFailed, op.Outcome));
+        Assert.Same(r[0].Error, r[1].Error);
+        Assert.Same(r[2].Error, r[3].Error);
+        Assert.NotSame(r[1].Error, r[2].Error);
+
+        var ex = Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed);
+        Assert.Equal(2, ex.InnerExceptions.Count);
+        Assert.Same(r[0].Error, ex.InnerExceptions[0]);
+        Assert.Same(r[2].Error, ex.InnerExceptions[1]);
+        Assert.Equal([1, 2, 3, 4], ex.FailedOperations.Select(f => f.ContentId));
+        Assert.Equal(
+            "4 of 4 batch operation(s) did not succeed. " +
+            "The changeset of Content-ID 1, 2 failed with 400 BadRequest, and the response does not say which operation caused it: validation failed (ErrorCode: 0x80040265). " +
+            "The changeset of Content-ID 3, 4 failed with 400 BadRequest, and the response does not say which operation caused it: validation failed (ErrorCode: 0x80040265).",
             ex.Message);
     }
 
@@ -372,11 +412,13 @@ public class BatchResponseParsingTests
         Assert.Equal([1, 2, 3], result.Results.Select(r => r.ContentId));
         Assert.Equal(HttpStatusCode.BadRequest, result.Results[0].StatusCode);
         Assert.Equal(BatchOperationOutcome.Failed, result.Results[0].Outcome);
+        Assert.NotNull(result.Results[0].Error);
         Assert.All(result.Results.Skip(1), r =>
         {
             Assert.Equal(HttpStatusCode.FailedDependency, r.StatusCode);
             Assert.Equal(BatchOperationOutcome.NotExecuted, r.Outcome); // never executed, rather than rolled back
             Assert.Contains("No response", r.Body);
+            Assert.Null(r.Error); // a consequence, not an error of its own
         });
         Assert.False(result.AllSucceeded);
     }
@@ -391,6 +433,7 @@ public class BatchResponseParsingTests
         Assert.Equal(2, result.Results.Count);
         Assert.False(result.AllSucceeded);
         Assert.All(result.Results, r => Assert.Equal(BatchOperationOutcome.NotExecuted, r.Outcome));
+        Assert.All(result.Results, r => Assert.Null(r.Error));
         Assert.Empty(Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions);
     }
 
@@ -405,6 +448,42 @@ public class BatchResponseParsingTests
 
     private static void AddTwoCreates(BatchBuilder b)
         => b.AddCreate(new TestAccount { Name = "A" }).AddCreate(new TestAccount { Name = "B" });
+
+    // ────────── BatchOperationResult.Error (#374) ──────────
+
+    [Fact]
+    public async Task Error_OfARejectedOperation_CarriesItsRequestId()
+    {
+        var result = await ExecuteAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest);
+
+        var error = Assert.IsType<DataverseException>(result.Results[1].Error);
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal("0x80040265", error.ErrorCode);
+        Assert.Equal("validation failed (ErrorCode: 0x80040265)", error.Message);
+        Assert.Equal(RequestId, error.ActivityId);
+        Assert.Equal(ErrorBody, error.RawResponse);
+
+        // The rolled-back operation is a consequence of that error, not an error of its own.
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
+        Assert.Null(result.Results[0].Error);
+
+        Assert.Same(result.Results[1].Error, Assert.Single(Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions));
+    }
+
+    [Fact]
+    public async Task AChangesetErrorThatNamesNoOperation_SharesItsRequestId()
+    {
+        var result = await ExecuteAsync(
+            AddTwoCreates,
+            Batch(Changeset("changesetresponse_1", Part("400 Bad Request", contentId: 9,
+                innerHeaders: $"REQ_ID: {RequestId}\r\nContent-Type: application/json\r\n", body: ErrorBody))),
+            HttpStatusCode.BadRequest);
+
+        var error = Assert.IsType<DataverseException>(result.Results[0].Error);
+        Assert.Same(error, result.Results[1].Error);
+        Assert.Equal(RequestId, error.ActivityId);
+        Assert.Equal(ErrorBody, error.RawResponse);
+    }
 
     [Fact]
     public async Task ExecuteOrThrowAsync_ARejectedOperationInAChangeset_ThrowsItsDataverseException()
@@ -425,7 +504,9 @@ public class BatchResponseParsingTests
         var result = await ExecuteAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest);
         var listed = Assert.IsType<DataverseException>(
             Assert.Throws<BatchOperationException>(result.ThrowIfAnyFailed).InnerExceptions[0]);
+        Assert.Same(result.Results[1].Error, listed);
 
+        // Two batches are sent, so the exceptions are two instances with the same values: the rejected operation's Error.
         var thrown = await Assert.ThrowsAsync<DataverseException>(
             () => ExecuteOrThrowAsync(AddTwoCreates, RejectedSecondCreate, HttpStatusCode.BadRequest));
 
