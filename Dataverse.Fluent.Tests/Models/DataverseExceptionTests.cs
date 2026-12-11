@@ -5,6 +5,48 @@ namespace Dataverse.Fluent.Tests.Models;
 
 public class DataverseExceptionTests
 {
+    // #379: whether Dataverse said a record does not exist, by the codes DeleteAsync relies on.
+    private static DataverseException Error(HttpStatusCode status, string? code)
+        => DataverseException.FromErrorContent(
+            code is null ? "{\"error\":{\"message\":\"m\"}}" : $"{{\"error\":{{\"code\":\"{code}\",\"message\":\"m\"}}}}", status);
+
+    [Theory]
+    [InlineData("0x80040217")]
+    [InlineData("0x80060891")]
+    [InlineData("0X80060891")]
+    public void IsRecordNotFound_IsTrue_ForA404WithADoesNotExistCode(string code)
+        => Assert.True(Error(HttpStatusCode.NotFound, code).IsRecordNotFound);
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "0x80060888")] // an entity set that does not exist
+    [InlineData(HttpStatusCode.NotFound, "0x80040200")]
+    [InlineData(HttpStatusCode.NotFound, null)]
+    [InlineData(HttpStatusCode.BadRequest, "0x80040217")]
+    [InlineData(HttpStatusCode.Forbidden, "0x80060891")]
+    [InlineData(HttpStatusCode.InternalServerError, "0x80040217")]
+    public void IsRecordNotFound_IsFalse_ForAnyOtherError(HttpStatusCode status, string? code)
+        => Assert.False(Error(status, code).IsRecordNotFound);
+
+    [Fact]
+    public void TheErrorCodeConstants_AreTheCodesDataverseSends()
+    {
+        Assert.Equal("0x80040217", DataverseErrorCodes.RecordDoesNotExist);
+        Assert.Equal("0x80060891", DataverseErrorCodes.KeyMatchesNoRecord);
+    }
+
+    [Fact]
+    public void IsRecordNotFound_ReadsOnTheErrorsOfABatch()
+    {
+        var result = new BatchResult(
+        [
+            new BatchOperationResult(1, HttpStatusCode.OK, "{}"),
+            new BatchOperationResult(2, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x80040217\",\"message\":\"missing\"}}"),
+            new BatchOperationResult(3, HttpStatusCode.NotFound, "{\"error\":{\"code\":\"0x80060888\",\"message\":\"bad set\"}}")
+        ]);
+
+        Assert.Equal([true, false], result.Failures.Select(r => r.Error!.IsRecordNotFound));
+    }
+
     [Fact]
     public async Task CreateAsync_WithHttpResponseMessage_ParsesErrorDetails()
     {
