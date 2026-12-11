@@ -526,8 +526,9 @@ public class SalesClient
     }
 
     // Dataverse answers a conversion with the record it created. A response without one (no body, or {}) is not read as
-    // a blank record, whose empty ID the next step would send (#181). This is the direct call's check: a batch result
-    // is read by BatchOperationResult.GetEntity<T>, which does not apply it.
+    // a blank record, whose empty ID the next step would send (#181). A batch result is read by
+    // BatchOperationResult.GetEntity<T>, which returns null for the same two responses (#387) and leaves the caller to
+    // decide what none means.
     private static T Created<T>(T? record, string action) where T : class
         => record ?? throw new JsonException($"The response of '{action}' cannot be read as {typeof(T).Name}: it holds no record.");
 

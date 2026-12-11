@@ -48,6 +48,24 @@ internal static class OperationResponse
         return DataverseEntityMapping.IsMappedToTable(type) ? ODataPaging.IncludeAnnotationsPreference(type, formattedValues: false) : null;
     }
 
+    /// <summary>
+    /// Whether <paramref name="body"/> is an empty JSON object (<c>{}</c>, whatever its white space), which Dataverse
+    /// returns for an action without a result. A body that is not valid JSON is not empty: reading it reports the error.
+    /// </summary>
+    public static bool IsEmptyObject(string body)
+    {
+        var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(body));
+        try
+        {
+            return reader.Read() && reader.TokenType == JsonTokenType.StartObject
+                && reader.Read() && reader.TokenType == JsonTokenType.EndObject;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads <paramref name="response"/> as <typeparamref name="T"/>.</summary>
     /// <exception cref="JsonException">The body cannot be read as <typeparamref name="T"/>.</exception>
     public static async Task<T?> ReadAsync<T>(DataverseResponse response, string operation, CancellationToken ct)

@@ -222,8 +222,8 @@ var result = await client.Batch().Add(win).Add(count).ExecuteAsync();
 
 A response that is a class, or raw JSON (`JsonObject`), is read from its operation with
 `result[reference].GetEntity<TResponse>()`, where the reference is the one `Add(request, out reference)` gives. It is
-`null` when the operation has no body. An empty object (`{}`), which a direct call reads as `null`, reads there as an
-instance with nothing set. The `value` property is not unwrapped as it is on a direct call: a collection response is
+`null` when the operation has no body, or an empty object (`{}`), which Dataverse returns for an action without a
+result, as a direct call reads it. The `value` property is not unwrapped as it is on a direct call: a collection response is
 read with `GetEntities<T>()`, and a single value from the `value` property of `Body`.
 
 The actions of `Dataverse.Fluent.Sales` are queued the same way, without naming the action or building its request:

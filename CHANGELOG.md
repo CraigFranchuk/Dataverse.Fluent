@@ -34,6 +34,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
   column as null answered 404 `0x80060891` and still created the record.
 - **Behaviour change** (fix): two `SetFrom` calls on a polymorphic lookup written through different tables now send only
   the later bind; they sent two binds for one column ([#382](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/382)).
+- **Behaviour change:** `BatchOperationResult.GetEntity<T>()` returns `null` for an empty response object (`{}`), as it
+  does for no body, where it returned an instance with nothing set
+  ([#387](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/387)). Dataverse answers an action without a result
+  with `{}`, and a direct action read already took it as no response. A batched `ConvertQuoteToSalesOrder` that answered
+  `{}` therefore reads as `null`, not as a `SalesOrder` with an empty ID. It also applies to `GetEntity<JsonObject>()`,
+  which gave an empty object and now gives `null`, as `Action<..., JsonObject>` does on a direct call.
 - **Breaking:** `BatchResult.Errors` is renamed `Failures`, as on `BulkResult`, and `BatchResult.HasErrors` is removed
   ([#390](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/390)). `Errors` listed every operation that did not
   succeed, including those rolled back or not executed, whose `BatchOperationResult.Error` is null, so the name read as
@@ -116,8 +122,8 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 - `QualifyLeadResponse` is read from a batch result, with `result[reference].GetEntity<QualifyLeadResponse>()`
   ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)): `CreatedEntities` maps to the
   response's `value`. A converted order or invoice is read with `GetEntity<SalesOrder>()` or `GetEntity<Invoice>()`.
-  Both are nullable there, and a batched conversion does not make the direct call's check that the response holds a
-  record. Checked against a live environment (2026-12-10): a batched `QualifyLead` answers with its created records in
+  Both are nullable there: a response with no record (no body, or `{}`) reads as `null`
+  ([#387](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/387)), where a direct conversion throws. Checked against a live environment (2026-12-10): a batched `QualifyLead` answers with its created records in
   `value`, and a batched conversion with the record it created, with the table of its customer.
 - **Behaviour change:** the `JsonException` of `QualifyLead` for a created record without `@odata.type` or its ID has
   new text ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). A direct call throws *The response

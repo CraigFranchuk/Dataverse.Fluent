@@ -126,9 +126,9 @@ SalesOrder? order = result[convert].GetEntity<SalesOrder>();
 - `ToRequestAsync` is awaited because a record parameter (the `Target` of a price calculation, the optional references
   of `QualifyLead`, the `ProcessInstanceId` of a conversion) may need one metadata read, for its table's primary key.
   `CloseIncident` and the other actions without one read nothing.
-- A response read from a batch is nullable: `GetEntity<T>()` returns `null` for an operation without a body. The check
-  a direct conversion makes, that the response holds a record, is not made there, so check the ID of the order or
-  invoice you read.
+- A response read from a batch is nullable: `GetEntity<T>()` returns `null` for an operation without a body, or with an
+  empty object (`{}`), as a direct call reads them. A direct conversion throws `JsonException` for such a response; a
+  batched one leaves you `null` to handle, such as `result[convert].GetEntity<SalesOrder>() ?? throw ...`.
 - Checked against a live environment (2026-12-10): `CloseIncident` after an update in one changeset applies both, and
   the update is rolled back when the action fails; `QualifyLead` and `FulfillSalesOrder` run in a changeset; a batched
   `QualifyLead` answers with its created records, and a batched conversion with the order or invoice it created, with
