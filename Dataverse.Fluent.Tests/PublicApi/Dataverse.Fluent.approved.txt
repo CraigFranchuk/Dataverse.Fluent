@@ -214,6 +214,8 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<TRelated> Related<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation) { }
+        public Dataverse.Fluent.Builders.QueryBuilder<TRelated> Related<TRelated>(string navigationProperty) { }
         public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<T?> RetrieveOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }

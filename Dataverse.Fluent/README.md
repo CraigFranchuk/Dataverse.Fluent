@@ -404,6 +404,12 @@ var byKey = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumbe
 // that does not exist still throws.
 var maybe = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").RetrieveOrDefaultAsync();
 
+// The records related to one record (accounts(...)/account_grants), addressed by ID or alternate key; the query takes
+// Select, Where, OrderBy, Top, paging, CountAsync() and ToRequest() as any other
+var grants = await client.Entity<Account>().UsingAlternateKey(a => a.ExternalId, employerId)
+    .Related(a => a.Grants).Select(g => new { g.GrantId, g.Title }).GetAllAsync();
+var documents = await client.Entity<Grant>(grantId).Related<Document>("grant_documents").CountAsync();
+
 // Retrieve with the ETag and formatted values
 var result = await client.Entity<Account>(id).IncludeFormattedValues().RetrieveWithMetadataAsync();
 

@@ -125,6 +125,7 @@ the rows, every page is read.
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
 | `WithReference(batchReference)` | Target the record an earlier operation of the same batch changeset creates (`$1`), for `ToUpdateRequest()`, `ToUpsertRequest()` and `ToDeleteRequest()`. Sending the builder on its own throws |
 | `WithPrefer(value)` | Add a `Prefer` value. `odata.include-annotations` is merged with the library's; `return=` is set with `ReturnRepresentation()` or `ReturnMinimal()` and throws here |
+| `Related(x => x.Collection)`, `Related<TRelated>(name)` | A `QueryBuilder<TRelated>` over a collection-valued navigation property of the record (`accounts(id)/contact_customer_accounts`), addressed by ID or alternate key. Call it before any other option; the options go on the query. Consumes the builder |
 | `DeleteAsync()`, `ToDeleteRequest()` | Delete. `DeleteAsync` completes without an exception when the record is already gone (404 "does not exist") |
 | `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
 

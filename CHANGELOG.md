@@ -8,6 +8,12 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `Entity<T>().Related(x => x.Collection)` and `Related<TRelated>("navigation_property")` query a collection-valued navigation
+  property of one record, addressed by ID or alternate key (`accounts(id)/contact_customer_accounts`), and return a
+  `QueryBuilder<TRelated>`: `Select`, `Where`, `OrderBy`, `Top`, paging, `CountAsync()` and `ToRequest()` work on it. The
+  library writes the path, and quotes and escapes an alternate key as a retrieve does. It throws, before anything is sent,
+  with no ID or key, for a batch reference, after a read or write option on the same builder, or for a name that holds a path.
+  Checked 2026-12-10, by ID and by an alternate key with an apostrophe. (#380)
 - `FirstOrDefaultAsync()` and `SingleOrDefaultAsync()` on `QueryBuilder<T>` and `FetchBuilder<T>` read one row. The first sends
   `$top=1` (`top="1"` in FetchXML) and returns the row or `null`; the second sends a top of 2, returns the row or `null`, and
   throws `InvalidOperationException` when two rows come back. Both throw, before anything is sent, after `Top` or `PageSize`
