@@ -56,7 +56,7 @@ public class ReadmeExampleTests
         var fake = new FakeDataverseTransport();
         var win = fake.OnPost("WinOpportunity").RespondWithNoContent();
 
-        await new SalesClient(fake.CreateClient()).WinOpportunityAsync(AccountId, 1000m, ct: Ct);
+        await new SalesClient(fake.CreateClient()).WinOpportunity(AccountId, 1000m).ExecuteAsync(Ct);
 
         Assert.Equal(1000m, (decimal?)Assert.Single(win.Requests).Payload!["OpportunityClose"]!["actualrevenue"]);
     }

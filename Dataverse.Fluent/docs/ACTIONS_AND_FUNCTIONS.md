@@ -18,6 +18,26 @@ environment's `$metadata`. Calling one the wrong way returns 404.
 Request and response types are plain classes. Parameter names are case-sensitive and usually PascalCase, so map
 them with `[JsonPropertyName]` or name the properties to match.
 
+## Dynamics 365 actions that are already typed
+
+The `Dataverse.Fluent.Sales` package has these actions typed, with their request classes, so they need no request
+class or action name of your own: `QualifyLead`, `WinOpportunity`, `LoseOpportunity`, `CalculatePrice`, `WinQuote`,
+`CloseQuote`, `ConvertQuoteToSalesOrder`, `FulfillSalesOrder`, `CancelSalesOrder`, `ConvertSalesOrderToInvoice` and
+`CloseIncident`.
+
+Resolving a Customer Service case is in that package too: `CloseIncident`, with `CloseIncidentRequest`,
+`IncidentResolutionRecord` and `IncidentStatus`.
+
+```csharp
+var sales = new SalesClient(client);
+
+await sales.CloseIncident(caseId, "Fixed by restart").ExecuteAsync();
+```
+
+Each one is sent with `ExecuteAsync()` or queued in a batch with `ToRequestAsync()`; see
+[In a batch](#in-a-batch) and the package's
+[README](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent.Sales/README.md).
+
 ## Response types
 
 The response type decides how the response is read, for actions and functions alike:
@@ -182,7 +202,9 @@ var created = await client
 ```
 
 A `JsonObject` response type gives the raw response when it does not map neatly to a class; QualifyLead returns a
-collection of the created records.
+collection of the created records. `Dataverse.Fluent.Sales` reads it as a `QualifyLeadResponse`, whose
+`CreatedEntities` are the created records as `DataverseReference` values:
+`QualifyLeadResponse qualified = await sales.QualifyLead(leadId).ExecuteAsync();`
 
 ## In a batch
 
@@ -198,11 +220,30 @@ var count = await client.Function<JsonObject>("RetrieveTotalRecordCount").WithPa
 var result = await client.Batch().Add(win).Add(count).ExecuteAsync();
 ```
 
+A response that is a class, or raw JSON (`JsonObject`), is read from its operation with
+`result[reference].GetEntity<TResponse>()`, where the reference is the one `Add(request, out reference)` gives. It is
+`null` when the operation has no body. An empty object (`{}`), which a direct call reads as `null`, reads there as an
+instance with nothing set. The `value` property is not unwrapped as it is on a direct call: a collection response is
+read with `GetEntities<T>()`, and a single value from the `value` property of `Body`.
+
+The actions of `Dataverse.Fluent.Sales` are queued the same way, without naming the action or building its request:
+
+```csharp
+// Update a case, then resolve it, in one changeset
+var result = await client.Batch()
+    .Add(client.Entity<Incident>(caseId).Set(i => i.Description, "Restarted the service").ToUpdateRequest())
+    .Add(await sales.CloseIncident(caseId, "Fixed by restart").ToRequestAsync())
+    .ExecuteAsync();
+result.ThrowIfAnyFailed();
+```
+
+Checked against a live environment (2026-12-10, #384): an action after a write in the same changeset runs, and the
+write is rolled back when the action fails; an action bound to a record (`QualifyLead`) or to a collection
+(`FulfillSalesOrder`) runs in a changeset; and a batched action answers with its response body, honouring the `Prefer`
+header of its own operation.
+
 ## Errors
 
 A failed call throws `DataverseException`. A 404 usually means the name is wrong, or the operation was called as the
 wrong kind (an action as a function, or unbound instead of bound); a 400 means a parameter is missing or has the
 wrong type. See [Error Handling](ERROR_HANDLING.md).
-
-For the Dynamics 365 Sales actions (`QualifyLead`, `WinOpportunity`, `LoseOpportunity`, `CloseIncident`,
-`ConvertQuoteToSalesOrder`, `CalculatePrice`), the `Dataverse.Fluent.Sales` package has typed wrappers.

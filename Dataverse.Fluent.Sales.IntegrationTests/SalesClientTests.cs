@@ -47,11 +47,11 @@ public class SalesClientTests : IAsyncDisposable
 
         _createdLeadIds.Add(lead.LeadId);
 
-        var response = await _sales.QualifyLeadAsync(
+        var response = await _sales.QualifyLead(
             lead.LeadId,
             createAccount: true,
             createContact: true,
-            createOpportunity: true, ct: TestContext.Current.CancellationToken);
+            createOpportunity: true).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
 
@@ -84,7 +84,7 @@ public class SalesClientTests : IAsyncDisposable
 
         // A qualified lead cannot be qualified again (#187). Dataverse's reason depends on the environment: with the
         // lead's business process flow it is "Active stage is not on 'lead' entity" (0x80100002, checked 2026-12-03).
-        var ex = await Assert.ThrowsAsync<DataverseException>(() => _sales.QualifyLeadAsync(lead.LeadId, createAccount: false, createContact: false, ct: TestContext.Current.CancellationToken));
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => _sales.QualifyLead(lead.LeadId, createAccount: false, createContact: false).ExecuteAsync(TestContext.Current.CancellationToken));
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, ex.StatusCode);
     }
 
@@ -106,14 +106,14 @@ public class SalesClientTests : IAsyncDisposable
             Assert.Skip("The environment does not start the Lead to Opportunity Sales Process for a new lead.");
         var flow = flows[0]["businessprocessflowinstanceid"]!.GetValue<Guid>();
 
-        var response = await _sales.QualifyLeadAsync(lead.LeadId, new QualifyLeadRequest
+        var response = await _sales.QualifyLead(lead.LeadId, new QualifyLeadRequest
         {
             CreateAccount = false,
             CreateContact = false,
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
             ProcessInstanceId = new DataverseReference("leadtoopportunitysalesprocess", flow)
-        }, TestContext.Current.CancellationToken);
+        }).ExecuteAsync(TestContext.Current.CancellationToken);
         var created = Assert.Single(response.CreatedEntities);
         _createdOpportunityIds.Add(created.Id);
 
@@ -137,7 +137,7 @@ public class SalesClientTests : IAsyncDisposable
             .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
         _createdLeadIds.Add(lead.LeadId);
 
-        var response = await _sales.QualifyLeadAsync(lead.LeadId, new QualifyLeadRequest
+        var response = await _sales.QualifyLead(lead.LeadId, new QualifyLeadRequest
         {
             CreateAccount = false,
             CreateContact = false,
@@ -145,7 +145,7 @@ public class SalesClientTests : IAsyncDisposable
             Status = (int)LeadStatus.Qualified,
             OpportunityCurrencyId = new DataverseReference("transactioncurrency", currency),
             SourceCampaignId = new DataverseReference("campaign", campaign)
-        }, TestContext.Current.CancellationToken);
+        }).ExecuteAsync(TestContext.Current.CancellationToken);
         var created = Assert.Single(response.CreatedEntities);
         _createdOpportunityIds.Add(created.Id);
 
@@ -169,11 +169,11 @@ public class SalesClientTests : IAsyncDisposable
 
         _createdOpportunityIds.Add(opportunity.OpportunityId);
 
-        await _sales.WinOpportunityAsync(
+        await _sales.WinOpportunity(
             opportunity.OpportunityId,
             actualRevenue: 48000m,
             subject: "Integration test win",
-            actualCloseDate: new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc), ct: TestContext.Current.CancellationToken);
+            actualCloseDate: new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc)).ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Verify it's won (statecode = 1 Won, statuscode = 3 Won)
         var closed = await _fixture.Client.Entity<Opportunity>(entitySet: "opportunities")
@@ -199,10 +199,10 @@ public class SalesClientTests : IAsyncDisposable
 
         _createdOpportunityIds.Add(opportunity.OpportunityId);
 
-        await _sales.LoseOpportunityAsync(
+        await _sales.LoseOpportunity(
             opportunity.OpportunityId,
             subject: "Integration test loss",
-            description: "Did not meet requirements", ct: TestContext.Current.CancellationToken);
+            description: "Did not meet requirements").ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Verify it's lost (statecode = 2 Lost)
         var closed = await _fixture.Client.Entity<Opportunity>(entitySet: "opportunities")
@@ -219,7 +219,7 @@ public class SalesClientTests : IAsyncDisposable
     {
         var opportunity = await CreateOpportunityAsync("Out-sold");
 
-        await _sales.LoseOpportunityAsync(opportunity, status: OpportunityStatus.OutSold, ct: TestContext.Current.CancellationToken);
+        await _sales.LoseOpportunity(opportunity, status: OpportunityStatus.OutSold).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var closed = await _fixture.Client.Entity<Opportunity>(opportunity).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(OpportunityState.Lost, closed!.StateCode);
@@ -243,9 +243,9 @@ public class SalesClientTests : IAsyncDisposable
 
         var opportunity = await CreateOpportunityAsync("Added status");
         if (added.State == 1)
-            await _sales.WinOpportunityAsync(opportunity, 1m, status: (OpportunityStatus)added.Value, ct: TestContext.Current.CancellationToken);
+            await _sales.WinOpportunity(opportunity, 1m, status: (OpportunityStatus)added.Value).ExecuteAsync(TestContext.Current.CancellationToken);
         else
-            await _sales.LoseOpportunityAsync(opportunity, status: (OpportunityStatus)added.Value, ct: TestContext.Current.CancellationToken);
+            await _sales.LoseOpportunity(opportunity, status: (OpportunityStatus)added.Value).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var closed = await _fixture.Client.Entity<Opportunity>(opportunity).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(added.Value, (int)closed!.StatusCode!.Value);
@@ -293,11 +293,11 @@ public class SalesClientTests : IAsyncDisposable
 
         _createdIncidentIds.Add(incident.IncidentId);
 
-        await _sales.CloseIncidentAsync(
+        await _sales.CloseIncident(
             incident.IncidentId,
             subject: "Integration test resolution",
             description: "Resolved via automated test",
-            timeSpent: 30, ct: TestContext.Current.CancellationToken);
+            timeSpent: 30).ExecuteAsync(TestContext.Current.CancellationToken);
 
         // Verify it's resolved (statecode = 1 Resolved)
         var resolved = await _fixture.Client.Entity<Incident>(entitySet: "incidents")
@@ -310,7 +310,7 @@ public class SalesClientTests : IAsyncDisposable
 
         // Dataverse resolves a resolved case again without an error: it adds a second resolution and takes its status
         // reason (checked 2026-12-03, #187). SalesClient does not check the case's state first.
-        await _sales.CloseIncidentAsync(incident.IncidentId, subject: "Second resolution", status: IncidentStatus.InformationProvided, ct: TestContext.Current.CancellationToken);
+        await _sales.CloseIncident(incident.IncidentId, subject: "Second resolution", status: IncidentStatus.InformationProvided).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var again = await _fixture.Client.Entity<Incident>(incident.IncidentId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(IncidentState.Resolved, again!.StateCode);
@@ -334,14 +334,14 @@ public class SalesClientTests : IAsyncDisposable
             .CreateAsync(TestContext.Current.CancellationToken)).Entity!;
         _createdLeadIds.Add(lead.LeadId);
 
-        var response = await _sales.QualifyLeadAsync(lead.LeadId, new QualifyLeadRequest
+        var response = await _sales.QualifyLead(lead.LeadId, new QualifyLeadRequest
         {
             CreateAccount = false,
             CreateContact = false,
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
             OpportunityCustomerId = DataverseReference.To<Account>(account.AccountId)
-        }, TestContext.Current.CancellationToken);
+        }).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var created = Assert.Single(response.CreatedEntities);
         Assert.Equal("opportunity", created.LogicalName);
@@ -360,13 +360,13 @@ public class SalesClientTests : IAsyncDisposable
         var account = await CreateAccountAsync("Quote Customer");
         var quote = await CreateActiveQuoteAsync(account.AccountId);
 
-        await _sales.WinQuoteAsync(quote.QuoteId, subject: "Integration test win", ct: TestContext.Current.CancellationToken);
+        await _sales.WinQuote(quote.QuoteId, subject: "Integration test win").ExecuteAsync(TestContext.Current.CancellationToken);
 
         var won = await _fixture.Client.Entity<Quote>(quote.QuoteId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(QuoteState.Won, won!.StateCode);
         Assert.Equal(QuoteStatus.Won, won.StatusCode);
 
-        var order = await _sales.ConvertQuoteToSalesOrderAsync(quote.QuoteId, ct: TestContext.Current.CancellationToken);
+        var order = await _sales.ConvertQuoteToSalesOrder(quote.QuoteId).ExecuteAsync(TestContext.Current.CancellationToken);
         Assert.NotEqual(Guid.Empty, order.SalesOrderId);
         _createdOrderIds.Add(order.SalesOrderId);
         Assert.Equal(quote.QuoteId, order.QuoteId);
@@ -377,7 +377,7 @@ public class SalesClientTests : IAsyncDisposable
         // The order as returned can be written back unchanged (#178, #187).
         await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).SetFrom(order).UpdateAsync(TestContext.Current.CancellationToken);
 
-        var invoice = await _sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId, columns: ["name", "invoicenumber", "salesorderid", "statecode", "customerid"], ct: TestContext.Current.CancellationToken);
+        var invoice = await _sales.ConvertSalesOrderToInvoice(order.SalesOrderId, columns: ["name", "invoicenumber", "salesorderid", "statecode", "customerid"]).ExecuteAsync(TestContext.Current.CancellationToken);
         Assert.NotEqual(Guid.Empty, invoice.InvoiceId);
         _createdInvoiceIds.Add(invoice.InvoiceId);
         Assert.Equal(order.SalesOrderId, invoice.SalesOrderId);
@@ -391,7 +391,7 @@ public class SalesClientTests : IAsyncDisposable
         var invoiced = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(SalesOrderState.Active, invoiced!.StateCode);
 
-        await _sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Partial, ct: TestContext.Current.CancellationToken);
+        await _sales.FulfillSalesOrder(order.SalesOrderId, status: SalesOrderStatus.Partial).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
@@ -404,14 +404,14 @@ public class SalesClientTests : IAsyncDisposable
         var account = await CreateAccountAsync("Convert Customer");
         var quote = await CreateActiveQuoteAsync(account.AccountId);
 
-        var order = await _sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
+        var order = await _sales.ConvertQuoteToSalesOrder(new ConvertQuoteToSalesOrderRequest
         {
             QuoteId = quote.QuoteId,
             ColumnSet = new ColumnSetPayload { AllColumns = false, Columns = ["name", "quoteid"] },
             QuoteCloseDate = DateTimeOffset.UtcNow,
             QuoteCloseStatus = (int)QuoteStatus.Won,
             QuoteCloseSubject = "Converted by the integration test"
-        }, TestContext.Current.CancellationToken);
+        }).ExecuteAsync(TestContext.Current.CancellationToken);
         _createdOrderIds.Add(order.SalesOrderId);
 
         Assert.Equal(quote.QuoteId, order.QuoteId);
@@ -432,12 +432,12 @@ public class SalesClientTests : IAsyncDisposable
 
         // Checked 2026-12-03 (#187): "Quote can't be closed because it is in Draft state. Only Active Quote can be
         // closed." and "The quote cannot be converted to sales order because it is not in won state", both 0x80040233.
-        var win = await Assert.ThrowsAsync<DataverseException>(() => _sales.WinQuoteAsync(quote.QuoteId, ct: TestContext.Current.CancellationToken));
+        var win = await Assert.ThrowsAsync<DataverseException>(() => _sales.WinQuote(quote.QuoteId).ExecuteAsync(TestContext.Current.CancellationToken));
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, win.StatusCode);
         Assert.Equal("0x80040233", win.ErrorCode);
         Assert.Contains("Draft", win.Message);
 
-        var convert = await Assert.ThrowsAsync<DataverseException>(() => _sales.ConvertQuoteToSalesOrderAsync(quote.QuoteId, ct: TestContext.Current.CancellationToken));
+        var convert = await Assert.ThrowsAsync<DataverseException>(() => _sales.ConvertQuoteToSalesOrder(quote.QuoteId).ExecuteAsync(TestContext.Current.CancellationToken));
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, convert.StatusCode);
         Assert.Equal("0x80040233", convert.ErrorCode);
         Assert.Contains("won state", convert.Message);
@@ -450,7 +450,7 @@ public class SalesClientTests : IAsyncDisposable
     {
         var quote = await CreateActiveQuoteAsync((await CreateAccountAsync("Close Quote Status")).AccountId);
 
-        await _sales.CloseQuoteAsync(quote.QuoteId, status: status, ct: TestContext.Current.CancellationToken);
+        await _sales.CloseQuote(quote.QuoteId, status: status).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var closed = await _fixture.Client.Entity<Quote>(quote.QuoteId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(QuoteState.Closed, closed!.StateCode);
@@ -463,7 +463,7 @@ public class SalesClientTests : IAsyncDisposable
         var account = await CreateAccountAsync("Close Quote Customer");
         var quote = await CreateActiveQuoteAsync(account.AccountId);
 
-        await _sales.CloseQuoteAsync(quote.QuoteId, description: "Lost to a competitor", status: QuoteStatus.Lost, ct: TestContext.Current.CancellationToken);
+        await _sales.CloseQuote(quote.QuoteId, description: "Lost to a competitor", status: QuoteStatus.Lost).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var closed = await _fixture.Client.Entity<Quote>(quote.QuoteId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(QuoteState.Closed, closed!.StateCode);
@@ -475,7 +475,7 @@ public class SalesClientTests : IAsyncDisposable
     {
         var order = await CreateOrderAsync((await CreateAccountAsync("Fulfill Customer")).AccountId);
 
-        await _sales.FulfillSalesOrderAsync(order.SalesOrderId, subject: "Shipped", status: SalesOrderStatus.Partial, ct: TestContext.Current.CancellationToken);
+        await _sales.FulfillSalesOrder(order.SalesOrderId, subject: "Shipped", status: SalesOrderStatus.Partial).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
@@ -487,7 +487,7 @@ public class SalesClientTests : IAsyncDisposable
     {
         var order = await CreateOrderAsync((await CreateAccountAsync("Complete Customer")).AccountId);
 
-        await _sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Complete, ct: TestContext.Current.CancellationToken);
+        await _sales.FulfillSalesOrder(order.SalesOrderId, status: SalesOrderStatus.Complete).ExecuteAsync(TestContext.Current.CancellationToken);
 
         var fulfilled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(SalesOrderState.Fulfilled, fulfilled!.StateCode);
@@ -499,7 +499,7 @@ public class SalesClientTests : IAsyncDisposable
     {
         var order = await CreateOrderAsync((await CreateAccountAsync("Cancel Customer")).AccountId);
 
-        await _sales.CancelSalesOrderAsync(order.SalesOrderId, description: "Customer withdrew", ct: TestContext.Current.CancellationToken);
+        await _sales.CancelSalesOrder(order.SalesOrderId, description: "Customer withdrew").ExecuteAsync(TestContext.Current.CancellationToken);
 
         var canceled = await _fixture.Client.Entity<SalesOrder>(order.SalesOrderId).RetrieveAsync(TestContext.Current.CancellationToken);
         Assert.Equal(SalesOrderState.Canceled, canceled!.StateCode);
@@ -557,11 +557,11 @@ public class SalesClientTests : IAsyncDisposable
             .SetFrom(new InvoiceDetail { InvoiceId = invoice, IsProductOverridden = true, IsPriceOverridden = true, ProductDescription = "Write-in", PricePerUnit = 100m, Quantity = 2m })
             .CreateAsync(TestContext.Current.CancellationToken);
 
-        await _sales.CalculateOpportunityPriceAsync(opportunity.OpportunityId, TestContext.Current.CancellationToken);
-        await _sales.CalculateQuotePriceAsync(quote, TestContext.Current.CancellationToken);
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<QuoteDetail>(quoteLine), ParentId = quote }, TestContext.Current.CancellationToken);
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrder>(order) }, TestContext.Current.CancellationToken);
-        await _sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(invoice) }, TestContext.Current.CancellationToken);
+        await _sales.CalculateOpportunityPrice(opportunity.OpportunityId).ExecuteAsync(TestContext.Current.CancellationToken);
+        await _sales.CalculateQuotePrice(quote).ExecuteAsync(TestContext.Current.CancellationToken);
+        await _sales.CalculatePrice(new CalculatePriceRequest { Target = DataverseReference.To<QuoteDetail>(quoteLine), ParentId = quote }).ExecuteAsync(TestContext.Current.CancellationToken);
+        await _sales.CalculatePrice(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrder>(order) }).ExecuteAsync(TestContext.Current.CancellationToken);
+        await _sales.CalculatePrice(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(invoice) }).ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(200m, (await _fixture.Client.Entity<Opportunity>(opportunity.OpportunityId).Select(o => o.TotalAmount).RetrieveAsync(TestContext.Current.CancellationToken))!.TotalAmount);
         Assert.Equal(200m, (await _fixture.Client.Entity<Quote>(quote).Select(q => q.TotalAmount).RetrieveAsync(TestContext.Current.CancellationToken))!.TotalAmount);

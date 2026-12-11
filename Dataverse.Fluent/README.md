@@ -756,8 +756,9 @@ be sent through `client.Transport`.
 | [SetFrom](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/SETFROM.md) | Writing POCOs and leaving out read-only columns |
 | [Upsert Conflict Resolution](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md) | Upsert modes and ETags |
 
-For Dynamics 365 Sales, the `Dataverse.Fluent.Sales` package adds mapped Sales tables and typed wrappers for actions
-such as `QualifyLead` and `WinOpportunity`. `Dataverse.Fluent.Schema` checks your models against an environment's
+For Dynamics 365 Sales and Customer Service cases, the `Dataverse.Fluent.Sales` package adds mapped tables and typed
+actions such as `QualifyLead`, `WinOpportunity` and `CloseIncident` (to resolve a case), sent directly or queued in a
+batch. `Dataverse.Fluent.Schema` checks your models against an environment's
 metadata in a test, and the `Dataverse.Fluent.Tool` package's `dataverse-fluent` command does the same from the command
 line and fixes the mechanical mistakes.
 

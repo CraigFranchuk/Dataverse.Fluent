@@ -145,6 +145,7 @@ namespace Dataverse.Fluent.Sales.Actions
     public class QualifyLeadResponse
     {
         public QualifyLeadResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("value")]
         public System.Collections.Generic.IReadOnlyList<Dataverse.Fluent.DataverseReference> CreatedEntities { get; init; }
     }
     public class QuoteCloseRecord
@@ -1323,33 +1324,44 @@ namespace Dataverse.Fluent.Sales.Entities
 }
 namespace Dataverse.Fluent.Sales
 {
+    public sealed class SalesAction
+    {
+        public System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class SalesAction<TResponse>
+        where TResponse :  class
+    {
+        public System.Threading.Tasks.Task<TResponse> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.DataverseRequest> ToRequestAsync(System.Threading.CancellationToken ct = default) { }
+    }
     public class SalesClient
     {
         public SalesClient(Dataverse.Fluent.IDataverseClient dataverse) { }
         public Dataverse.Fluent.IDataverseClient Dataverse { get; }
-        public virtual System.Threading.Tasks.Task CalculateOpportunityPriceAsync(System.Guid opportunityId, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CalculatePriceAsync(Dataverse.Fluent.Sales.Actions.CalculatePriceRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CalculateQuotePriceAsync(System.Guid quoteId, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CancelSalesOrderAsync(Dataverse.Fluent.Sales.Actions.CancelSalesOrderRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CancelSalesOrderAsync(System.Guid salesOrderId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.SalesOrderStatus status = 4, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CloseIncidentAsync(Dataverse.Fluent.Sales.Actions.CloseIncidentRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CloseIncidentAsync(System.Guid incidentId, string subject = "Case Resolved", string? description = null, int? timeSpent = default, Dataverse.Fluent.Sales.Entities.IncidentStatus status = 5, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CloseQuoteAsync(Dataverse.Fluent.Sales.Actions.CloseQuoteRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task CloseQuoteAsync(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 6, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Entities.SalesOrder> ConvertQuoteToSalesOrderAsync(Dataverse.Fluent.Sales.Actions.ConvertQuoteToSalesOrderRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Entities.SalesOrder> ConvertQuoteToSalesOrderAsync(System.Guid quoteId, System.Collections.Generic.IEnumerable<string>? columns = null, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Entities.Invoice> ConvertSalesOrderToInvoiceAsync(Dataverse.Fluent.Sales.Actions.ConvertSalesOrderToInvoiceRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Entities.Invoice> ConvertSalesOrderToInvoiceAsync(System.Guid salesOrderId, System.Collections.Generic.IEnumerable<string>? columns = null, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task FulfillSalesOrderAsync(Dataverse.Fluent.Sales.Actions.FulfillSalesOrderRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task FulfillSalesOrderAsync(System.Guid salesOrderId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.SalesOrderStatus status = 100001, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task LoseOpportunityAsync(Dataverse.Fluent.Sales.Actions.LoseOpportunityRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task LoseOpportunityAsync(System.Guid opportunityId, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 4, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, Dataverse.Fluent.Sales.Actions.QualifyLeadRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLeadAsync(System.Guid leadId, bool createAccount = true, bool createContact = true, bool createOpportunity = true, Dataverse.Fluent.Sales.Entities.LeadStatus status = 3, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinOpportunityAsync(Dataverse.Fluent.Sales.Actions.WinOpportunityRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinOpportunityAsync(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 3, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinQuoteAsync(Dataverse.Fluent.Sales.Actions.WinQuoteRequest request, System.Threading.CancellationToken ct = default) { }
-        public virtual System.Threading.Tasks.Task WinQuoteAsync(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 4, System.Threading.CancellationToken ct = default) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CalculateOpportunityPrice(System.Guid opportunityId) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CalculatePrice(Dataverse.Fluent.Sales.Actions.CalculatePriceRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CalculateQuotePrice(System.Guid quoteId) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CancelSalesOrder(Dataverse.Fluent.Sales.Actions.CancelSalesOrderRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CancelSalesOrder(System.Guid salesOrderId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.SalesOrderStatus status = 4) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CloseIncident(Dataverse.Fluent.Sales.Actions.CloseIncidentRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CloseIncident(System.Guid incidentId, string subject = "Case Resolved", string? description = null, int? timeSpent = default, Dataverse.Fluent.Sales.Entities.IncidentStatus status = 5) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CloseQuote(Dataverse.Fluent.Sales.Actions.CloseQuoteRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction CloseQuote(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 6) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Entities.SalesOrder> ConvertQuoteToSalesOrder(Dataverse.Fluent.Sales.Actions.ConvertQuoteToSalesOrderRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Entities.SalesOrder> ConvertQuoteToSalesOrder(System.Guid quoteId, System.Collections.Generic.IEnumerable<string>? columns = null) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Entities.Invoice> ConvertSalesOrderToInvoice(Dataverse.Fluent.Sales.Actions.ConvertSalesOrderToInvoiceRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Entities.Invoice> ConvertSalesOrderToInvoice(System.Guid salesOrderId, System.Collections.Generic.IEnumerable<string>? columns = null) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction FulfillSalesOrder(Dataverse.Fluent.Sales.Actions.FulfillSalesOrderRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction FulfillSalesOrder(System.Guid salesOrderId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.SalesOrderStatus status = 100001) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction LoseOpportunity(Dataverse.Fluent.Sales.Actions.LoseOpportunityRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction LoseOpportunity(System.Guid opportunityId, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 4) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLead(System.Guid leadId, Dataverse.Fluent.Sales.Actions.QualifyLeadRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction<Dataverse.Fluent.Sales.Actions.QualifyLeadResponse> QualifyLead(System.Guid leadId, bool createAccount = true, bool createContact = true, bool createOpportunity = true, Dataverse.Fluent.Sales.Entities.LeadStatus status = 3) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction WinOpportunity(Dataverse.Fluent.Sales.Actions.WinOpportunityRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction WinOpportunity(System.Guid opportunityId, decimal actualRevenue, string? subject = null, System.DateTime? actualCloseDate = default, string? description = null, Dataverse.Fluent.Sales.Entities.OpportunityStatus status = 3) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction WinQuote(Dataverse.Fluent.Sales.Actions.WinQuoteRequest request) { }
+        public virtual Dataverse.Fluent.Sales.SalesAction WinQuote(System.Guid quoteId, string? subject = null, string? description = null, Dataverse.Fluent.Sales.Entities.QuoteStatus status = 4) { }
     }
     public static class SalesServiceCollectionExtensions
     {

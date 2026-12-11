@@ -1,14 +1,15 @@
 # Dataverse.Fluent.Sales
 
-Typed helpers for Dynamics 365 Sales, built on [Dataverse.Fluent](https://github.com/CraigFranchuk/Dataverse.Fluent).
+Typed helpers for Dynamics 365 Sales, and Customer Service cases, built on
+[Dataverse.Fluent](https://github.com/CraigFranchuk/Dataverse.Fluent).
 
 - **Entity models** for accounts, contacts, leads, opportunities, quotes, orders, invoices, their line items,
   products, price lists and cases, with the Dataverse logical names already mapped. The properties are virtual, so
   you can inherit from a model to add your organisation's custom columns.
-- **`SalesClient`**, which wraps the Sales actions: `QualifyLeadAsync`, `WinOpportunityAsync`,
-  `LoseOpportunityAsync`, `WinQuoteAsync`, `CloseQuoteAsync`, `ConvertQuoteToSalesOrderAsync`,
-  `FulfillSalesOrderAsync`, `CancelSalesOrderAsync`, `ConvertSalesOrderToInvoiceAsync`, `CloseIncidentAsync` and
-  the price calculations.
+- **`SalesClient`**, which builds the actions: `QualifyLead`, `WinOpportunity`, `LoseOpportunity`, `WinQuote`,
+  `CloseQuote`, `ConvertQuoteToSalesOrder`, `FulfillSalesOrder`, `CancelSalesOrder`, `ConvertSalesOrderToInvoice`,
+  `CloseIncident` (to resolve a case) and the price calculations (`CalculatePrice`, `CalculateOpportunityPrice`,
+  `CalculateQuotePrice`). Each one is sent with `ExecuteAsync()`, or queued in a batch with `ToRequestAsync()`.
 
 ## Usage
 
@@ -18,21 +19,49 @@ services.AddDynamicsSalesClient();
 
 public class LeadService(SalesClient sales)
 {
-    public Task QualifyAsync(Guid leadId) => sales.QualifyLeadAsync(leadId);
+    public Task QualifyAsync(Guid leadId, CancellationToken ct = default) => sales.QualifyLead(leadId).ExecuteAsync(ct);
 }
+```
+
+A `SalesClient` method builds its action and sends nothing: `ExecuteAsync` sends it. A call without it, such as
+`sales.QualifyLead(leadId);`, compiles and does nothing, as with every builder of the client.
+
+An action is used once. After `ExecuteAsync`, including one that failed, or `ToRequestAsync`, a second call on the same
+action throws `InvalidOperationException`. Call the `SalesClient` method again for another request, and for a retry:
+`() => sales.QualifyLead(leadId).ExecuteAsync(ct)`.
+
+`QualifyLead` returns the records it created:
+
+```csharp
+QualifyLeadResponse qualified = await sales.QualifyLead(leadId, createAccount: false).ExecuteAsync();
+
+foreach (DataverseReference created in qualified.CreatedEntities)
+    Console.WriteLine($"{created.LogicalName} {created.Id}");
 ```
 
 ### Quote to invoice
 
 ```csharp
-await sales.WinQuoteAsync(quoteId);                                   // the quote must be active
-SalesOrder order = await sales.ConvertQuoteToSalesOrderAsync(quoteId);
-Invoice invoice = await sales.ConvertSalesOrderToInvoiceAsync(order.SalesOrderId);
-await sales.FulfillSalesOrderAsync(order.SalesOrderId, status: SalesOrderStatus.Partial);
+await sales.WinQuote(quoteId).ExecuteAsync();                         // the quote must be active
+SalesOrder order = await sales.ConvertQuoteToSalesOrder(quoteId).ExecuteAsync();
+Invoice invoice = await sales.ConvertSalesOrderToInvoice(order.SalesOrderId).ExecuteAsync();
+await sales.FulfillSalesOrder(order.SalesOrderId, status: SalesOrderStatus.Partial).ExecuteAsync();
 ```
 
-The conversions return the created record as a model. Pass `columns` to return only the columns you need. Invoicing
-an order leaves it active, so it can be fulfilled afterwards, as here.
+The conversions return the created record as a model, and throw `JsonException` when the response holds no record.
+Pass `columns` to return only the columns you need. Invoicing an order leaves it active, so it can be fulfilled
+afterwards, as here.
+
+### Cases
+
+`CloseIncident` resolves a Customer Service case. It writes the resolution record and sets the case's status:
+
+```csharp
+await sales.CloseIncident(caseId, "Fixed by restart", timeSpent: 30).ExecuteAsync();
+```
+
+`subject` defaults to "Case Resolved" and `status` to `IncidentStatus.ProblemSolved`. The request form,
+`CloseIncident(CloseIncidentRequest)`, takes an `IncidentResolutionRecord` and the status as its number.
 
 ### Parameters the short forms do not offer
 
@@ -41,27 +70,72 @@ out. The short form calls it, so both send the same request:
 
 ```csharp
 // Qualify a lead for an account that already exists
-await sales.QualifyLeadAsync(leadId, new QualifyLeadRequest
+await sales.QualifyLead(leadId, new QualifyLeadRequest
 {
     CreateOpportunity = true,
     Status = (int)LeadStatus.Qualified,
     OpportunityCustomerId = DataverseReference.To<Account>(accountId)
-});
+}).ExecuteAsync();
 
 // Convert an active quote and close it as won in the same call
-await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
+await sales.ConvertQuoteToSalesOrder(new ConvertQuoteToSalesOrderRequest
 {
     QuoteId = quoteId,
     ColumnSet = new ColumnSetPayload { AllColumns = true },
     QuoteCloseDate = DateTimeOffset.UtcNow,
     QuoteCloseStatus = (int)QuoteStatus.Won
-});
+}).ExecuteAsync();
 ```
 
 The request classes keep `Status` as an `int`, because that is what the actions take; cast the enum. A record parameter
 is a `DataverseReference`, and a close record names the record it closes by its ID (`OpportunityId`, `QuoteId`,
 `SalesOrderId`, `IncidentId`). The parameters an action needs (`Status`, the close record and the record it closes, the
-ID of the quote or order to convert) are `required`, so a request that leaves one out does not compile.
+ID of the quote or order to convert) are `required`, so a request that leaves one out does not compile. A null
+request throws `ArgumentNullException`, and a `DataverseReference` without its table `ArgumentException`, from the
+`SalesClient` call itself, before anything is sent.
+
+### In a batch
+
+`ToRequestAsync()` builds the request `ExecuteAsync()` would send, without sending it, so any action can join a
+batch's changeset. To update a case and then resolve it, atomically:
+
+```csharp
+var result = await client.Batch()
+    .Add(client.Entity<Incident>(caseId).Set(i => i.Description, "Restarted the service").ToUpdateRequest())
+    .Add(await sales.CloseIncident(caseId, "Fixed by restart").ToRequestAsync())
+    .ExecuteAsync();
+result.ThrowIfAnyFailed();
+```
+
+An action's response is read from its operation, with `GetEntity<T>()`:
+
+```csharp
+var result = await client.Batch()
+    .Add(await sales.QualifyLead(leadId).ToRequestAsync(), out var qualify)
+    .Add(await sales.ConvertQuoteToSalesOrder(quoteId).ToRequestAsync(), out var convert)
+    .ExecuteAsync();
+result.ThrowIfAnyFailed();
+
+QualifyLeadResponse? created = result[qualify].GetEntity<QualifyLeadResponse>();
+SalesOrder? order = result[convert].GetEntity<SalesOrder>();
+```
+
+- The action is not sent until the batch's `ExecuteAsync`. Building its request sends nothing, except the metadata read
+  below.
+- The case must already exist: `CloseIncident` names it by its ID, so it cannot resolve a case that an earlier
+  operation of the same batch creates.
+- `ToRequestAsync` is awaited because a record parameter (the `Target` of a price calculation, the optional references
+  of `QualifyLead`, the `ProcessInstanceId` of a conversion) may need one metadata read, for its table's primary key.
+  `CloseIncident` and the other actions without one read nothing.
+- A response read from a batch is nullable: `GetEntity<T>()` returns `null` for an operation without a body. The check
+  a direct conversion makes, that the response holds a record, is not made there, so check the ID of the order or
+  invoice you read.
+- Checked against a live environment (2026-12-10): `CloseIncident` after an update in one changeset applies both, and
+  the update is rolled back when the action fails; `QualifyLead` and `FulfillSalesOrder` run in a changeset; a batched
+  `QualifyLead` answers with its created records, and a batched conversion with the order or invoice it created, with
+  the table of its customer.
+
+### Changing an action everywhere
 
 The methods are virtual. To change an action everywhere, derive from `SalesClient` and override the overload that
 takes the request:
@@ -69,16 +143,27 @@ takes the request:
 ```csharp
 public class MySalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
 {
-    public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
+    public override SalesAction<QualifyLeadResponse> QualifyLead(Guid leadId, QualifyLeadRequest request)
     {
         request.SourceCampaignId = new DataverseReference("campaign", CampaignId);
-        return base.QualifyLeadAsync(leadId, request, ct);
+        return base.QualifyLead(leadId, request);
     }
 }
 ```
 
+The short form calls that overload, and the action it returns is the one sent or queued, so the override applies to
+`ExecuteAsync()` and to the request `ToRequestAsync()` builds for a batch. An override can change the request; it
+cannot wrap the send or replace the response, because a `SalesAction` is created only by `SalesClient`.
+
 Register it in place of the default: `services.AddScoped<SalesClient>(sp => new MySalesClient(sp.GetRequiredService<IDataverseClient>()))`.
 `AddDynamicsSalesClient` adds its registration only when there is none, so the order of the two calls does not matter.
+
+### Testing
+
+Test code that uses `SalesClient` with the fake transport of
+[Dataverse.Fluent.Testing](https://www.nuget.org/packages/Dataverse.Fluent.Testing):
+`new SalesClient(fake.CreateClient())`. A mocking library cannot stand in for it, because a mock cannot construct the
+`SalesAction` a method returns.
 
 ### Everything else
 
@@ -112,7 +197,7 @@ var open = await sales.Dataverse.Query<Opportunity>()
     .Where(o => o.StateCode == OpportunityState.Open && o.RatingCode == OpportunityRating.Hot)
     .GetAllAsync();
 
-await sales.LoseOpportunityAsync(opportunityId, status: OpportunityStatus.OutSold);
+await sales.LoseOpportunity(opportunityId, status: OpportunityStatus.OutSold).ExecuteAsync();
 ```
 
 An option your organisation added has no enum member. It is still read, as its number, and you write it with a cast:

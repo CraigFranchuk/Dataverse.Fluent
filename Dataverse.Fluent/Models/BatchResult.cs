@@ -87,8 +87,8 @@ public class BatchOperationResult
     public bool IsSuccess => Outcome == BatchOperationOutcome.Succeeded;
 
     /// <summary>
-    /// Deserializes the operation's response body (a retrieved record, or a written one returned with
-    /// <c>Prefer: return=representation</c>) using the library's naming rules.
+    /// Deserializes the operation's response body (a retrieved record, a written one returned with
+    /// <c>Prefer: return=representation</c>, or the response of an action) using the library's naming rules.
     /// Returns <c>default</c> when the operation returned no body.
     /// </summary>
     /// <typeparam name="T">The POCO type to deserialize into.</typeparam>

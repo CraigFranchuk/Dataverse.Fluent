@@ -1,14 +1,17 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dataverse.Fluent;
+using Dataverse.Fluent.Models;
 using Dataverse.Fluent.Sales.Actions;
 using Dataverse.Fluent.Sales.Entities;
 
 namespace Dataverse.Fluent.Sales.Tests;
 
 /// <summary>
-/// The quote and order actions, the overloads that take an action's request object, and overriding an action.
-/// The request shapes are the ones the integration tests run against a live environment.
+/// The quote and order actions, the overloads that take an action's request object, overriding an action, and
+/// building an action's request for a batch. The request shapes are the ones the integration tests run against a
+/// live environment.
 /// </summary>
 public class SalesClientActionTests
 {
@@ -23,11 +26,15 @@ public class SalesClientActionTests
 
     private sealed class FakeTransport : IDataverseTransport
     {
-        public string BaseUrl => "https://org.crm.dynamics.com/api/data/v9.2";
+        // A table's primary key is read once per base URL: a test that counts the reads takes its own.
+        public string BaseUrl { get; init; } = "https://org.crm.dynamics.com/api/data/v9.2";
         public List<DataverseRequest> Requests { get; } = [];
         public List<string> MetadataReads { get; } = [];
         public JsonObject Response { get; set; } = [];
         public bool NoBody { get; set; }
+
+        // What sending an action throws, while it is set. A request that failed is not in Requests.
+        public Exception? Failure { get; set; }
 
         public Task<DataverseResponse> SendAsync(DataverseRequest request, CancellationToken ct = default)
         {
@@ -39,6 +46,9 @@ public class SalesClientActionTests
                 var key = PrimaryKeys.GetValueOrDefault(table, table + "id");
                 return Task.FromResult(DataverseResponse.FromJson(new JsonObject { ["PrimaryIdAttribute"] = key }));
             }
+
+            if (Failure is not null)
+                return Task.FromException<DataverseResponse>(Failure);
 
             Requests.Add(request);
             return Task.FromResult(NoBody ? DataverseResponse.Empty() : DataverseResponse.FromJson(Response.DeepClone().AsObject()));
@@ -62,60 +72,82 @@ public class SalesClientActionTests
     // request built from the same classes cannot catch a misspelt [JsonPropertyName]. These pin the wire format.
     private static readonly DateTime CloseDate = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
 
-    private static readonly Dictionary<string, Func<SalesClient, Task>> ShortForms = new()
+    // The two ends of a built action, whichever of the two action types it is.
+    private sealed record ShortForm(Func<CancellationToken, Task> ExecuteAsync, Func<CancellationToken, Task<DataverseRequest>> ToRequestAsync)
     {
-        ["QualifyLead"] = s => s.QualifyLeadAsync(Id, ct: Ct),
-        ["WinOpportunity"] = s => s.WinOpportunityAsync(Id, 100m, "s", CloseDate, "d", ct: Ct),
-        ["LoseOpportunity"] = s => s.LoseOpportunityAsync(Id, "s", CloseDate, "d", ct: Ct),
-        ["CloseIncident"] = s => s.CloseIncidentAsync(Id, "s", "d", 30, ct: Ct),
-        ["WinQuote"] = s => s.WinQuoteAsync(Id, "s", "d", ct: Ct),
-        ["CloseQuote"] = s => s.CloseQuoteAsync(Id, "s", "d", ct: Ct),
-        ["ConvertQuoteToSalesOrder"] = s => s.ConvertQuoteToSalesOrderAsync(Id, ct: Ct),
-        ["FulfillSalesOrder"] = s => s.FulfillSalesOrderAsync(Id, "s", "d", ct: Ct),
-        ["CancelSalesOrder"] = s => s.CancelSalesOrderAsync(Id, "s", "d", ct: Ct),
-        ["ConvertSalesOrderToInvoice"] = s => s.ConvertSalesOrderToInvoiceAsync(Id, ct: Ct),
-        ["CalculateOpportunityPrice"] = s => s.CalculateOpportunityPriceAsync(Id, Ct),
-        ["CalculateQuotePrice"] = s => s.CalculateQuotePriceAsync(Id, Ct),
+        public static ShortForm Of(SalesAction action) => new(action.ExecuteAsync, action.ToRequestAsync);
+        public static ShortForm Of<TResponse>(SalesAction<TResponse> action) where TResponse : class
+            => new(action.ExecuteAsync, action.ToRequestAsync);
+    }
+
+    private static readonly Dictionary<string, Func<SalesClient, ShortForm>> ShortForms = new()
+    {
+        ["QualifyLead"] = s => ShortForm.Of(s.QualifyLead(Id)),
+        ["WinOpportunity"] = s => ShortForm.Of(s.WinOpportunity(Id, 100m, "s", CloseDate, "d")),
+        ["LoseOpportunity"] = s => ShortForm.Of(s.LoseOpportunity(Id, "s", CloseDate, "d")),
+        ["CloseIncident"] = s => ShortForm.Of(s.CloseIncident(Id, "s", "d", 30)),
+        ["WinQuote"] = s => ShortForm.Of(s.WinQuote(Id, "s", "d")),
+        ["CloseQuote"] = s => ShortForm.Of(s.CloseQuote(Id, "s", "d")),
+        ["ConvertQuoteToSalesOrder"] = s => ShortForm.Of(s.ConvertQuoteToSalesOrder(Id)),
+        ["FulfillSalesOrder"] = s => ShortForm.Of(s.FulfillSalesOrder(Id, "s", "d")),
+        ["CancelSalesOrder"] = s => ShortForm.Of(s.CancelSalesOrder(Id, "s", "d")),
+        ["ConvertSalesOrderToInvoice"] = s => ShortForm.Of(s.ConvertSalesOrderToInvoice(Id)),
+        ["CalculateOpportunityPrice"] = s => ShortForm.Of(s.CalculateOpportunityPrice(Id)),
+        ["CalculateQuotePrice"] = s => ShortForm.Of(s.CalculateQuotePrice(Id)),
     };
 
     private static JsonObject Converted => new() { ["salesorderid"] = OtherId, ["invoiceid"] = OtherId };
 
+    // The URL and payload of each short form, the same whether it is sent or built for a batch.
+    public static TheoryData<string, string, string> ShortFormRequests => new()
+    {
+        { "QualifyLead", "leads({0})/Microsoft.Dynamics.CRM.QualifyLead",
+            """{"CreateAccount":true,"CreateContact":true,"CreateOpportunity":true,"Status":3}""" },
+        { "WinOpportunity", "WinOpportunity",
+            """{"OpportunityClose":{"subject":"s","actualrevenue":100,"actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":3}""" },
+        { "LoseOpportunity", "LoseOpportunity",
+            """{"OpportunityClose":{"subject":"s","actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":4}""" },
+        { "CloseIncident", "CloseIncident",
+            """{"IncidentResolution":{"subject":"s","description":"d","timespent":30,"incidentid@odata.bind":"/incidents({0})"},"Status":5}""" },
+        { "WinQuote", "WinQuote",
+            """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":4}""" },
+        { "CloseQuote", "CloseQuote",
+            """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":6}""" },
+        { "ConvertQuoteToSalesOrder", "ConvertQuoteToSalesOrder",
+            """{"QuoteId":"{0}","ColumnSet":{"AllColumns":true}}""" },
+        { "FulfillSalesOrder", "salesorders/Microsoft.Dynamics.CRM.FulfillSalesOrder",
+            """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":100001}""" },
+        { "CancelSalesOrder", "CancelSalesOrder",
+            """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":4}""" },
+        { "ConvertSalesOrderToInvoice", "ConvertSalesOrderToInvoice",
+            """{"SalesOrderId":"{0}","ColumnSet":{"AllColumns":true}}""" },
+        { "CalculateOpportunityPrice", "CalculatePrice",
+            """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.opportunity","opportunityid":"{0}"}}""" },
+        { "CalculateQuotePrice", "CalculatePrice",
+            """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.quote","quoteid":"{0}"}}""" },
+    };
+
     [Theory]
-    [InlineData("QualifyLead", "leads({0})/Microsoft.Dynamics.CRM.QualifyLead",
-        """{"CreateAccount":true,"CreateContact":true,"CreateOpportunity":true,"Status":3}""")]
-    [InlineData("WinOpportunity", "WinOpportunity",
-        """{"OpportunityClose":{"subject":"s","actualrevenue":100,"actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":3}""")]
-    [InlineData("LoseOpportunity", "LoseOpportunity",
-        """{"OpportunityClose":{"subject":"s","actualend":"2026-11-20T00:00:00Z","description":"d","opportunityid@odata.bind":"/opportunities({0})"},"Status":4}""")]
-    [InlineData("CloseIncident", "CloseIncident",
-        """{"IncidentResolution":{"subject":"s","description":"d","timespent":30,"incidentid@odata.bind":"/incidents({0})"},"Status":5}""")]
-    [InlineData("WinQuote", "WinQuote",
-        """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":4}""")]
-    [InlineData("CloseQuote", "CloseQuote",
-        """{"QuoteClose":{"subject":"s","description":"d","quoteid@odata.bind":"/quotes({0})"},"Status":6}""")]
-    [InlineData("ConvertQuoteToSalesOrder", "ConvertQuoteToSalesOrder",
-        """{"QuoteId":"{0}","ColumnSet":{"AllColumns":true}}""")]
-    [InlineData("FulfillSalesOrder", "salesorders/Microsoft.Dynamics.CRM.FulfillSalesOrder",
-        """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":100001}""")]
-    [InlineData("CancelSalesOrder", "CancelSalesOrder",
-        """{"OrderClose":{"@odata.type":"Microsoft.Dynamics.CRM.orderclose","subject":"s","description":"d","salesorderid@odata.bind":"/salesorders({0})"},"Status":4}""")]
-    [InlineData("ConvertSalesOrderToInvoice", "ConvertSalesOrderToInvoice",
-        """{"SalesOrderId":"{0}","ColumnSet":{"AllColumns":true}}""")]
-    [InlineData("CalculateOpportunityPrice", "CalculatePrice",
-        """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.opportunity","opportunityid":"{0}"}}""")]
-    [InlineData("CalculateQuotePrice", "CalculatePrice",
-        """{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.quote","quoteid":"{0}"}}""")]
+    [MemberData(nameof(ShortFormRequests))]
     public async Task EachShortForm_PostsTheActionAndParametersDataverseReads(string action, string url, string payload)
     {
         var (sales, transport) = Create(Converted);
 
-        await ShortForms[action](sales);
+        await ShortForms[action](sales).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal(url.Replace("{0}", Id.ToString()), request.Url);
         Assert.Equal(payload.Replace("{0}", Id.ToString()), request.Payload!.ToJsonString());
+        Assert.Equal(ShortFormHeaders(action), request.Headers);
     }
+
+    // The headers of each short form, sent or built for a batch. Only the conversions have one: it asks for the table
+    // of a polymorphic lookup, such as the customer of the created order (#178).
+    private const string LookupAnnotations = "odata.include-annotations=\"Microsoft.Dynamics.CRM.lookuplogicalname\"";
+
+    private static Dictionary<string, string> ShortFormHeaders(string action)
+        => action is "ConvertQuoteToSalesOrder" or "ConvertSalesOrderToInvoice" ? new() { ["Prefer"] = LookupAnnotations } : [];
 
     private sealed class RecordingSalesClient(IDataverseClient dataverse) : SalesClient(dataverse)
     {
@@ -123,28 +155,28 @@ public class SalesClientActionTests
 
         private T Record<T>(string name, T result) { Calls.Add(name); return result; }
 
-        public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
-            => Record("QualifyLead", base.QualifyLeadAsync(leadId, request, ct));
-        public override Task WinOpportunityAsync(WinOpportunityRequest request, CancellationToken ct = default)
-            => Record("WinOpportunity", base.WinOpportunityAsync(request, ct));
-        public override Task LoseOpportunityAsync(LoseOpportunityRequest request, CancellationToken ct = default)
-            => Record("LoseOpportunity", base.LoseOpportunityAsync(request, ct));
-        public override Task CloseIncidentAsync(CloseIncidentRequest request, CancellationToken ct = default)
-            => Record("CloseIncident", base.CloseIncidentAsync(request, ct));
-        public override Task WinQuoteAsync(WinQuoteRequest request, CancellationToken ct = default)
-            => Record("WinQuote", base.WinQuoteAsync(request, ct));
-        public override Task CloseQuoteAsync(CloseQuoteRequest request, CancellationToken ct = default)
-            => Record("CloseQuote", base.CloseQuoteAsync(request, ct));
-        public override Task<SalesOrder> ConvertQuoteToSalesOrderAsync(ConvertQuoteToSalesOrderRequest request, CancellationToken ct = default)
-            => Record("ConvertQuoteToSalesOrder", base.ConvertQuoteToSalesOrderAsync(request, ct));
-        public override Task FulfillSalesOrderAsync(FulfillSalesOrderRequest request, CancellationToken ct = default)
-            => Record("FulfillSalesOrder", base.FulfillSalesOrderAsync(request, ct));
-        public override Task CancelSalesOrderAsync(CancelSalesOrderRequest request, CancellationToken ct = default)
-            => Record("CancelSalesOrder", base.CancelSalesOrderAsync(request, ct));
-        public override Task<Invoice> ConvertSalesOrderToInvoiceAsync(ConvertSalesOrderToInvoiceRequest request, CancellationToken ct = default)
-            => Record("ConvertSalesOrderToInvoice", base.ConvertSalesOrderToInvoiceAsync(request, ct));
-        public override Task CalculatePriceAsync(CalculatePriceRequest request, CancellationToken ct = default)
-            => Record("CalculatePrice", base.CalculatePriceAsync(request, ct));
+        public override SalesAction<QualifyLeadResponse> QualifyLead(Guid leadId, QualifyLeadRequest request)
+            => Record("QualifyLead", base.QualifyLead(leadId, request));
+        public override SalesAction WinOpportunity(WinOpportunityRequest request)
+            => Record("WinOpportunity", base.WinOpportunity(request));
+        public override SalesAction LoseOpportunity(LoseOpportunityRequest request)
+            => Record("LoseOpportunity", base.LoseOpportunity(request));
+        public override SalesAction CloseIncident(CloseIncidentRequest request)
+            => Record("CloseIncident", base.CloseIncident(request));
+        public override SalesAction WinQuote(WinQuoteRequest request)
+            => Record("WinQuote", base.WinQuote(request));
+        public override SalesAction CloseQuote(CloseQuoteRequest request)
+            => Record("CloseQuote", base.CloseQuote(request));
+        public override SalesAction<SalesOrder> ConvertQuoteToSalesOrder(ConvertQuoteToSalesOrderRequest request)
+            => Record("ConvertQuoteToSalesOrder", base.ConvertQuoteToSalesOrder(request));
+        public override SalesAction FulfillSalesOrder(FulfillSalesOrderRequest request)
+            => Record("FulfillSalesOrder", base.FulfillSalesOrder(request));
+        public override SalesAction CancelSalesOrder(CancelSalesOrderRequest request)
+            => Record("CancelSalesOrder", base.CancelSalesOrder(request));
+        public override SalesAction<Invoice> ConvertSalesOrderToInvoice(ConvertSalesOrderToInvoiceRequest request)
+            => Record("ConvertSalesOrderToInvoice", base.ConvertSalesOrderToInvoice(request));
+        public override SalesAction CalculatePrice(CalculatePriceRequest request)
+            => Record("CalculatePrice", base.CalculatePrice(request));
     }
 
     [Theory]
@@ -165,7 +197,7 @@ public class SalesClientActionTests
         var transport = new FakeTransport { Response = Converted };
         var sales = new RecordingSalesClient(new DataverseClient(transport));
 
-        await ShortForms[action](sales);
+        await ShortForms[action](sales).ExecuteAsync(Ct);
 
         Assert.Equal([overload], sales.Calls);
         Assert.Single(transport.Requests);
@@ -177,13 +209,13 @@ public class SalesClientActionTests
         var (sales, transport) = Create(Converted);
         var before = DateTime.UtcNow;
 
-        await sales.WinOpportunityAsync(Id, 100m, ct: Ct);
-        await sales.LoseOpportunityAsync(Id, ct: Ct);
-        await sales.CloseIncidentAsync(Id, ct: Ct);
-        await sales.WinQuoteAsync(Id, ct: Ct);
-        await sales.CloseQuoteAsync(Id, ct: Ct);
-        await sales.FulfillSalesOrderAsync(Id, ct: Ct);
-        await sales.CancelSalesOrderAsync(Id, ct: Ct);
+        await sales.WinOpportunity(Id, 100m).ExecuteAsync(Ct);
+        await sales.LoseOpportunity(Id).ExecuteAsync(Ct);
+        await sales.CloseIncident(Id).ExecuteAsync(Ct);
+        await sales.WinQuote(Id).ExecuteAsync(Ct);
+        await sales.CloseQuote(Id).ExecuteAsync(Ct);
+        await sales.FulfillSalesOrder(Id).ExecuteAsync(Ct);
+        await sales.CancelSalesOrder(Id).ExecuteAsync(Ct);
         var after = DateTime.UtcNow;
 
         var closes = transport.Requests.Select(r => r.Payload!.Single(p => p.Key != "Status").Value!.AsObject()).ToList();
@@ -201,11 +233,11 @@ public class SalesClientActionTests
     // ───────────────────────── Quotes ─────────────────────────
 
     [Fact]
-    public async Task WinQuoteAsync_PostsTheCloseRecordBoundToTheQuote()
+    public async Task WinQuote_PostsTheCloseRecordBoundToTheQuote()
     {
         var (sales, transport) = Create();
 
-        await sales.WinQuoteAsync(Id, description: "Signed", ct: Ct);
+        await sales.WinQuote(Id, description: "Signed").ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal(HttpMethod.Post, request.Method);
@@ -220,11 +252,11 @@ public class SalesClientActionTests
     [InlineData(QuoteStatus.Canceled, 6)]
     [InlineData(QuoteStatus.Lost, 5)]
     [InlineData(QuoteStatus.Revised, 7)]
-    public async Task CloseQuoteAsync_SendsTheStatusReason(QuoteStatus status, int expected)
+    public async Task CloseQuote_SendsTheStatusReason(QuoteStatus status, int expected)
     {
         var (sales, transport) = Create();
 
-        await sales.CloseQuoteAsync(Id, status: status, ct: Ct);
+        await sales.CloseQuote(Id, status: status).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal("CloseQuote", request.Url);
@@ -233,7 +265,7 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task ConvertQuoteToSalesOrderAsync_ReturnsTheOrderAsAModel()
+    public async Task ConvertQuoteToSalesOrder_ReturnsTheOrderAsAModel()
     {
         var (sales, transport) = Create(new JsonObject
         {
@@ -245,7 +277,7 @@ public class SalesClientActionTests
             ["_quoteid_value"] = Id
         });
 
-        var order = await sales.ConvertQuoteToSalesOrderAsync(Id, ct: Ct);
+        var order = await sales.ConvertQuoteToSalesOrder(Id).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal("ConvertQuoteToSalesOrder", request.Url);
@@ -260,17 +292,17 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task ConvertQuoteToSalesOrderAsync_WithTheRequest_SendsTheCloseParameters()
+    public async Task ConvertQuoteToSalesOrder_WithTheRequest_SendsTheCloseParameters()
     {
         var (sales, transport) = Create(new JsonObject { ["salesorderid"] = OtherId, ["name"] = "Order" });
 
-        await sales.ConvertQuoteToSalesOrderAsync(new ConvertQuoteToSalesOrderRequest
+        await sales.ConvertQuoteToSalesOrder(new ConvertQuoteToSalesOrderRequest
         {
             QuoteId = Id,
             ColumnSet = new ColumnSetPayload { AllColumns = false, Columns = ["name"] },
             QuoteCloseStatus = (int)QuoteStatus.Won,
             QuoteCloseSubject = "Converted"
-        }, Ct);
+        }).ExecuteAsync(Ct);
 
         var payload = Assert.Single(transport.Requests).Payload!;
         Assert.Equal(4, payload["QuoteCloseStatus"]!.GetValue<int>());
@@ -282,11 +314,11 @@ public class SalesClientActionTests
     // ───────────────────────── Orders ─────────────────────────
 
     [Fact]
-    public async Task FulfillSalesOrderAsync_PostsToTheActionBoundToTheCollection()
+    public async Task FulfillSalesOrder_PostsToTheActionBoundToTheCollection()
     {
         var (sales, transport) = Create();
 
-        await sales.FulfillSalesOrderAsync(Id, ct: Ct);
+        await sales.FulfillSalesOrder(Id).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal("salesorders/Microsoft.Dynamics.CRM.FulfillSalesOrder", request.Url);
@@ -295,11 +327,11 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task CancelSalesOrderAsync_SendsTheCloseRecordWithItsType()
+    public async Task CancelSalesOrder_SendsTheCloseRecordWithItsType()
     {
         var (sales, transport) = Create();
 
-        await sales.CancelSalesOrderAsync(Id, description: "Withdrawn", ct: Ct);
+        await sales.CancelSalesOrder(Id, description: "Withdrawn").ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal("CancelSalesOrder", request.Url);
@@ -313,7 +345,7 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task ConvertSalesOrderToInvoiceAsync_ReturnsTheInvoiceAsAModel()
+    public async Task ConvertSalesOrderToInvoice_ReturnsTheInvoiceAsAModel()
     {
         var (sales, transport) = Create(new JsonObject
         {
@@ -324,7 +356,7 @@ public class SalesClientActionTests
             ["_salesorderid_value"] = Id
         });
 
-        var invoice = await sales.ConvertSalesOrderToInvoiceAsync(Id, columns: ["invoicenumber", "duedate"], ct: Ct);
+        var invoice = await sales.ConvertSalesOrderToInvoice(Id, columns: ["invoicenumber", "duedate"]).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal("ConvertSalesOrderToInvoice", request.Url);
@@ -346,8 +378,8 @@ public class SalesClientActionTests
         var (sales, transport) = Create();
         transport.NoBody = noBody;
 
-        var toOrder = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertQuoteToSalesOrderAsync(Id, ct: Ct));
-        var toInvoice = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertSalesOrderToInvoiceAsync(Id, ct: Ct));
+        var toOrder = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertQuoteToSalesOrder(Id).ExecuteAsync(Ct));
+        var toInvoice = await Assert.ThrowsAsync<JsonException>(() => sales.ConvertSalesOrderToInvoice(Id).ExecuteAsync(Ct));
 
         Assert.Equal("The response of 'ConvertQuoteToSalesOrder' cannot be read as SalesOrder: it holds no record.", toOrder.Message);
         Assert.Equal("The response of 'ConvertSalesOrderToInvoice' cannot be read as Invoice: it holds no record.", toInvoice.Message);
@@ -361,8 +393,8 @@ public class SalesClientActionTests
         // The shape Dataverse accepted on 2026-12-03 (#180).
         var (sales, transport) = Create();
 
-        await sales.CalculateOpportunityPriceAsync(Id, Ct);
-        await sales.CalculateQuotePriceAsync(OtherId, Ct);
+        await sales.CalculateOpportunityPrice(Id).ExecuteAsync(Ct);
+        await sales.CalculateQuotePrice(OtherId).ExecuteAsync(Ct);
 
         Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Post, r.Method));
         Assert.Equal(["CalculatePrice", "CalculatePrice"], transport.Requests.Select(r => r.Url));
@@ -375,12 +407,12 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task CalculatePriceAsync_NamesAnyRecord_AndTheParentOfALine()
+    public async Task CalculatePrice_NamesAnyRecord_AndTheParentOfALine()
     {
         var (sales, transport) = Create();
 
-        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(Id) }, Ct);
-        await sales.CalculatePriceAsync(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrderDetail>(OtherId), ParentId = Id }, Ct);
+        await sales.CalculatePrice(new CalculatePriceRequest { Target = DataverseReference.To<Invoice>(Id) }).ExecuteAsync(Ct);
+        await sales.CalculatePrice(new CalculatePriceRequest { Target = DataverseReference.To<SalesOrderDetail>(OtherId), ParentId = Id }).ExecuteAsync(Ct);
 
         Assert.Equal(
             $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.invoice","invoiceid":"{{{Id}}}"}}""",
@@ -388,24 +420,23 @@ public class SalesClientActionTests
         Assert.Equal(
             $$$"""{"Target":{"@odata.type":"Microsoft.Dynamics.CRM.salesorderdetail","salesorderdetailid":"{{{OtherId}}}"},"ParentId":"{{{Id}}}"}""",
             transport.Requests[1].Payload!.ToJsonString());
-        await Assert.ThrowsAsync<ArgumentNullException>(() => sales.CalculatePriceAsync(null!, Ct));
     }
 
     // ───────────────────────── Request overloads ─────────────────────────
 
     [Fact]
-    public async Task QualifyLeadAsync_WithTheRequest_SendsTheParametersTheShortFormLacks()
+    public async Task QualifyLead_WithTheRequest_SendsTheParametersTheShortFormLacks()
     {
         var (sales, transport) = Create();
 
-        await sales.QualifyLeadAsync(Id, new QualifyLeadRequest
+        await sales.QualifyLead(Id, new QualifyLeadRequest
         {
             CreateOpportunity = true,
             Status = (int)LeadStatus.Qualified,
             OpportunityCustomerId = DataverseReference.To<Account>(OtherId),
             OpportunityCurrencyId = new DataverseReference("transactioncurrency", OtherId),
             ProcessInstanceId = new DataverseReference("leadtoopportunitysalesprocess", Id)
-        }, Ct);
+        }).ExecuteAsync(Ct);
 
         var request = Assert.Single(transport.Requests);
         Assert.Equal($"leads({Id})/Microsoft.Dynamics.CRM.QualifyLead", request.Url);
@@ -430,18 +461,18 @@ public class SalesClientActionTests
         var (sales, transport) = Create();
         var close = new DateTime(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
 
-        await sales.LoseOpportunityAsync(Id, "s", close, "d", OpportunityStatus.OutSold, Ct);
-        await sales.LoseOpportunityAsync(new LoseOpportunityRequest
+        await sales.LoseOpportunity(Id, "s", close, "d", OpportunityStatus.OutSold).ExecuteAsync(Ct);
+        await sales.LoseOpportunity(new LoseOpportunityRequest
         {
             OpportunityClose = new OpportunityCloseRecord { Subject = "s", ActualEnd = close, Description = "d", OpportunityId = Id },
             Status = 5
-        }, Ct);
-        await sales.CloseIncidentAsync(Id, "s", "d", 30, IncidentStatus.InformationProvided, Ct);
-        await sales.CloseIncidentAsync(new CloseIncidentRequest
+        }).ExecuteAsync(Ct);
+        await sales.CloseIncident(Id, "s", "d", 30, IncidentStatus.InformationProvided).ExecuteAsync(Ct);
+        await sales.CloseIncident(new CloseIncidentRequest
         {
             IncidentResolution = new IncidentResolutionRecord { Subject = "s", Description = "d", TimeSpent = 30, IncidentId = Id },
             Status = 1000
-        }, Ct);
+        }).ExecuteAsync(Ct);
 
         var sent = transport.Requests.Select(r => r.Url + " " + r.Payload!.ToJsonString()).ToList();
         Assert.Equal(sent[1], sent[0]);
@@ -449,23 +480,48 @@ public class SalesClientActionTests
     }
 
     [Fact]
-    public async Task NullRequests_AreRejected()
+    public void NullRequests_AreRejected_WhenTheActionIsBuilt()
     {
-        var (sales, _) = Create();
+        var (sales, transport) = Create();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => sales.QualifyLeadAsync(Id, (QualifyLeadRequest)null!, Ct));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => sales.WinQuoteAsync((WinQuoteRequest)null!, Ct));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => sales.CancelSalesOrderAsync((CancelSalesOrderRequest)null!, Ct));
+        Assert.Throws<ArgumentNullException>(() => sales.QualifyLead(Id, (QualifyLeadRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.WinOpportunity((WinOpportunityRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.LoseOpportunity((LoseOpportunityRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.CalculatePrice(null!));
+        Assert.Throws<ArgumentNullException>(() => sales.CloseIncident((CloseIncidentRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.WinQuote((WinQuoteRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.CloseQuote((CloseQuoteRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.ConvertQuoteToSalesOrder((ConvertQuoteToSalesOrderRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.FulfillSalesOrder((FulfillSalesOrderRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.CancelSalesOrder((CancelSalesOrderRequest)null!));
+        Assert.Throws<ArgumentNullException>(() => sales.ConvertSalesOrderToInvoice((ConvertSalesOrderToInvoiceRequest)null!));
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public void ARequestWithAReferenceWithoutItsTable_ThrowsWhenTheActionIsBuilt()
+    {
+        // A lookup read without the lookuplogicalname annotation has no table, and cannot name a record.
+        var (sales, transport) = Create();
+        var readWithoutItsTable = new BatchOperationResult(1, HttpStatusCode.OK, $$"""{"salesorderid":"{{Id}}","_customerid_value":"{{OtherId}}"}""")
+            .GetEntity<SalesOrder>()!.CustomerId!;
+        Assert.Null(readWithoutItsTable.LogicalName);
+
+        var ex = Assert.Throws<ArgumentException>(() => sales.CalculatePrice(new CalculatePriceRequest { Target = readWithoutItsTable }));
+
+        Assert.Contains("'Target' has no table", ex.Message);
+        Assert.Empty(transport.Requests);
+        Assert.Empty(transport.MetadataReads);
     }
 
     // ───────────────────────── Overriding an action ─────────────────────────
 
     private sealed class CampaignSalesClient(IDataverseClient dataverse, Guid campaignId) : SalesClient(dataverse)
     {
-        public override Task<QualifyLeadResponse> QualifyLeadAsync(Guid leadId, QualifyLeadRequest request, CancellationToken ct = default)
+        public override SalesAction<QualifyLeadResponse> QualifyLead(Guid leadId, QualifyLeadRequest request)
         {
             request.SourceCampaignId = new DataverseReference("campaign", campaignId);
-            return base.QualifyLeadAsync(leadId, request, ct);
+            return base.QualifyLead(leadId, request);
         }
     }
 
@@ -475,10 +531,137 @@ public class SalesClientActionTests
         var transport = new FakeTransport();
         SalesClient sales = new CampaignSalesClient(new DataverseClient(transport), OtherId);
 
-        await sales.QualifyLeadAsync(Id, createContact: false, ct: Ct);
+        await sales.QualifyLead(Id, createContact: false).ExecuteAsync(Ct);
 
         var payload = Assert.Single(transport.Requests).Payload!;
         Assert.Equal(OtherId, payload["SourceCampaignId"]!["campaignid"]!.GetValue<Guid>());
         Assert.False(payload["CreateContact"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task AnOverrideOfTheRequestForm_AlsoChangesTheBatchedRequest()
+    {
+        var transport = new FakeTransport();
+        SalesClient sales = new CampaignSalesClient(new DataverseClient(transport), OtherId);
+
+        var request = await sales.QualifyLead(Id).ToRequestAsync(Ct);
+
+        Assert.Equal(OtherId, request.Payload!["SourceCampaignId"]!["campaignid"]!.GetValue<Guid>());
+        Assert.Empty(transport.Requests);
+    }
+
+    // ───────────────────────── In a batch (#384) ─────────────────────────
+
+    [Theory]
+    [MemberData(nameof(ShortFormRequests))]
+    public async Task EachShortForm_ToRequestAsync_BuildsWhatExecuteAsyncSends_AndSendsNothing(string action, string url, string payload)
+    {
+        var transport = new FakeTransport { BaseUrl = $"https://{Guid.NewGuid():N}.crm.dynamics.com/api/data/v9.2", Response = Converted };
+        var sales = new SalesClient(new DataverseClient(transport));
+
+        var request = await ShortForms[action](sales).ToRequestAsync(Ct);
+
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(url.Replace("{0}", Id.ToString()), request.Url);
+        Assert.Equal(payload.Replace("{0}", Id.ToString()), request.Payload!.ToJsonString());
+        Assert.Equal(ShortFormHeaders(action), request.Headers);
+        Assert.Empty(transport.Requests);
+
+        // A record parameter is written with its table's primary key, read once from the metadata (#196): that is the
+        // one request building an action can send, and only CalculatePrice's target is such a parameter here.
+        var metadataReads = transport.MetadataReads.Select(Uri.UnescapeDataString);
+        string[] expectedReads = action switch
+        {
+            "CalculateOpportunityPrice" => ["EntityDefinitions(LogicalName='opportunity')?$select=PrimaryIdAttribute"],
+            "CalculateQuotePrice" => ["EntityDefinitions(LogicalName='quote')?$select=PrimaryIdAttribute"],
+            _ => []
+        };
+        Assert.Equal(expectedReads, metadataReads);
+    }
+
+    [Fact]
+    public async Task Conversions_ToRequestAsync_CarryThePreferHeaderOfTheDirectCall()
+    {
+        // The header asks for the table of a polymorphic lookup, such as the customer of the created order (#178).
+        var (sales, transport) = Create(Converted);
+
+        var toOrder = await sales.ConvertQuoteToSalesOrder(Id).ToRequestAsync(Ct);
+        var toInvoice = await sales.ConvertSalesOrderToInvoice(Id).ToRequestAsync(Ct);
+        var qualify = await sales.QualifyLead(Id).ToRequestAsync(Ct);
+        await sales.ConvertQuoteToSalesOrder(Id).ExecuteAsync(Ct);
+        await sales.ConvertSalesOrderToInvoice(Id).ExecuteAsync(Ct);
+        await sales.QualifyLead(Id).ExecuteAsync(Ct);
+
+        Assert.Equal(LookupAnnotations, toOrder.Headers["Prefer"]);
+        Assert.Equal(LookupAnnotations, toInvoice.Headers["Prefer"]);
+        Assert.Equal(LookupAnnotations, transport.Requests[0].Headers["Prefer"]);
+        Assert.Equal(LookupAnnotations, transport.Requests[1].Headers["Prefer"]);
+        Assert.Empty(qualify.Headers);
+        Assert.Empty(transport.Requests[2].Headers);
+    }
+
+    [Fact]
+    public void ABatchedConversion_IsReadWithGetEntity_WithTheTableOfItsCustomer()
+    {
+        var body = new JsonObject
+        {
+            ["@odata.context"] = "https://org.crm.dynamics.com/api/data/v9.2/$metadata#salesorders/$entity",
+            ["salesorderid"] = OtherId,
+            ["ordernumber"] = "ORD-1",
+            ["_quoteid_value"] = Id,
+            ["_customerid_value@Microsoft.Dynamics.CRM.lookuplogicalname"] = "account",
+            ["_customerid_value"] = Id
+        };
+
+        var order = new BatchOperationResult(2, HttpStatusCode.OK, body.ToJsonString()).GetEntity<SalesOrder>();
+
+        Assert.NotNull(order);
+        Assert.Equal(OtherId, order.SalesOrderId);
+        Assert.Equal("ORD-1", order.OrderNumber);
+        Assert.Equal(Id, order.QuoteId);
+        Assert.Equal(new DataverseReference("account", Id), order.CustomerId);
+    }
+
+    [Fact]
+    public async Task ASalesAction_IsSingleUse_AsTheBuilderItWraps()
+    {
+        var (sales, transport) = Create(Converted);
+
+        var sent = sales.CloseIncident(Id);
+        await sent.ExecuteAsync(Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sent.ExecuteAsync(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sent.ToRequestAsync(Ct));
+
+        var built = sales.ConvertQuoteToSalesOrder(Id);
+        await built.ToRequestAsync(Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => built.ToRequestAsync(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => built.ExecuteAsync(Ct));
+
+        // Only the first call sent anything.
+        Assert.Equal(["CloseIncident"], transport.Requests.Select(r => r.Url));
+    }
+
+    [Fact]
+    public async Task ASalesAction_WhoseSendFailed_IsUsed_SoARetryBuildsItAgain()
+    {
+        // The builder is marked as used before it sends, so the action whose send failed cannot be sent again.
+        var (sales, transport) = Create(Converted);
+        transport.Failure = new HttpRequestException("The connection was reset.");
+        var failed = sales.CloseIncident(Id);
+        var failedWithResponse = sales.ConvertQuoteToSalesOrder(Id);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => failed.ExecuteAsync(Ct));
+        await Assert.ThrowsAsync<HttpRequestException>(() => failedWithResponse.ExecuteAsync(Ct));
+        transport.Failure = null;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failed.ExecuteAsync(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failedWithResponse.ExecuteAsync(Ct));
+        Assert.Empty(transport.Requests);
+
+        // The retry is the SalesClient call again.
+        await sales.CloseIncident(Id).ExecuteAsync(Ct);
+        await sales.ConvertQuoteToSalesOrder(Id).ExecuteAsync(Ct);
+
+        Assert.Equal(["CloseIncident", "ConvertQuoteToSalesOrder"], transport.Requests.Select(r => r.Url));
     }
 }
