@@ -8,6 +8,13 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- **Breaking:** `BatchResult.Errors` is renamed `Failures`, as on `BulkResult`, and `BatchResult.HasErrors` is removed
+  ([#390](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/390)). `Errors` listed every operation that did not
+  succeed, including those rolled back or not executed, whose `BatchOperationResult.Error` is null, so the name read as
+  the errors Dataverse returned. `HasErrors` was `!AllSucceeded`. `Failures` keeps the meaning of `Errors`, and its docs
+  say which results carry an `Error`:
+  - before: `if (result.HasErrors) Log(result.Errors.Select(r => r.ContentId));`
+  - after: `if (!result.AllSucceeded) Log(result.Failures.Select(r => r.ContentId));`
 - `BatchBuilder.ExecuteOrThrowAsync()` sends a batch that must succeed as a whole and, when Dataverse rejects an
   operation, throws that operation's `DataverseException`
   ([#385](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/385)), so a sequence of single requests made into
