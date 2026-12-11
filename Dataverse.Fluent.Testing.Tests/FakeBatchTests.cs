@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Dataverse.Fluent.Models;
+using Dataverse.Fluent.Sales;
+using Dataverse.Fluent.Sales.Entities;
 
 namespace Dataverse.Fluent.Testing.Tests;
 
@@ -422,6 +425,66 @@ public class FakeBatchTests
         Assert.Equal(HttpStatusCode.NotModified, result.Results[0].StatusCode);
         Assert.Equal(ContactId, result.Results[1].EntityId);
         Assert.Single(contacts.Requests);
+    }
+
+    // ────────── A Sales action in a batch (#384) ──────────
+
+    [Fact]
+    public async Task ASalesAction_JoinsTheChangesetOfTheUpdateBeforeIt()
+    {
+        var caseId = AccountId;
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("incidents(*)").RespondWithNoContent();
+        fake.OnPost("CloseIncident").RespondWithNoContent();
+        var client = fake.CreateClient();
+        var sales = new SalesClient(client);
+
+        var result = await client.Batch()
+            .Add(client.Entity<Incident>(caseId).Set(i => i.Title, "Printer offline").ToUpdateRequest())
+            .Add(await sales.CloseIncident(caseId, "Fixed by restart").ToRequestAsync(Ct))
+            .ExecuteAsync(Ct);
+
+        result.ThrowIfAnyFailed();
+
+        // Building the action sent nothing: the one request is the batch, with the update before the action.
+        var batch = Assert.Single(fake.Requests);
+        Assert.True(batch.IsBatch);
+        Assert.Equal(
+            [(HttpMethod.Patch, $"incidents({caseId})"), (HttpMethod.Post, "CloseIncident")],
+            batch.BatchOperations.Select(o => (o.Method, o.Path)));
+        Assert.Equal([1, 2], batch.BatchOperations.Select(o => o.ContentId));
+
+        // Both are parts of the one changeset the batch has.
+        var changeset = Assert.Single(Regex.Matches(batch.Body!, "--(changeset_[0-9a-f]+)--"));
+        var parts = batch.Body!.Split("--" + changeset.Groups[1].Value);
+        Assert.Contains($"PATCH {fake.BaseUrl}/incidents({caseId})", parts[1]);
+        Assert.Contains($"POST {fake.BaseUrl}/CloseIncident", parts[2]);
+
+        var close = batch.BatchOperations[1].Payload!;
+        Assert.Equal("Fixed by restart", (string?)close["IncidentResolution"]!["subject"]);
+        Assert.Equal($"/incidents({caseId})", (string?)close["IncidentResolution"]!["incidentid@odata.bind"]);
+        Assert.Equal(5, (int?)close["Status"]);
+    }
+
+    // The fake's changeset behaviour: an error set up for a Sales action fails its changeset, as for any operation.
+    // Needs live check for Dataverse: ActionInBatchContractTests.AnUnboundActionThatFails_RollsBackTheUpdateBeforeItInTheChangeset
+    // (not yet run).
+    [Fact]
+    public async Task ASalesActionThatFails_RollsBackTheUpdateBeforeIt()
+    {
+        var caseId = AccountId;
+        var fake = new FakeDataverseTransport();
+        fake.OnPatch("incidents(*)").RespondWithNoContent();
+        fake.OnPost("CloseIncident").RespondWithError(HttpStatusCode.BadRequest, "0x80040216", "The case is already resolved");
+        var client = fake.CreateClient();
+
+        var result = await client.Batch()
+            .Add(client.Entity<Incident>(caseId).Set(i => i.Title, "Printer offline").ToUpdateRequest())
+            .Add(await new SalesClient(client).CloseIncident(caseId).ToRequestAsync(Ct))
+            .ExecuteAsync(Ct);
+
+        Assert.Equal(BatchOperationOutcome.RolledBack, result.Results[0].Outcome);
+        Assert.Equal(BatchOperationOutcome.Failed, result.Results[1].Outcome);
     }
 
     // Records the $batch response as the client receives it: its body, or the exception the transport threw.

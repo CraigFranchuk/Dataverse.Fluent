@@ -4,6 +4,67 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent.Sales
+
+- **Breaking:** every `SalesClient` action is built first and sent second, so it can also be queued in a batch
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). The 23 `...Async` methods are removed,
+  with no obsolete forms. Each is replaced by a method of the same name without `Async` and without the cancellation
+  token, which returns a `SalesAction` (or a `SalesAction<TResponse>` for `QualifyLead`, `ConvertQuoteToSalesOrder`
+  and `ConvertSalesOrderToInvoice`). `ExecuteAsync(ct)` sends it and `ToRequestAsync(ct)` builds its request:
+  - before: `await sales.CloseIncidentAsync(id, ct: ct)`; after: `await sales.CloseIncident(id).ExecuteAsync(ct)`;
+  - before: `SalesOrder order = await sales.ConvertQuoteToSalesOrderAsync(quoteId, ct: ct)`; after:
+    `SalesOrder order = await sales.ConvertQuoteToSalesOrder(quoteId).ExecuteAsync(ct)`.
+
+  The parameters, their defaults and the requests sent are unchanged, and a direct call returns what it returned: a
+  non-null `QualifyLeadResponse`, `SalesOrder` or `Invoice`, with `JsonException` for a conversion that returns no
+  record. A call without `ExecuteAsync`, such as `sales.CloseIncident(id);`, compiles and sends nothing. An action is
+  used once, as the action builder it wraps: after `ExecuteAsync`, including one that failed, or `ToRequestAsync`, a
+  second call on the same `SalesAction` throws `InvalidOperationException`. Call the `SalesClient` method again for
+  another request or a retry.
+- **Breaking:** an override of a `SalesClient` method has the new signature, such as
+  `public override SalesAction<QualifyLeadResponse> QualifyLead(Guid leadId, QualifyLeadRequest request)`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). It now applies to the batched request
+  as well as the direct call. It can change the request, but no longer wrap the send or replace the response:
+  `SalesAction` is sealed and only `SalesClient` creates one. For the same reason a mocking library cannot stand in for
+  `SalesClient`; test with `new SalesClient(fake.CreateClient())` from `Dataverse.Fluent.Testing`.
+- **Breaking:** `QualifyLead(leadId, request)`, `ConvertQuoteToSalesOrder(request)` and
+  `ConvertSalesOrderToInvoice(request)` throw `ArgumentNullException` for a null request, and `ArgumentException` for a
+  `DataverseReference` without its table, from the call itself, as the other request forms already did
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). Their `...Async` forms threw from the task
+  they returned.
+- **Breaking:** a `QualifyLeadResponse` serialized with `System.Text.Json` has the shape of the action's response,
+  `{"value":[{"@odata.type":"#Microsoft.Dynamics.CRM.account","accountid":"..."}]}`, where it was
+  `{"CreatedEntities":[{"LogicalName":"account","Id":"..."}]}`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). That is what lets the class be read from the
+  response itself, on a direct call and from a batch result. JSON written by an earlier version reads back with no
+  created records, and without an error. Code that stores the response as JSON, or returns it from an API, should map
+  it to a type of its own.
+- Every Sales action can be queued in a batch ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)):
+  `batch.Add(incidentUpdate.ToUpdateRequest()).Add(await sales.CloseIncident(caseId).ToRequestAsync())` updates a case
+  and resolves it in one changeset. `ToRequestAsync` builds the request `ExecuteAsync` sends, and sends nothing itself
+  except, for a record parameter, the one read of its table's primary key. Needs live check: a Sales action in a batch
+  has not been run against a live environment; the only batched action confirmed there is a `GenerateSharedLink`
+  action alone in a batch.
+- `QualifyLeadResponse` is read from a batch result, with `result[reference].GetEntity<QualifyLeadResponse>()`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)): `CreatedEntities` maps to the
+  response's `value`. A converted order or invoice is read with `GetEntity<SalesOrder>()` or `GetEntity<Invoice>()`.
+  Both are nullable there, and a batched conversion does not make the direct call's check that the response holds a
+  record. Needs live check: that a batched action answers with its body, and with the lookup annotations it asks for.
+- **Behaviour change:** the `JsonException` of `QualifyLead` for a created record without `@odata.type` or its ID has
+  new text ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). A direct call throws *The response
+  of 'QualifyLead' cannot be read as QualifyLeadResponse: A record created by QualifyLead has no @odata.type.* or *The
+  response of 'QualifyLead' cannot be read as QualifyLeadResponse: The account created by QualifyLead has no
+  'accountid'.*, where it threw *The response of 'QualifyLead' cannot be read: a created record has no @odata.type.*
+  and *The response of 'QualifyLead' cannot be read: the created account has no 'accountid'.*
+  `GetEntity<QualifyLeadResponse>()` on a batch result throws the same text without the *The response of 'QualifyLead'
+  cannot be read as QualifyLeadResponse:* prefix.
+- Cases are documented as part of this package ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)):
+  the main README and the actions guide name `CloseIncident` and point here, the package description names cases, and
+  the package tags gain `customerservice`, `case` and `incident`. Resolving a case stays in `Dataverse.Fluent.Sales`;
+  there is no separate Customer Service package.
+
 ## 2.1.0-beta.4 (2026-12-10)
 
 ### Dataverse.Fluent
