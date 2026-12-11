@@ -8,6 +8,32 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- **Breaking:** `SetLookup(lookupField, relatedEntitySet, id)`, `SetLookup(lookup, relatedEntitySet, id)`,
+  `SetLookupByAlternateKey` and `SetLookupByAlternateKeys` throw `ArgumentException` for `Guid.Empty` and for a null,
+  empty-string or `Guid.Empty` key value, where `Guid.Empty` was sent as `/accounts(00000000-...)` and a null key as the
+  OData `null` literal ([#383](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/383)). Whitespace and `0`/`false` key values are unaffected.
+  - before: `.SetLookup("parentcustomerid_account", "accounts", Guid.Empty)`
+  - after: that throws; `.Set("parentcustomerid_account@odata.bind", null)` or `Set(x => x.Lookup, null)` clears the
+    lookup.
+- Added `SetLookup(x => x.Lookup, Guid id)` on `EntityBuilder<T>` and `EntityWriteBuilder<T>`: it binds a
+  `[DataverseLookup]` property from the attribute's navigation property and entity set, throws for `Guid.Empty`, and
+  throws for a polymorphic lookup, where it points at the overloads that name the table
+  ([#383](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/383)). `Set(x => x.Lookup, id)` keeps its meaning: it sets or clears.
+- Added `SetLookup(string lookupField, BatchReference reference)`: it writes `"{lookupField}@odata.bind": "$n"` for a
+  lookup named at run time, with the changeset check and the direct-send guard of the typed overload
+  ([#375](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/375)).
+- Added `NullValues` and `SetFrom(entity, NullValues, params string[])` / `SetFromExcept(entity, NullValues, ...)`:
+  `NullValues.Send` writes a null column as `null` and a null or `Guid.Empty` lookup as a null bind, for a write that
+  carries the whole record, such as `UsingAlternateKey(...).SetFrom(contact, NullValues.Send).UpsertAsync()`.
+  `Omit` is the default and `SetFrom(entity)` is unchanged ([#382](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/382)). The nulls are sent by every operation.
+  Checked against a live environment (2026-12-10): Dataverse accepts `"column": null` on a create and on an update (an
+  update clears the column), accepts a null for a column that is only business required (the name of an account is
+  stored empty), and stores a null for a column with a default value without applying the default. A batch takes the
+  request: `batch.Add(builder.SetFrom(entity, NullValues.Send).ToUpsertRequest())`. A null for a column named in
+  `UsingAlternateKey` is left out of the body, whichever call comes first, because an upsert whose body carries its key
+  column as null answered 404 `0x80060891` and still created the record.
+- **Behaviour change** (fix): two `SetFrom` calls on a polymorphic lookup written through different tables now send only
+  the later bind; they sent two binds for one column ([#382](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/382)).
 - **Breaking:** `BatchResult.Errors` is renamed `Failures`, as on `BulkResult`, and `BatchResult.HasErrors` is removed
   ([#390](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/390)). `Errors` listed every operation that did not
   succeed, including those rolled back or not executed, whose `BatchOperationResult.Error` is null, so the name read as

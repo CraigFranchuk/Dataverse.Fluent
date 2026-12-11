@@ -93,7 +93,8 @@ public class Account
 }
 ```
 
-Model only the columns you use. Properties that are `null` are left out of create and update payloads, and
+Model only the columns you use. Properties that are `null` are left out of create and update payloads (a write whose model holds the whole
+record can send them with `SetFrom(entity, NullValues.Send)`), and
 properties marked `[DataverseReadOnly]` are left out of the operations named.
 
 Map a date-only column (a Date Only column with the Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`.
@@ -432,6 +433,9 @@ await client.Entity<Account>(id).Set(a => a.PrimaryContactId, contactId).UpdateA
 await client.Entity<Account>(id).Set(a => a.PrimaryContactId, null).UpdateAsync(); // clears it
 ```
 
+`Set` with `Guid.Empty` clears the lookup too. When the lookup must name a record, `SetLookup(a => a.PrimaryContactId, contactId)`
+binds it and throws for `Guid.Empty` instead of clearing it.
+
 A polymorphic lookup, such as a customer, owner or regarding lookup, is a `DataverseReference` (table and ID), with one
 target per table it can point at. Reads fill in the table, and writes send the bind for that table:
 
@@ -556,7 +560,8 @@ await client.Batch()
 ```
 
 For a lookup that can point at several tables, name the entity set of the new record:
-`SetLookup(c => c.Customer, "accounts", account)`. `Add` throws when the reference is not an operation in the current
+`SetLookup(c => c.Customer, "accounts", account)`; for a lookup named at run time, `SetLookup("new_EmployeeId", account)`
+writes `"new_EmployeeId@odata.bind": "$1"`. `Add` throws when the reference is not an operation in the current
 changeset (after `NewChangeset()` or a GET), and a request that carries a reference throws when it is sent on its own
 (`CreateAsync()`).
 

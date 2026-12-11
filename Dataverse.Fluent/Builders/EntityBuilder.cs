@@ -184,6 +184,10 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
         => Write.SetLookup(lookup, relatedEntitySet, relatedEntityId);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, Guid)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Guid relatedEntityId)
+        => Write.SetLookup(lookup, relatedEntityId);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, Models.BatchReference)"/>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Models.BatchReference reference)
         => Write.SetLookup(lookup, reference);
@@ -191,6 +195,10 @@ public sealed class EntityBuilder<T>
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Models.BatchReference)"/>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Models.BatchReference reference)
         => Write.SetLookup(lookup, relatedEntitySet, reference);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup(string, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup(string lookupField, Models.BatchReference reference)
+        => Write.SetLookup(lookupField, reference);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey(string, string, string, object)"/>
     public EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet,
@@ -226,9 +234,16 @@ public sealed class EntityBuilder<T>
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T, string[])"/>
     public EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) => Write.SetFrom(entity, exclude);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T, NullValues, string[])"/>
+    public EntityWriteBuilder<T> SetFrom(T entity, NullValues nulls, params string[] exclude) => Write.SetFrom(entity, nulls, exclude);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, Expression{Func{T, object}}[])"/>
     public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object?>>[] exclude)
         => Write.SetFromExcept(entity, exclude);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, NullValues, Expression{Func{T, object}}[])"/>
+    public EntityWriteBuilder<T> SetFromExcept(T entity, NullValues nulls, params Expression<Func<T, object?>>[] exclude)
+        => Write.SetFromExcept(entity, nulls, exclude);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.ReturnRepresentation(bool)"/>
     public EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) => Write.ReturnRepresentation(returnIt);
