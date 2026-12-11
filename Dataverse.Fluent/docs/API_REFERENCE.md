@@ -138,6 +138,8 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 |----------|---------|
 | `RetrieveAsync()` | `T?` |
 | `RetrieveWithMetadataAsync()` | `DataverseEntityResult<T>`: `Entity`, `ETag`, `FormattedValues` |
+| `RetrieveOrDefaultAsync()` | `T?`: `null` when no record has the ID or alternate key (a 404 with `0x80040217` or `0x80060891`); any other failure throws |
+| `RetrieveWithMetadataOrDefaultAsync()` | `DataverseEntityResult<T>?`: `null` when the record does not exist, by the same rule |
 | `ToRetrieveRequest()` | The `DataverseRequest`, for a batch; read with `GetEntity<T>()` |
 
 ### `EntityWriteBuilder<T>`

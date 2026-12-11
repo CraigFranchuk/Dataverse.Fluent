@@ -300,6 +300,57 @@ public sealed class EntityReadBuilder<T>
     }
 
     /// <summary>
+    /// Retrieves a single entity, or returns <see langword="null"/> when no record has the ID or alternate key.
+    /// </summary>
+    /// <remarks>
+    /// <see langword="null"/> only for the 404 that says the record does not exist
+    /// (<see cref="Models.DataverseException.IsRecordNotFound"/>: <c>0x80040217</c> for an ID, <c>0x80060891</c> for an alternate
+    /// key), the rule <c>DeleteAsync</c> uses. Any other failure throws as it does from <see cref="RetrieveAsync"/>: a
+    /// 403, a 429 or a 5xx, and a 404 for a table that does not exist (<c>0x80060888</c>), which is a mistake in the
+    /// request. A record that exists but has no body is read as <see langword="null"/> too, as it is from
+    /// <see cref="RetrieveAsync"/>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var incident = await client.Entity&lt;Incident&gt;()
+    ///     .UsingAlternateKey(x => x.ExternalId, externalId)
+    ///     .Select(x => new { x.IncidentId, x.StateCode })
+    ///     .RetrieveOrDefaultAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException">Thrown when neither an ID nor an alternate key was specified.</exception>
+    public async Task<T?> RetrieveOrDefaultAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await RetrieveAsync(ct).ConfigureAwait(false);
+        }
+        catch (Models.DataverseException ex) when (ex.IsRecordNotFound)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// Retrieves a single entity together with its OData metadata, or returns <see langword="null"/> when no record has
+    /// the ID or alternate key. See <see cref="RetrieveOrDefaultAsync"/> for which failures count as "no record".
+    /// </summary>
+    /// <param name="ct">Optional cancellation token.</param>
+    /// <returns>The envelope of <see cref="RetrieveWithMetadataAsync"/>, or <see langword="null"/> when the record does not exist.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when neither an ID nor an alternate key was specified.</exception>
+    public async Task<Models.DataverseEntityResult<T>?> RetrieveWithMetadataOrDefaultAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await RetrieveWithMetadataAsync(ct).ConfigureAwait(false);
+        }
+        catch (Models.DataverseException ex) when (ex.IsRecordNotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Builds the request <see cref="RetrieveAsync"/> would send, without sending it, so the retrieve can be queued in
     /// a batch with <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/> and its record read
     /// with <see cref="Models.BatchOperationResult.GetEntity{T}"/>. The builder is consumed.

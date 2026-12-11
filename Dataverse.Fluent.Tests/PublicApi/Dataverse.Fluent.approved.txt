@@ -215,7 +215,9 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
         public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<T?> RetrieveOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>?> RetrieveWithMetadataOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnMinimal() { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) { }
         public Dataverse.Fluent.Builders.EntityWriteBuilder<T> ReturnRepresentation<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
@@ -269,7 +271,9 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> IncludeFormattedValues(bool include = true) { }
         public System.Threading.Tasks.Task<T?> RetrieveAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<T?> RetrieveOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<Dataverse.Fluent.Models.DataverseEntityResult<T>?> RetrieveWithMetadataOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select(params string[] properties) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
         public Dataverse.Fluent.Builders.EntityReadBuilder<T> SelectAll() { }

@@ -390,6 +390,10 @@ a write builder, so each chain offers only the options that apply to it.
 var account = await client.Entity<Account>(id).Select(a => new { a.Name, a.Revenue }).RetrieveAsync();
 var byKey = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").RetrieveAsync();
 
+// Retrieve a record that may not exist: null when no record has the ID or key. A 403, a 429, a 5xx, or a 404 for a table
+// that does not exist still throws.
+var maybe = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").RetrieveOrDefaultAsync();
+
 // Retrieve with the ETag and formatted values
 var result = await client.Entity<Account>(id).IncludeFormattedValues().RetrieveWithMetadataAsync();
 
@@ -623,8 +627,9 @@ List<Team> t = result[teams].GetEntities<Team>();
   or `StreamAsync()`. A FetchXML query that `ExecuteAsync()` pages through returns its first page only.
 - **A record that may be missing.** A retrieve of a record that does not exist is a failed operation (404), as it is
   an exception from `RetrieveAsync()`, and without `ContinueOnError()` the batch stops there. Add `ContinueOnError()`
-  and check `result[account].IsSuccess` before reading it; `GetEntity<T>()` and `GetEntities<T>()` throw the
-  operation's `DataverseException` when it failed.
+  and check `result[account].IsSuccess` before reading it, or `result[account].Error?.IsRecordNotFound` to tell a missing
+  record from another failure; `GetEntity<T>()` and `GetEntities<T>()` throw the operation's `DataverseException` when
+  it failed.
 - **Aggregates.** `FetchBuilder<T>.ToRequest<TResult>()` builds a query whose rows are another type; read them with
   `GetEntities<TResult>()`.
 - **Long URLs.** A URL travels in the batch's body, so a query too long for a direct request works here, up to about
