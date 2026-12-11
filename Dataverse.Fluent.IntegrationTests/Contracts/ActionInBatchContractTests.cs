@@ -73,7 +73,10 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
         };
 
     // The request SalesClient.CloseIncident builds.
-    private static DataverseRequest CloseIncident(Guid caseId)
+    private static DataverseRequest CloseIncident(Guid caseId) => CloseIncidentBoundTo($"/incidents({caseId})");
+
+    // The same request with the case named by any bind value: a path, or a Content-ID reference ($1).
+    private static DataverseRequest CloseIncidentBoundTo(string bind)
         => new(HttpMethod.Post, "CloseIncident")
         {
             Payload = new JsonObject
@@ -81,7 +84,7 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
                 ["IncidentResolution"] = new JsonObject
                 {
                     ["subject"] = "Resolved by the contract test",
-                    ["incidentid@odata.bind"] = $"/incidents({caseId})"
+                    ["incidentid@odata.bind"] = bind
                 },
                 ["Status"] = ProblemSolved
             }
@@ -266,6 +269,52 @@ public class ActionInBatchContractTests : IClassFixture<DataverseTestFixture>, I
             ? ValueTask.CompletedTask
             : ValueTask.FromException(new InvalidOperationException(
                 $"The cleanup left, or may have left, {_left.Count} records in the environment:\n" + string.Join("\n", _left)));
+    }
+
+    // Checked 2026-12-10: passed (#376). Dataverse resolves a Content-ID reference in the parameter of an action: the case is
+    // created by the first operation of the changeset, CloseIncident's resolution binds it as "$1", both operations
+    // succeed (204) and the case ends up resolved (statecode 1, statuscode 5). The outcome is also written to the test output.
+    // Earlier finding (unrelated shape): "@odata.id": "$1" in the record parameter of an unbound action was a 404, 0x80060888.
+    [Fact]
+    public async Task AnUnboundAction_WithAParameterBoundToACaseCreatedEarlierInTheChangeset_IsResolved()
+    {
+        ContractTest.RequireOptIn();
+        var ct = TestContext.Current.CancellationToken;
+        var client = _fixture.Client;
+        var title = Name("created");
+        Guid? accountId = null;
+
+        try
+        {
+            accountId = await CreateAsync("accounts", new JsonObject { ["name"] = Name("customer") }, ct);
+
+            var result = await client.Batch()
+                .Add(new DataverseRequest(HttpMethod.Post, "incidents")
+                {
+                    Payload = new JsonObject { ["title"] = title, ["customerid_account@odata.bind"] = $"/accounts({accountId.Value})" }
+                }, out var created)
+                .Add(CloseIncidentBoundTo(created.Token))
+                .ExecuteAsync(ct);
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"Create then CloseIncident bound to {created.Token}: {Describe(result)}");
+            var cases = await FindAsync("incidents", "incidentid", $"title eq '{title}'", $"The case titled '{title}'");
+            foreach (var found in cases.Where(c => c.Id is not null))
+            {
+                var read = await ReadCaseAsync(found.Id!.Value, ct);
+                TestContext.Current.TestOutputHelper?.WriteLine($"The case afterwards: statecode {(int?)read["statecode"]}, statuscode {(int?)read["statuscode"]}");
+            }
+
+            Assert.True(result.AllSucceeded, Describe(result));
+            var resolved = await ReadCaseAsync(Assert.Single(cases).Id!.Value, ct);
+            Assert.Equal(Resolved, (int?)resolved["statecode"]);
+            Assert.Equal(ProblemSolved, (int?)resolved["statuscode"]);
+        }
+        finally
+        {
+            foreach (var found in await FindAsync("incidents", "incidentid", $"title eq '{title}'", $"The case titled '{title}'"))
+                await DeleteCaseAsync(found.Id);
+            await DeleteAsync(("accounts", accountId));
+        }
     }
 
     [Fact]

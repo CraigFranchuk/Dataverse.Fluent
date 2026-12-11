@@ -253,6 +253,7 @@ public class BatchOperationResult
 /// As a reference to a created record it is only valid within the same changeset and only for operations added before
 /// the referencing operation. As a handle to a result it is valid for the batch it came from.
 /// </remarks>
+[System.Text.Json.Serialization.JsonConverter(typeof(BatchReferenceJsonConverter))]
 public readonly struct BatchReference
 {
     /// <summary>
@@ -271,6 +272,33 @@ public readonly struct BatchReference
     /// Returns the OData reference token (e.g. <c>$1</c>).
     /// </summary>
     public override string ToString() => Token;
+}
+
+// Writes a reference as its token ("$1"), so a property of a request model that names a record an earlier operation of
+// the changeset creates can be a BatchReference: [JsonPropertyName("incidentid@odata.bind")] on one writes the bind.
+internal sealed class BatchReferenceJsonConverter : System.Text.Json.Serialization.JsonConverter<BatchReference>
+{
+    public override BatchReference Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var token = reader.GetString();
+        return token is { Length: > 1 } && token[0] == '$'
+            && int.TryParse(token.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var contentId)
+            && contentId > 0
+            ? new BatchReference(contentId)
+            : throw new JsonException($"'{token}' is not a batch reference such as $1.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, BatchReference value, JsonSerializerOptions options)
+    {
+        ThrowIfNotAReference(value);
+        writer.WriteStringValue(value.Token);
+    }
+
+    private static void ThrowIfNotAReference(BatchReference value)
+    {
+        if (value.ContentId <= 0)
+            throw new JsonException("The reference is not one a batch returned. Use the reference from BatchBuilder.Add(request, out reference) or AddCreate(entity, out reference).");
+    }
 }
 
 /// <summary>
