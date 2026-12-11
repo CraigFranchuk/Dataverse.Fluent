@@ -323,6 +323,14 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetFromExcept(T entity, NullValues nulls, params Expression<Func<T, object?>>[] exclude)
         => Write.SetFromExcept(entity, nulls, exclude);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.WithRelated{TRelated}(Expression{Func{T, IEnumerable{TRelated}?}}, IEnumerable{EntityWriteBuilder{TRelated}})"/>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, IEnumerable<EntityWriteBuilder<TRelated>> related)
+        => Write.WithRelated(navigation, related);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.WithRelated{TRelated}(string, IEnumerable{EntityWriteBuilder{TRelated}})"/>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(string navigationProperty, IEnumerable<EntityWriteBuilder<TRelated>> related)
+        => Write.WithRelated(navigationProperty, related);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.ReturnRepresentation(bool)"/>
     public EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) => Write.ReturnRepresentation(returnIt);
 
