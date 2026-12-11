@@ -8,6 +8,11 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `RetrieveOrDefaultAsync()` and `RetrieveWithMetadataOrDefaultAsync()` on `EntityBuilder<T>` and `EntityReadBuilder<T>`
+  return `null` when no record has the ID or alternate key, instead of throwing. Only the 404 that says the record does not
+  exist counts (`DataverseException.IsRecordNotFound`, the rule `DeleteAsync` uses); a 403, a 429, a 5xx and a 404 for a
+  table that does not exist throw as `RetrieveAsync()` does (checked 2026-12-10). A `GetEntityOrDefault<T>()` for a retrieve in a batch is not
+  part of this. (#378)
 - `DataverseException.IsRecordNotFound` is true for a 404 that says a record does not exist (`0x80040217` for an ID,
   `0x80060891` for an alternate key), and false for any other 404, such as a table that does not exist (`0x80060888`).
   The codes are public as `DataverseErrorCodes`. `DeleteAsync` uses the same rule. A write that binds a lookup to an ID

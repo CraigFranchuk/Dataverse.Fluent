@@ -38,7 +38,8 @@ public class BuilderReuseTests
     [
         "Query.GetListAsync", "Query.GetPagedAsync", "Query.GetAllAsync", "Query.StreamAsync",
         "Query.CountAsync", "Query.GetListWithCountAsync",
-        "Entity.RetrieveAsync", "Entity.RetrieveWithMetadataAsync", "Entity.CreateAsync",
+        "Entity.RetrieveAsync", "Entity.RetrieveWithMetadataAsync", "Entity.RetrieveOrDefaultAsync",
+        "Entity.RetrieveWithMetadataOrDefaultAsync", "Entity.CreateAsync",
         "Entity.UpdateAsync", "Entity.UpsertAsync", "Entity.DeleteAsync",
         "Aggregate.GetListAsync", "Batch.ExecuteAsync", "DeepInsert.ExecuteAsync",
         "Annotation.CreateAsync", "Annotation.UpdateAsync", "Annotation.DeleteAsync",
@@ -62,6 +63,8 @@ public class BuilderReuseTests
             case "Query.GetListWithCountAsync": { var b = client.Query<TestAccount>(); return () => b.GetListWithCountAsync(); }
             case "Entity.RetrieveAsync": { var b = client.Entity<TestAccount>(id); return () => b.RetrieveAsync(); }
             case "Entity.RetrieveWithMetadataAsync": { var b = client.Entity<TestAccount>(id); return () => b.RetrieveWithMetadataAsync(); }
+            case "Entity.RetrieveOrDefaultAsync": { var b = client.Entity<TestAccount>(id); return () => b.RetrieveOrDefaultAsync(); }
+            case "Entity.RetrieveWithMetadataOrDefaultAsync": { var b = client.Entity<TestAccount>(id); return () => b.RetrieveWithMetadataOrDefaultAsync(); }
             case "Entity.CreateAsync": { var b = client.Entity<TestAccount>().Set("name", "x"); return () => b.CreateAsync(); }
             case "Entity.UpdateAsync": { var b = client.Entity<TestAccount>(id).Set("name", "x"); return () => b.UpdateAsync(); }
             case "Entity.UpsertAsync": { var b = client.Entity<TestAccount>(id).Set("name", "x"); return () => b.UpsertAsync(); }
@@ -158,7 +161,7 @@ public class BuilderReuseTests
     public static TheoryData<string> ValidatedTerminals =>
     [
         "Entity.CreateAsync", "Entity.UpdateAsync", "Entity.UpsertAsync", "Entity.DeleteAsync", "Entity.RetrieveAsync",
-        "Entity.ToCreateRequest", "Entity.ToUpdateRequest", "Entity.ToUpsertRequest", "Entity.ToDeleteRequest",
+        "Entity.RetrieveOrDefaultAsync", "Entity.RetrieveWithMetadataOrDefaultAsync", "Entity.ToCreateRequest", "Entity.ToUpdateRequest", "Entity.ToUpsertRequest", "Entity.ToDeleteRequest",
         "Associate.AssociateAsync", "Associate.AssociateAsync (target key)", "Associate.DisassociateAsync",
         "Annotation.CreateAsync", "Annotation.UpdateAsync", "Annotation.DeleteAsync", "Annotation.RetrieveAsync",
         "Annotation.DownloadFileAsync",
@@ -188,6 +191,8 @@ public class BuilderReuseTests
             }
             case "Entity.DeleteAsync": { var b = client.Entity<TestAccount>(); return (() => b.DeleteAsync(), () => b.WithId(id), () => b.DeleteAsync()); }
             case "Entity.RetrieveAsync": { var b = client.Entity<TestAccount>(); return (() => b.RetrieveAsync(), () => b.WithId(id), () => b.RetrieveAsync()); }
+            case "Entity.RetrieveOrDefaultAsync": { var b = client.Entity<TestAccount>(); return (() => b.RetrieveOrDefaultAsync(), () => b.WithId(id), () => b.RetrieveOrDefaultAsync()); }
+            case "Entity.RetrieveWithMetadataOrDefaultAsync": { var b = client.Entity<TestAccount>(); return (() => b.RetrieveWithMetadataOrDefaultAsync(), () => b.WithId(id), () => b.RetrieveWithMetadataOrDefaultAsync()); }
             case "Entity.ToCreateRequest":
             {
                 var b = client.Entity<TestAccount>(id).Set("name", "x");
