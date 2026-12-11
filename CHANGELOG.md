@@ -8,6 +8,10 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 
 ### Dataverse.Fluent
 
+- `FirstOrDefaultAsync()` and `SingleOrDefaultAsync()` on `QueryBuilder<T>` and `FetchBuilder<T>` read one row. The first sends
+  `$top=1` (`top="1"` in FetchXML) and returns the row or `null`; the second sends a top of 2, returns the row or `null`, and
+  throws `InvalidOperationException` when two rows come back. Both throw, before anything is sent, after `Top` or `PageSize`
+  (`Page` on a FetchXML query) and, on `FetchBuilder<T>`, for an aggregate. In a batch, `Top(1).ToRequest()` is unchanged. Checked 2026-12-10. (#377)
 - `RetrieveOrDefaultAsync()` and `RetrieveWithMetadataOrDefaultAsync()` on `EntityBuilder<T>` and `EntityReadBuilder<T>`
   return `null` when no record has the ID or alternate key, instead of throwing. Only the 404 that says the record does not
   exist counts (`DataverseException.IsRecordNotFound`, the rule `DeleteAsync` uses); a 403, a 429, a 5xx and a 404 for a

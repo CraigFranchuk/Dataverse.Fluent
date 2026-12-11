@@ -37,6 +37,7 @@ public class BuilderReuseTests
     public static TheoryData<string> Terminals =>
     [
         "Query.GetListAsync", "Query.GetPagedAsync", "Query.GetAllAsync", "Query.StreamAsync",
+        "Query.FirstOrDefaultAsync", "Query.SingleOrDefaultAsync", "Fetch.FirstOrDefaultAsync", "Fetch.SingleOrDefaultAsync",
         "Query.CountAsync", "Query.GetListWithCountAsync",
         "Entity.RetrieveAsync", "Entity.RetrieveWithMetadataAsync", "Entity.RetrieveOrDefaultAsync",
         "Entity.RetrieveWithMetadataOrDefaultAsync", "Entity.CreateAsync",
@@ -57,6 +58,10 @@ public class BuilderReuseTests
         {
             case "Query.GetListAsync": { var b = client.Query<TestAccount>(); return () => b.GetListAsync(); }
             case "Query.GetPagedAsync": { var b = client.Query<TestAccount>(); return () => b.GetPagedAsync(); }
+            case "Query.FirstOrDefaultAsync": { var b = client.Query<TestAccount>(); return () => b.FirstOrDefaultAsync(); }
+            case "Query.SingleOrDefaultAsync": { var b = client.Query<TestAccount>(); return () => b.SingleOrDefaultAsync(); }
+            case "Fetch.FirstOrDefaultAsync": { var b = client.FetchBuilder<TestAccount>(); return () => b.FirstOrDefaultAsync(); }
+            case "Fetch.SingleOrDefaultAsync": { var b = client.FetchBuilder<TestAccount>(); return () => b.SingleOrDefaultAsync(); }
             case "Query.GetAllAsync": { var b = client.Query<TestAccount>(); return () => b.GetAllAsync(); }
             case "Query.StreamAsync": { var b = client.Query<TestAccount>(); return () => Drain(b.StreamAsync()); }
             case "Query.CountAsync": { var b = client.Query<TestAccount>(); return () => b.CountAsync(); }

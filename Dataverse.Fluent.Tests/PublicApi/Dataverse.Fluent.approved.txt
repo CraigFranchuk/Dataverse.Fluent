@@ -351,12 +351,14 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.FetchBuilder<T> Distinct(bool enabled = true) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> ExecuteAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>> ExecuteAsync<TResult>(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<T?> FirstOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string alias) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> GroupBy<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, Dataverse.Fluent.Builders.FetchDateGrouping dateGrouping, string alias) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Max<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Min<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> NoLock(bool enabled = true) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Page(int page, int pageSize) { }
+        public System.Threading.Tasks.Task<T?> SingleOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public System.Collections.Generic.IAsyncEnumerable<T> StreamAsync(System.Threading.CancellationToken ct = default) { }
         public System.Collections.Generic.IAsyncEnumerable<TResult> StreamAsync<TResult>(System.Threading.CancellationToken ct = default) { }
         public Dataverse.Fluent.Builders.FetchBuilder<T> Sum<TProperty>(System.Linq.Expressions.Expression<System.Func<T, TProperty>> selector, string? alias = null) { }
@@ -420,6 +422,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TRelated>?>> navigation, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(System.Linq.Expressions.Expression<System.Func<T, TRelated?>> navigation, System.Action<Dataverse.Fluent.Builders.ExpandBuilder<TRelated>>? configure = null) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Expand<TRelated>(string navigationProperty, System.Action<Dataverse.Fluent.Builders.CollectionExpandBuilder<TRelated>>? configure = null) { }
+        public System.Threading.Tasks.Task<T?> FirstOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetAllAsync(int pageSize = 5000, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<T>> GetListAsync(System.Threading.CancellationToken ct = default) { }
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
@@ -436,6 +439,7 @@ namespace Dataverse.Fluent.Builders
         public Dataverse.Fluent.Builders.QueryBuilder<T> Select(params string[] properties) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> Select<TProjection>(System.Linq.Expressions.Expression<System.Func<T, TProjection>> selector) { }
         public Dataverse.Fluent.Builders.QueryBuilder<T> SelectAll() { }
+        public System.Threading.Tasks.Task<T?> SingleOrDefaultAsync(System.Threading.CancellationToken ct = default) { }
         [System.Obsolete("Dataverse does not support $skip. Page with PageSize() and GetPagedAsync()/GetNex" +
             "tPageAsync(), or use StreamAsync().", true)]
         public Dataverse.Fluent.Builders.QueryBuilder<T> Skip(int skip) { }
