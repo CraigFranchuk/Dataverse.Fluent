@@ -107,7 +107,7 @@ await client.Entity<Account>()
     .CreateAsync();
 ```
 
-`SetLookup(x => x.Lookup, id)` says the lookup must name a record, so it throws `ArgumentException` for `Guid.Empty`
+`SetLookup(x => x.Lookup, id)` says the lookup must name a record, so it throws `EmptyRecordIdException` for `Guid.Empty`
 where `Set` would clear the lookup: an empty ID is usually a bug upstream, such as a lookup that found nothing. It
 throws for a polymorphic lookup too, which does not say which table the ID is in: name it with
 `SetLookup(x => x.Lookup, entitySet, id)`, or use `Set` with a `DataverseReference`.
@@ -115,7 +115,7 @@ throws for a polymorphic lookup too, which does not say which table the ID is in
 | Call | With `Guid.Empty` |
 |------|-------------------|
 | `Set(x => x.Lookup, Guid.Empty)` | Clears the lookup (`"navigation@odata.bind": null`) |
-| `SetLookup(x => x.Lookup, Guid.Empty)` | Throws `ArgumentException` |
+| `SetLookup(x => x.Lookup, Guid.Empty)` | Throws `EmptyRecordIdException` |
 | `SetFrom(entity)` | Leaves an empty lookup out |
 | `SetFrom(entity, NullValues.Send)` | Clears it |
 
@@ -123,6 +123,33 @@ The forms that name the entity set (`SetLookup(field, entitySet, id)`, `SetLooku
 `Guid.Empty` the same way, and `SetLookupByAlternateKey` and `SetLookupByAlternateKeys` reject a key value that is `null`,
 an empty string or `Guid.Empty`: such a value names no record. Whitespace is a value, and so are `0` and `false`. To clear a
 lookup, set it to `null` with `Set`.
+
+### Catching an empty ID
+
+An empty ID is bad data, not a mistake in the calling code, so a write that is given one throws
+`EmptyRecordIdException`, which can be caught on its own while a coding error (a property that is not a lookup, a null
+argument) still escapes as the `ArgumentException` it is. It derives from `ArgumentException`, so a `catch` of that type
+keeps working. `Lookup` names the lookup that was given the ID (the property name for a call that takes
+`x => x.Lookup`, the lookup field for a call that takes a name), and is `null` when the ID was a record's own ID
+(`Entity<T>(id)`, `WithId`, `Associate().From(...)`, a batch's `AddUpdate(id, ...)`) or the ID of a `DataverseReference`.
+It is thrown before anything is sent, and the builder is left unchanged.
+
+```csharp
+try
+{
+    batch.Add(client.Entity<Case>()
+        .SetLookup(x => x.Customer, source.CustomerId)
+        .SetLookup(x => x.ParentCase, source.CaseId)
+        .ToCreateRequest(), out var created);
+}
+catch (EmptyRecordIdException ex)
+{
+    // "The ID for lookup 'Customer' is Guid.Empty, which addresses no record. ..."
+    failures.Add((source, ex.Lookup));
+}
+```
+
+A key value that is `null` or empty in `SetLookupByAlternateKey` is still a plain `ArgumentException`.
 
 ## By Alternate Key (String-Based)
 

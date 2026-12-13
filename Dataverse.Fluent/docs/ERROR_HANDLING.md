@@ -99,6 +99,20 @@ var exception = DataverseException.FromErrorContent(json, HttpStatusCode.NotFoun
 `Dataverse.Fluent.Testing` package, a route does it for you:
 `fake.OnGet("accounts(*)").RespondWithError(HttpStatusCode.NotFound, "0x80040217", "Record not found")`.
 
+## Empty IDs
+
+A write that is given `Guid.Empty` as a record's ID, or as the record a lookup binds to, throws
+`EmptyRecordIdException` before anything is sent. It is bad data rather than a mistake in the calling code, so it can be
+caught on its own; it derives from `ArgumentException`. `Lookup` names the lookup that was given the ID, and is `null`
+for a record's own ID. See [Lookup References](LOOKUP_REFERENCES.md#catching-an-empty-id).
+
+```csharp
+catch (EmptyRecordIdException ex)
+{
+    failures.Add((row, ex.Lookup));
+}
+```
+
 ## Network failures
 
 A failure that never reaches Dataverse, such as a DNS error or a refused connection, is retried by the resilience

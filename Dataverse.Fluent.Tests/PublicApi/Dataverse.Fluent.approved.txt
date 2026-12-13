@@ -902,6 +902,10 @@ namespace Dataverse.Fluent.Models
         [System.Text.Json.Serialization.JsonPropertyName("value")]
         public System.Collections.Generic.List<T> Value { get; set; }
     }
+    public class EmptyRecordIdException : System.ArgumentException
+    {
+        public string? Lookup { get; }
+    }
     public class EntityReference
     {
         public EntityReference() { }

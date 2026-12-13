@@ -1,4 +1,5 @@
 using Dataverse.Fluent.Builders;
+using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Tests.Builders;
 
@@ -40,7 +41,7 @@ public class EmptyRecordIdTests
     [MemberData(nameof(Calls))]
     public void AnEmptyId_Throws_NamingTheParameter(string site, string parameter, Action<DataverseClient> call)
     {
-        var ex = Assert.Throws<ArgumentException>(() => call(Client()));
+        var ex = Assert.Throws<EmptyRecordIdException>(() => call(Client()));
 
         Assert.Equal(parameter, ex.ParamName);
         Assert.Contains("Guid.Empty", ex.Message);
