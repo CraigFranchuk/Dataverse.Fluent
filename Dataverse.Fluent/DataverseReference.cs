@@ -33,13 +33,13 @@ public sealed record DataverseReference
     /// </summary>
     /// <param name="logicalName">The table's logical name, e.g. <c>account</c>.</param>
     /// <param name="id">The record's ID.</param>
-    /// <exception cref="ArgumentException"><paramref name="logicalName"/> is empty, or <paramref name="id"/> is
-    /// <see cref="Guid.Empty"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="logicalName"/> is empty.</exception>
+    /// <exception cref="Models.EmptyRecordIdException"><paramref name="id"/> is <see cref="Guid.Empty"/>.</exception>
     public DataverseReference(string logicalName, Guid id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(logicalName);
         if (id == Guid.Empty)
-            throw new ArgumentException("A reference needs a record ID.", nameof(id));
+            throw new Models.EmptyRecordIdException("A reference needs a record ID.", nameof(id), lookup: null);
 
         LogicalName = logicalName.ToLowerInvariant();
         Id = id;

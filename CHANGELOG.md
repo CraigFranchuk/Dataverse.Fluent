@@ -4,6 +4,21 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Dataverse.Fluent
+
+- `EmptyRecordIdException` (an `ArgumentException`) is thrown for `Guid.Empty` as a record's ID and as the record a lookup binds to,
+  in place of a plain `ArgumentException`, so a caller that expects an empty ID (a source row with no customer) can catch it
+  without also catching coding errors. Its `Lookup` property names the lookup that was given the ID (the property name for
+  `SetLookup(x => x.Customer, id)`, the lookup field for `SetLookup("field", set, id)`), and is `null` for a record's own ID;
+  the message now names it too: "The ID for lookup 'Customer' is Guid.Empty, which addresses no record. ...". `ParamName` is
+  unchanged. The `DataverseReference` constructor throws it for an empty ID. A null or empty alternate key value, and a bulk
+  write's record with no primary key, are still a plain `ArgumentException`. (#401)
+- **Breaking:** only for code that tests the exact type or the text: `Assert.Throws<ArgumentException>` for an empty ID no
+  longer matches (use `EmptyRecordIdException`, or `ThrowsAny`), and the message for a lookup now names it. A `catch
+  (ArgumentException)` is unaffected. (#401)
+
 ## 2.1.0-beta.5 (2026-12-10)
 
 ### Dataverse.Fluent

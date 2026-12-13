@@ -10,8 +10,8 @@ namespace Dataverse.Fluent.Tests.Builders;
 /// </summary>
 public class LookupByIdTests
 {
-    private const string EmptyIdMessage =
-        "The related record ID is Guid.Empty, which addresses no record. Pass the ID of the record to bind, or clear the lookup with ";
+    private static string EmptyIdMessage(string lookup, string clearWith) =>
+        $"The ID for lookup '{lookup}' is Guid.Empty, which addresses no record. Pass the ID of the record to bind, or clear the lookup with {clearWith}.";
 
     private static readonly Guid AccountId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid TeamId = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -147,10 +147,11 @@ public class LookupByIdTests
     {
         var entity = Client().Entity<LookupContact>();
 
-        var ex = Assert.Throws<ArgumentException>(() => entity.SetLookup(c => c.Employer, Guid.Empty));
+        var ex = Assert.Throws<EmptyRecordIdException>(() => entity.SetLookup(c => c.Employer, Guid.Empty));
 
         Assert.Equal("relatedEntityId", ex.ParamName);
-        Assert.Equal(EmptyIdMessage + "Set(x => x.Lookup, null). (Parameter 'relatedEntityId')", ex.Message);
+        Assert.Equal("Employer", ex.Lookup);
+        Assert.Equal(EmptyIdMessage("Employer", "Set(x => x.Employer, null)") + " (Parameter 'relatedEntityId')", ex.Message);
     }
 
     [Fact]
@@ -158,15 +159,18 @@ public class LookupByIdTests
     {
         var entity = Client().Entity<LookupContact>();
 
-        var typed = Assert.Throws<ArgumentException>(() => entity.SetLookup(c => c.Employer, "accounts", Guid.Empty));
-        var polymorphic = Assert.Throws<ArgumentException>(() => entity.SetLookup(c => c.Customer, "accounts", Guid.Empty));
-        var named = Assert.Throws<ArgumentException>(() => entity.SetLookup("lookup", "accounts", Guid.Empty));
+        var typed = Assert.Throws<EmptyRecordIdException>(() => entity.SetLookup(c => c.Employer, "accounts", Guid.Empty));
+        var polymorphic = Assert.Throws<EmptyRecordIdException>(() => entity.SetLookup(c => c.Customer, "accounts", Guid.Empty));
+        var named = Assert.Throws<EmptyRecordIdException>(() => entity.SetLookup("lookup", "accounts", Guid.Empty));
 
         Assert.Equal("relatedEntityId", typed.ParamName);
-        Assert.Equal(EmptyIdMessage + "Set(x => x.Lookup, null). (Parameter 'relatedEntityId')", typed.Message);
-        Assert.Equal(EmptyIdMessage + "Set(x => x.Lookup, null). (Parameter 'relatedEntityId')", polymorphic.Message);
+        Assert.Equal("Employer", typed.Lookup);
+        Assert.Equal(EmptyIdMessage("Employer", "Set(x => x.Employer, null)") + " (Parameter 'relatedEntityId')", typed.Message);
+        Assert.Equal("Customer", polymorphic.Lookup);
+        Assert.Equal(EmptyIdMessage("Customer", "Set(x => x.Customer, null)") + " (Parameter 'relatedEntityId')", polymorphic.Message);
         Assert.Equal("relatedEntityId", named.ParamName);
-        Assert.Equal(EmptyIdMessage + "Set(\"lookup@odata.bind\", null). (Parameter 'relatedEntityId')", named.Message);
+        Assert.Equal("lookup", named.Lookup);
+        Assert.Equal(EmptyIdMessage("lookup", "Set(\"lookup@odata.bind\", null)") + " (Parameter 'relatedEntityId')", named.Message);
     }
 
     [Fact]
@@ -179,12 +183,12 @@ public class LookupByIdTests
         var key = new Dictionary<string, object> { ["accountnumber"] = "" };
 
         // The polymorphic lookup's earlier bind is not dropped by a call that goes on to throw.
-        Assert.Throws<ArgumentException>(() => write.SetLookup(c => c.Customer, "contacts", Guid.Empty));
-        Assert.Throws<ArgumentException>(() => write.SetLookup(c => c.Customer, Guid.Empty));
+        Assert.Throws<EmptyRecordIdException>(() => write.SetLookup(c => c.Customer, "contacts", Guid.Empty));
+        Assert.Throws<EmptyRecordIdException>(() => write.SetLookup(c => c.Customer, Guid.Empty));
         Assert.Throws<ArgumentException>(() => write.SetLookup(c => c.Customer, TeamId));
         Assert.Throws<ArgumentException>(() => write.SetLookupByAlternateKey(c => c.Customer, (LookupAccount a) => a.AccountNumber, null));
         Assert.Throws<ArgumentException>(() => write.SetLookupByAlternateKeys(c => c.Customer, key));
-        Assert.Throws<ArgumentException>(() => write.SetLookup(c => c.Employer, Guid.Empty));
+        Assert.Throws<EmptyRecordIdException>(() => write.SetLookup(c => c.Employer, Guid.Empty));
 
         var contact = Guid.NewGuid();
         var payload = write.SetLookup("new_EmployerId", "accounts", contact).ToCreateRequest().Payload!;

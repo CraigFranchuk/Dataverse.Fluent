@@ -228,15 +228,16 @@ public sealed class EntityWriteBuilder<T>
     ///     .CreateAsync();
     /// </code>
     /// </example>
-    /// <exception cref="ArgumentException"><paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>, which addresses
-    /// no record. Clear a lookup with <c>Set("{lookupField}@odata.bind", null)</c>.</exception>
+    /// <exception cref="Models.EmptyRecordIdException"><paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>, which
+    /// addresses no record; <see cref="Models.EmptyRecordIdException.Lookup"/> is <paramref name="lookupField"/>. Clear a lookup
+    /// with <c>Set("{lookupField}@odata.bind", null)</c>.</exception>
     public EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, Guid relatedEntityId)
     {
         if (string.IsNullOrWhiteSpace(lookupField))
             throw new ArgumentNullException(nameof(lookupField));
         if (string.IsNullOrWhiteSpace(relatedEntitySet))
             throw new ArgumentNullException(nameof(relatedEntitySet));
-        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), $"Set(\"{lookupField}@odata.bind\", null)");
+        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), lookupField, $"Set(\"{lookupField}@odata.bind\", null)");
 
         var bindingValue = $"/{relatedEntitySet}({relatedEntityId})";
         return Set($"{lookupField}@odata.bind", bindingValue);
@@ -259,19 +260,21 @@ public sealed class EntityWriteBuilder<T>
     /// whose entity set is <paramref name="relatedEntitySet"/>.
     /// </remarks>
     /// <exception cref="ArgumentException">The property is not mapped with <see cref="DataverseLookupAttribute"/>, or
-    /// it is a polymorphic lookup and <paramref name="relatedEntitySet"/> is not the entity set of one of its targets;
-    /// or <paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>, which addresses no record (clear a lookup with
-    /// <c>Set(x =&gt; x.Lookup, null)</c>).</exception>
+    /// it is a polymorphic lookup and <paramref name="relatedEntitySet"/> is not the entity set of one of its targets.</exception>
+    /// <exception cref="Models.EmptyRecordIdException"><paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>, which
+    /// addresses no record (clear a lookup with <c>Set(x =&gt; x.Lookup, null)</c>); <see cref="Models.EmptyRecordIdException.Lookup"/>
+    /// is the property's name.</exception>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
     {
         ArgumentNullException.ThrowIfNull(lookup);
         if (string.IsNullOrWhiteSpace(relatedEntitySet))
             throw new ArgumentNullException(nameof(relatedEntitySet));
 
-        // Before the polymorphic branch drops the lookup's earlier value: a call that throws changes nothing.
-        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), "Set(x => x.Lookup, null)");
-
         var property = Expressions.MemberPathExtractor.GetProperty(lookup);
+
+        // Before the polymorphic branch drops the lookup's earlier value: a call that throws changes nothing.
+        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), property.Name, $"Set(x => x.{property.Name}, null)");
+
         var member = EntityTypeMetadata.For(typeof(T)).Find(property);
         var name = $"{typeof(T).Name}.{property.Name}";
 
@@ -307,7 +310,7 @@ public sealed class EntityWriteBuilder<T>
     /// </summary>
     /// <typeparam name="TProperty">The type of the lookup property</typeparam>
     /// <param name="lookup">Expression pointing to the lookup property (e.g., x => x.PrimaryContact)</param>
-    /// <param name="relatedEntityId">The ID of the record to bind; <see cref="Guid.Empty"/> is an error.</param>
+    /// <param name="relatedEntityId">The ID of the record to bind; <see cref="Guid.Empty"/> throws <see cref="Models.EmptyRecordIdException"/>.</param>
     /// <returns>Current EntityWriteBuilder instance for chaining</returns>
     /// <remarks>
     /// Unlike <c>Set(x => x.Lookup, id)</c>, which sets or clears (<see cref="Guid.Empty"/> and null clear the lookup),
@@ -320,18 +323,21 @@ public sealed class EntityWriteBuilder<T>
     /// await client.Entity&lt;Account&gt;().Set(a =&gt; a.Name, "Contoso").SetLookup(a =&gt; a.PrimaryContact, contactId).CreateAsync();
     /// </code>
     /// </example>
-    /// <exception cref="ArgumentException"><paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>; the property is a
-    /// polymorphic lookup (<see cref="DataverseReference"/>), which does not say which table the ID is in: name it with
-    /// <c>SetLookup(lookup, relatedEntitySet, id)</c> or use <c>Set</c> with a <see cref="DataverseReference"/>; or the
-    /// property is not mapped with <see cref="DataverseLookupAttribute"/>.</exception>
+    /// <exception cref="Models.EmptyRecordIdException"><paramref name="relatedEntityId"/> is <see cref="Guid.Empty"/>;
+    /// <see cref="Models.EmptyRecordIdException.Lookup"/> is the property's name.</exception>
+    /// <exception cref="ArgumentException">The property is a polymorphic lookup (<see cref="DataverseReference"/>), which
+    /// does not say which table the ID is in: name it with <c>SetLookup(lookup, relatedEntitySet, id)</c> or use
+    /// <c>Set</c> with a <see cref="DataverseReference"/>; or the property is not mapped with
+    /// <see cref="DataverseLookupAttribute"/>.</exception>
     public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Guid relatedEntityId)
     {
         ArgumentNullException.ThrowIfNull(lookup);
 
-        // Before anything is resolved or removed: a call that throws changes nothing.
-        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), "Set(x => x.Lookup, null)");
-
         var property = Expressions.MemberPathExtractor.GetProperty(lookup);
+
+        // Before anything is resolved or removed: a call that throws changes nothing.
+        RecordId.ThrowIfEmptyLookupTarget(relatedEntityId, nameof(relatedEntityId), property.Name, $"Set(x => x.{property.Name}, null)");
+
         var member = EntityTypeMetadata.For(typeof(T)).Find(property);
         var name = $"{typeof(T).Name}.{property.Name}";
 

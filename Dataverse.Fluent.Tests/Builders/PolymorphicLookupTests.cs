@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Dataverse.Fluent.Builders;
+using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Tests.Builders;
 
@@ -38,7 +39,7 @@ public class PolymorphicLookupTests
     public void Reference_RequiresATableAndAnId()
     {
         Assert.Throws<ArgumentException>(() => new DataverseReference(" ", AccountId));
-        Assert.Throws<ArgumentException>(() => new DataverseReference("account", Guid.Empty));
+        Assert.Throws<EmptyRecordIdException>(() => new DataverseReference("account", Guid.Empty));
     }
 
     // ────────── Writing ──────────
