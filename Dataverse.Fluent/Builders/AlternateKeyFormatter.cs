@@ -109,6 +109,32 @@ internal static class AlternateKeyFormatter
         }
     }
 
+    /// <summary>
+    /// Throws when a key value used to bind a lookup is null, an empty string or <see cref="Guid.Empty"/>: it names no
+    /// record. Whitespace is a legal text key, and 0 and false are legal values, so they pass.
+    /// </summary>
+    /// <param name="keyName">The alternate key's name, for the message.</param>
+    /// <param name="value">The key value.</param>
+    /// <param name="paramName">The name of the parameter that held the value.</param>
+    /// <exception cref="ArgumentException">The value names no record.</exception>
+    internal static void ThrowIfNoKeyValue(string keyName, object? value, string paramName)
+    {
+        var what = value switch
+        {
+            null => "null",
+            string { Length: 0 } => "an empty string",
+            Guid g when g == Guid.Empty => "Guid.Empty",
+            _ => null
+        };
+
+        if (what is not null)
+        {
+            throw new ArgumentException(
+                $"The alternate key '{keyName}' has no value ({what}), which names no record. Pass the value of the key; to clear the lookup, set it to null with Set.",
+                paramName);
+        }
+    }
+
     private static string PercentEncodeReserved(string value)
     {
         // Encode '%' first so subsequently inserted escape sequences are not re-encoded.

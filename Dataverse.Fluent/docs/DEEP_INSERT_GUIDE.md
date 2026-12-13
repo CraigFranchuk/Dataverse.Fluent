@@ -90,6 +90,37 @@ if (contacts.Count > 0)
 await insert.ExecuteAsync();
 ```
 
+## From a write builder
+
+`DeepInsert(parent)` takes the parent and its children as model instances. When the record is written with the write
+builder, `WithRelated` takes the children as write builders instead: a lookup bound by alternate key or to a batch
+reference, an explicit `null`, or a column left out by a rule of the caller's all apply to each child, and the request
+can be built for a batch with `ToCreateRequest()`.
+
+```csharp
+EntityWriteBuilder<Document> DocumentWrite(DocumentInfo d) =>
+    client.Entity<Document>()
+        .Set(x => x.Name, d.Name)
+        .SetLookupByAlternateKey(x => x.Owner, (Account a) => a.ExternalId, d.OwnerKey);
+
+batch.Add(client.Entity<Case>()
+    .Set(x => x.Title, title)
+    .SetLookupByAlternateKey(x => x.Customer, (Account a) => a.ExternalId, employerId)
+    .WithRelated(x => x.Documents, documents.Select(DocumentWrite))
+    .ToCreateRequest(), out var created);
+```
+
+- Each child's payload is what its builder would send for a create. The builders are read when `WithRelated` is called
+  and consumed: change a child after that and the request does not change, and the builder cannot be used again.
+- For a create only. `UpdateAsync()`, `UpsertAsync()` and their requests throw when related records were added.
+- A child addressed by an ID, an alternate key or a batch reference throws, as does one that sets `WithETag`,
+  `WithPrefer`, `ReturnRepresentation` or `ReturnMinimal`: they belong to a request the child does not have.
+- Calls add up for one navigation property, a child can have children of its own, and an empty collection adds nothing.
+- The parent cannot also write the navigation property with `Set(name, ...)` or bind it with a lookup: Dataverse rejects
+  a navigation property that both links a record and creates one.
+- A child's lookup bound to a batch reference is checked like the parent's: it must be an earlier operation of the same
+  changeset, and the request cannot be sent on its own. Whether Dataverse resolves `$n` inside a nested record is not confirmed (needs live check).
+
 ## In a batch
 
 `BatchBuilder.AddDeepInsert(parent, navigationProperty, children)` queues the same request in a changeset, with the

@@ -154,8 +154,7 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     // Reads the response as a type chosen by the caller: the builder without a request class picks it at the call.
     internal async Task<TResult?> ExecuteAsync<TResult>(CancellationToken ct)
     {
-        _guard.Use();
-        var request = BuildRequest(typeof(TResult), await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false));
+        var request = await BuildDirectRequestAsync(typeof(TResult), ct).ConfigureAwait(false);
         using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
         return await OperationResponse.ReadAsync<TResult>(response, _actionName, ct).ConfigureAwait(false);
     }
@@ -163,9 +162,21 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     // Sends the action and leaves the response unread.
     internal async Task ExecuteWithoutResponseAsync(CancellationToken ct)
     {
-        _guard.Use();
-        var request = BuildRequest(responseType: null, await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false));
+        var request = await BuildDirectRequestAsync(responseType: null, ct).ConfigureAwait(false);
         using var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+    }
+
+    // The request for a send of the action on its own. A parameter bound to a batch reference ($1) is refused: Dataverse
+    // resolves it only inside the changeset of the operation it refers to (checked 2026-12-10, CloseIncident), so a
+    // request sent alone would carry the text. A request that is refused leaves the builder usable.
+    private async Task<DataverseRequest> BuildDirectRequestAsync(Type? responseType, CancellationToken ct)
+    {
+        _guard.ThrowIfUsed();
+        var records = await RecordParameters.WriteAllAsync(_client, _records, ct).ConfigureAwait(false);
+        var request = BuildRequest(responseType, records);
+        BatchReferenceBinds.ThrowIfSentDirectly(request.Payload, "ToRequestAsync");
+        _guard.Use();
+        return request;
     }
 
     /// <summary>
@@ -173,8 +184,16 @@ public sealed class ActionBuilder<TRequest, TResponse> where TRequest : class
     /// queued in a batch with <see cref="BatchBuilder.Add(DataverseRequest)"/>. The builder is consumed.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A record parameter is written with its table's primary key column, which is read from the environment's
     /// metadata the first time the table is used; that is why this method is asynchronous.
+    /// </para>
+    /// <para>
+    /// A record in a parameter can be bound to a record an earlier operation of the same changeset creates, with a
+    /// <see cref="Models.BatchReference"/> written as <c>"x@odata.bind": "$1"</c> (checked 2026-12-10, CloseIncident). Add the
+    /// request to that changeset: <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/> checks the
+    /// reference, and <see cref="ExecuteAsync"/> refuses to send it alone.
+    /// </para>
     /// </remarks>
     /// <param name="ct">Optional cancellation token</param>
     /// <exception cref="InvalidOperationException">A record parameter names a table the environment does not have.</exception>

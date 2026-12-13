@@ -11,6 +11,22 @@ public class FakeDataverseTransportTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // ────────── A record that does not exist (#378) ──────────
+
+    [Fact]
+    public async Task ARetrieveOrDefault_OfARecordTheFakeAnswersNotFound_IsNull_AndAnyOtherErrorThrows()
+    {
+        var fake = new FakeDataverseTransport();
+        fake.OnGet("accounts(*)").RespondWithError(HttpStatusCode.NotFound, "0x80040217", "Account With Id = 1 Does Not Exist");
+        fake.OnGet("contacts(*)").RespondWithError(HttpStatusCode.Forbidden, "0x80040220");
+        var client = fake.CreateClient();
+
+        Assert.Null(await client.Entity<Account>(AccountId).RetrieveOrDefaultAsync(Ct));
+        Assert.Null(await client.Entity<Account>(AccountId).RetrieveWithMetadataOrDefaultAsync(Ct));
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => client.Entity<Contact>(ContactId).RetrieveOrDefaultAsync(Ct));
+        Assert.Equal(HttpStatusCode.Forbidden, ex.StatusCode);
+    }
+
     // ────────── Routing ──────────
 
     [Fact]

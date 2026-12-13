@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Description>Dynamics 365 Sales models (leads, opportunities, quotes, orders, invoices, products) and typed actions (QualifyLead, WinOpportunity, ConvertQuoteToSalesOrder, CloseIncident, ...) for Dataverse.Fluent.</Description>
+    <Description>Dynamics 365 Sales models (leads, opportunities, quotes, orders, invoices, products, cases) and typed actions (QualifyLead, WinOpportunity, ConvertQuoteToSalesOrder, CloseIncident, ...) for Dataverse.Fluent.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <PackageTags>dynamics;crm;sales;fluent;dataverse;d365;powerplatform;dynamics365</PackageTags>
+    <PackageTags>dynamics;crm;sales;customerservice;case;incident;fluent;dataverse;d365;powerplatform;dynamics365</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 

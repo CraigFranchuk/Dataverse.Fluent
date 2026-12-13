@@ -45,7 +45,8 @@ public sealed class FetchQueryExecutor<T>
         {
             NoLock = _options.NoLock,
             IncludeFormattedValues = _options.IncludeFormattedValues,
-            MaxPageSize = _options.MaxPageSize
+            MaxPageSize = _options.MaxPageSize,
+            EntitySet = _options.EntitySet
         };
         configure(options);
         

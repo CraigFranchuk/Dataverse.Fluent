@@ -72,7 +72,7 @@ public class NonColumnSelectionTests
     {
         ["Query.Select"] = (c, s) => c.Query<NcAccount>().Select(s),
         ["Query.OrderBy"] = (c, s) => c.Query<NcAccount>().OrderBy(s),
-        ["Entity.Select"] = (c, s) => c.Entity<NcAccount>(Guid.Empty).Select(s),
+        ["Entity.Select"] = (c, s) => c.Entity<NcAccount>(Guid.NewGuid()).Select(s),
         ["Entity.ReturnRepresentation"] = (c, s) => c.Entity<NcAccount>().ReturnRepresentation(s),
         ["Expand.Select"] = (c, s) => c.Query<NcAccount>().Expand(a => a.Children, e => e.Select(s)),
         ["Expand.OrderBy"] = (c, s) => c.Query<NcAccount>().Expand(a => a.Children, e => e.OrderBy(s)),

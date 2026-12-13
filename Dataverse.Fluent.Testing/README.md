@@ -35,7 +35,16 @@ public async Task Onboarding_CreatesAContactForTheAccount()
 
 To inject the fake through dependency injection, register the client it creates:
 `services.AddSingleton<IDataverseClient>(fake.CreateClient())`. For Dynamics 365 Sales,
-`new SalesClient(fake.CreateClient())` works the same way.
+`new SalesClient(fake.CreateClient())` works the same way:
+
+```csharp
+var fake = new FakeDataverseTransport();
+var win = fake.OnPost("WinOpportunity").RespondWithNoContent();
+
+await new SalesClient(fake.CreateClient()).WinOpportunity(opportunityId, 1000m).ExecuteAsync();
+
+Assert.Equal(1000m, (decimal?)Assert.Single(win.Requests).Payload!["OpportunityClose"]!["actualrevenue"]);
+```
 
 ## Routes
 

@@ -212,9 +212,11 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                 $"'{node}' cannot be filtered: Dataverse does not support the length() function in $filter.");
         }
 
-        // A polymorphic lookup's Id (x.CustomerId.Id) filters on the lookup value, "_customerid_value".
+        // A polymorphic lookup's Id (x.CustomerId.Id) filters on the lookup value, "_customerid_value". Through a
+        // related record (x.ParentCase.CustomerId.Id) the path ends at that value too: "parentcaseid/_customerid_value".
         if (node.Member.DeclaringType == typeof(DataverseReference)
-            && node.Expression is MemberExpression reference && RecordMember.IsParameter(reference.Expression))
+            && node.Expression is MemberExpression reference
+            && TryGetLookupValuePath(reference, out var lookupValuePath))
         {
             if (node.Member.Name != nameof(DataverseReference.Id))
             {
@@ -223,7 +225,7 @@ internal class ODataExpressionVisitor : ExpressionVisitor
                     "or on a column of the related table through $expand.");
             }
 
-            _operandStack.Push(GetODataPropertyName(reference));
+            _operandStack.Push(lookupValuePath);
             return node;
         }
 
@@ -594,6 +596,18 @@ internal class ODataExpressionVisitor : ExpressionVisitor
     // The name of the record type's own property, which is the name payloads use.
     private static string GetODataPropertyName(MemberExpression node)
         => ODataPropertyNameCache.GetODataPropertyName(RecordMember.Of(node));
+
+    // The path to a polymorphic lookup's value: the record's own property, or one reached through related records.
+    private static bool TryGetLookupValuePath(MemberExpression reference, out string path)
+    {
+        if (RecordMember.IsParameter(reference.Expression))
+        {
+            path = GetODataPropertyName(reference);
+            return true;
+        }
+
+        return TryGetNavigationPath(reference, out path);
+    }
 
     /// <summary>
     /// Attempts to translate a member-access chain rooted at the lambda parameter

@@ -32,7 +32,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify the account was created by querying for it
         var accounts = await _fixture.Client.Query<Account>()
@@ -64,7 +64,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         if (result.Results.ElementAtOrDefault(1)?.EntityId is { } contactId)
             _createdContactIds.Add(contactId);
 
-        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Failures.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
         Assert.Equal([1, 2], result.Results.Select(r => r.ContentId));
 
         // The contact's lookup was bound to "$1", the account created by the first operation.
@@ -91,7 +91,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
             .AddGet("accounts?$select=name&$filter=" + Uri.EscapeDataString($"name eq '{name}'"))
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
-        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Failures.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
         Assert.Equal(2, result.Results.Count);
         Assert.All(result.Results, r => Assert.Contains(id.ToString(), r.Body));
     }
@@ -170,7 +170,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
             .AddAssociate("accounts", accountId, "contact_customer_accounts", "contacts", contactId)
             .ExecuteAsync(ct);
 
-        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Failures.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
         Assert.Equal(upsertId, result.Results[0].EntityId);
         var upserted = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get, $"accounts({upsertId})?$select=name", ct: ct);
         Assert.Equal($"Batch Upsert {tag}", (string?)upserted["name"]);
@@ -184,7 +184,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
             .AddDelete("accounts", upsertId)
             .ExecuteAsync(ct);
 
-        Assert.True(second.AllSucceeded, string.Join(" | ", second.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.True(second.AllSucceeded, string.Join(" | ", second.Failures.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
         Assert.Equal(System.Net.HttpStatusCode.NoContent, second.Results[1].StatusCode);
         var gone = await _fixture.Client.Batch().AddGet($"accounts({upsertId})?$select=name").ExecuteAsync(ct);
         Assert.Equal(System.Net.HttpStatusCode.NotFound, Assert.Single(gone.Results).StatusCode);
@@ -207,7 +207,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         if (result.Results[0].EntityId is { } createdId)
             _createdAccountIds.Add(createdId);
         Assert.Equal("$1", created.Token);
-        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Failures.Select(e => $"{e.ContentId}: {(int)e.StatusCode} {e.Body}")));
         var account = await _fixture.Client.Transport.ExecuteRequestAsync(HttpMethod.Get,
             $"accounts({result.Results[0].EntityId})?$select=telephone1", ct: ct);
         Assert.Equal("555-0166", (string?)account["telephone1"]);
@@ -355,7 +355,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify both accounts were created
         var accounts1 = await _fixture.Client.Query<Account>()
@@ -399,7 +399,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify the update
         var updated = await _fixture.Client.Entity<Account>()
@@ -452,7 +452,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify the updates
         var updated1 = await _fixture.Client.Entity<Account>()
@@ -502,7 +502,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify the parent account was created
         var accounts = await _fixture.Client.Query<Account>()
@@ -566,7 +566,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify the account was created
         var accounts = await _fixture.Client.Query<Account>()
@@ -608,7 +608,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Verify all accounts were created
         foreach (var name in accountNames)
@@ -638,7 +638,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(cts.Token);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Clean up
         var accounts = await _fixture.Client.Query<Account>()
@@ -669,7 +669,7 @@ public class BatchTests : IClassFixture<DataverseTestFixture>, IAsyncDisposable
         var response = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
-        Assert.False(response.HasErrors);
+        Assert.True(response.AllSucceeded);
 
         // Clean up
         var accounts1 = await _fixture.Client.Query<Account>()

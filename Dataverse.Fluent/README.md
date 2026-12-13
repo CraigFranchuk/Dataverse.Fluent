@@ -93,7 +93,8 @@ public class Account
 }
 ```
 
-Model only the columns you use. Properties that are `null` are left out of create and update payloads, and
+Model only the columns you use. Properties that are `null` are left out of create and update payloads (a write whose model holds the whole
+record can send them with `SetFrom(entity, NullValues.Send)`), and
 properties marked `[DataverseReadOnly]` are left out of the operations named.
 
 Map a date-only column (a Date Only column with the Date Only behaviour, `Edm.Date` in the Web API) as `DateOnly?`.
@@ -115,6 +116,16 @@ var accounts = await client.Query<Account>()
 
 `GetListAsync()` returns one page: at most 5,000 rows, even when more match. To read every matching row use
 `GetAllAsync()` or `StreamAsync()`; see [Paging](#paging).
+
+For one row, `FirstOrDefaultAsync()` sends `$top=1` and returns the row or `null`; `SingleOrDefaultAsync()` sends `$top=2`
+and throws `InvalidOperationException` when two rows match. Both are on `FetchBuilder<T>` too (`top="1"` and `top="2"`).
+
+```csharp
+var incident = await client.Query<Incident>()
+    .Select(x => new { x.IncidentId, x.StateCode })
+    .Where(x => x.ExternalId == externalId)
+    .SingleOrDefaultAsync();   // null when none; throws when more than one
+```
 
 ### Create, update and delete
 
@@ -389,6 +400,16 @@ a write builder, so each chain offers only the options that apply to it.
 var account = await client.Entity<Account>(id).Select(a => new { a.Name, a.Revenue }).RetrieveAsync();
 var byKey = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").RetrieveAsync();
 
+// Retrieve a record that may not exist: null when no record has the ID or key. A 403, a 429, a 5xx, or a 404 for a table
+// that does not exist still throws.
+var maybe = await client.Entity<Account>().UsingAlternateKey(a => a.AccountNumber, "ACC-001").RetrieveOrDefaultAsync();
+
+// The records related to one record (accounts(...)/account_grants), addressed by ID or alternate key; the query takes
+// Select, Where, OrderBy, Top, paging, CountAsync() and ToRequest() as any other
+var grants = await client.Entity<Account>().UsingAlternateKey(a => a.ExternalId, employerId)
+    .Related(a => a.Grants).Select(g => new { g.GrantId, g.Title }).GetAllAsync();
+var documents = await client.Entity<Grant>(grantId).Related<Document>("grant_documents").CountAsync();
+
 // Retrieve with the ETag and formatted values
 var result = await client.Entity<Account>(id).IncludeFormattedValues().RetrieveWithMetadataAsync();
 
@@ -431,6 +452,9 @@ A `[DataverseLookup]` property is read as `_{column}_value` and written as `{nav
 await client.Entity<Account>(id).Set(a => a.PrimaryContactId, contactId).UpdateAsync();
 await client.Entity<Account>(id).Set(a => a.PrimaryContactId, null).UpdateAsync(); // clears it
 ```
+
+`Set` with `Guid.Empty` clears the lookup too. When the lookup must name a record, `SetLookup(a => a.PrimaryContactId, contactId)`
+binds it and throws for `Guid.Empty` instead of clearing it.
 
 A polymorphic lookup, such as a customer, owner or regarding lookup, is a `DataverseReference` (table and ID), with one
 target per table it can point at. Reads fill in the table, and writes send the bind for that table:
@@ -478,9 +502,25 @@ Each result has an `Outcome`:
 | `NotExecuted` | The batch stopped at an earlier failure (without `ContinueOnError()`), so this one never ran. It reports HTTP 424. |
 | `ChangesetFailed` | The operation's changeset failed and the response does not say which operation caused it. Each operation of the changeset carries the changeset's error. Dataverse names the failing operation, so expect this only from a test double or another service. |
 
-`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold one `DataverseException` for each
-error Dataverse returned, so the first is the cause; `FailedOperations` also lists the operations rolled back or
-not executed as a consequence.
+Each result's `Error` is the `DataverseException` Dataverse returned for it: for `Failed`, its own; for
+`ChangesetFailed`, the changeset's, the same on each of its operations. It is null for an operation that succeeded, was
+rolled back or was not executed, so check `IsSuccess` to know whether an operation was applied. A caller can throw one
+operation's error and log another's:
+
+```csharp
+var result = await client.Batch()
+    .Add(client.Entity<Account>(accountId).Set(a => a.Name, "Contoso").ToUpdateRequest(), out var update)
+    .NewChangeset()
+    .AddCreate(new Contact { LastName = "Smith" }, out var contact)
+    .ExecuteAsync();
+
+if (result[update].Error is { } updateError) throw updateError;   // must succeed
+if (result[contact].Error is { } contactError) logger.LogWarning(contactError, "The contact was not created");
+```
+
+`ThrowIfAnyFailed()` throws a `BatchOperationException`. Its `InnerExceptions` hold the `Error` of each operation
+Dataverse rejected (one per changeset that failed without naming an operation), so the first is the cause;
+`FailedOperations` also lists the operations rolled back or not executed as a consequence.
 
 ```csharp
 try
@@ -494,8 +534,30 @@ catch (BatchOperationException ex)
 }
 ```
 
+A batch that must succeed as a whole, such as a sequence of single requests made into one changeset, can throw a
+`DataverseException` when it fails, so its callers keep catching `DataverseException`. `ExecuteOrThrowAsync()` sends
+the batch and, when Dataverse rejects an operation, throws that operation's `DataverseException` (its `Error`, the first
+of `ThrowIfAnyFailed()`'s `InnerExceptions`):
+
+```csharp
+var result = await client.Batch()
+    .AddCreate(new Account { Name = "Parent" }, out var parent)
+    .AddCreate(new Contact { LastName = "Child" },
+        new Dictionary<string, BatchReference> { ["parentcustomerid_account"] = parent })
+    .ExecuteOrThrowAsync(); // DataverseException when Dataverse rejects an operation
+var parentId = result[parent].EntityId;
+```
+
+Without `ContinueOnError()`, Dataverse stops a batch at its first failure, so a failed batch has one error; changesets
+before it stay applied. `ExecuteOrThrowAsync()` refuses `ContinueOnError()`, and a conditional GET beside other
+operations (which needs it), with `InvalidOperationException` before sending: such a batch can have several failures,
+so read its results from `ExecuteAsync()`. It throws `BatchOperationException` when the response carries no error to
+throw (it could not be read), or more than one. The error is the one Dataverse gives the operation inside the batch,
+which is not always what the request does on its own: a delete of a record that is already gone fails inside a batch
+(404, and its changeset is rolled back), where `DeleteAsync` completes.
+
 Any write builder can produce its request without sending it, so a batch supports alternate keys, ETags, lookups and
-actions as well:
+actions as well. Writes go to the current changeset:
 
 ```csharp
 await client.Batch()
@@ -503,6 +565,91 @@ await client.Batch()
     .Add(client.Entity<Contact>(oldContactId).ToDeleteRequest())
     .ExecuteAsync();
 ```
+
+A request from a write builder binds a lookup to a record created earlier in the changeset with
+`SetLookup(x => x.Lookup, reference)`. The navigation property comes from `[DataverseLookup]`:
+
+```csharp
+await client.Batch()
+    .Add(client.Entity<Account>().Set(a => a.Name, "Contoso").ToCreateRequest(), out var account)
+    .Add(client.Entity<Contact>()
+        .Set(c => c.LastName, "Rivera")
+        .SetLookup(c => c.ParentAccount, account)   // "parentcustomerid_account@odata.bind": "$1"
+        .ToCreateRequest())
+    .ExecuteAsync();
+```
+
+For a lookup that can point at several tables, name the entity set of the new record:
+`SetLookup(c => c.Customer, "accounts", account)`; for a lookup named at run time, `SetLookup("new_EmployeeId", account)`
+writes `"new_EmployeeId@odata.bind": "$1"`. `Add` throws when the reference is not an operation in the current
+changeset (after `NewChangeset()` or a GET), and a request that carries a reference throws when it is sent on its own
+(`CreateAsync()`).
+
+A write can address the record an earlier operation of the same changeset creates, with `WithReference`. The create
+and the write that follows it then succeed or fail together, for example to create a record and move it to a state
+it cannot be created in:
+
+```csharp
+await client.Batch()
+    .Add(client.Entity<Task>()
+        .Set(t => t.Subject, "Handoff 2026-Q3")
+        .ToCreateRequest(), out var task)
+    .Add(client.Entity<Task>()
+        .WithReference(task)            // the URL is $1, which Dataverse resolves to the new task
+        .Set(t => t.StateCode, 1)
+        .Set(t => t.StatusCode, 5)
+        .ToUpdateRequest())
+    .ExecuteAsync();
+```
+
+The reference is resolved only inside its changeset: `Add` throws when the operation it refers to is not in the
+current changeset (after `NewChangeset()` or a GET), and a builder addressed by a reference throws when it is sent on
+its own (`UpdateAsync()`) or read. `ToDeleteRequest()` and `ToUpsertRequest()` take a reference too. For anything else
+at the new record, start a raw request's URL with the reference, such as
+`new DataverseRequest(HttpMethod.Post, $"{task}/Task_Annotation")` to create a related record. A record created by
+an upsert can be referenced as well as one created by a POST, and a bound action can be called at the reference
+(`$"{queue}/Microsoft.Dynamics.CRM.AddToQueue"`). A reference stands in a URL, a lookup binding or the `@odata.id` of
+an association: Dataverse does not resolve one in an action's record parameter (404 "Resource not found for the
+segment '$1'"), so call an unbound action on the new record after the batch, with the ID from the create's result.
+
+The read builders do the same, so several independent reads cost one round trip. `Add(request, out reference)` hands
+back a reference that finds the operation's result:
+
+```csharp
+var batch = client.Batch();
+
+batch.Add(client.Entity<Account>()
+        .UsingAlternateKey(a => a.AccountNumber, "A-1001")
+        .Select(a => new { a.AccountId, a.StateCode })
+        .ToRetrieveRequest(), out var account)
+    .Add(client.Query<Contact>()
+        .Select(c => c.ContactId)
+        .Where(c => c.ExternalId == "C-2002")
+        .ToRequest(), out var contacts)
+    .Add(client.FetchBuilder<Team>()
+        .AddAttribute(t => t.TeamId)
+        .AddFilter(t => t.Name == "Reviewers")
+        .ToRequest(), out var teams);
+
+var result = await batch.ExecuteAsync();
+
+Account? a = result[account].GetEntity<Account>();
+List<Contact> c = result[contacts].GetEntities<Contact>();
+List<Team> t = result[teams].GetEntities<Team>();
+```
+
+- **One page.** A batched query is one request: it returns at most 5,000 rows (or `PageSize`), and nothing follows a
+  next link. State the limit with `Top` when more rows could match, or run the query on its own with `GetAllAsync()`
+  or `StreamAsync()`. A FetchXML query that `ExecuteAsync()` pages through returns its first page only.
+- **A record that may be missing.** A retrieve of a record that does not exist is a failed operation (404), as it is
+  an exception from `RetrieveAsync()`, and without `ContinueOnError()` the batch stops there. Add `ContinueOnError()`
+  and check `result[account].IsSuccess` before reading it, or `result[account].Error?.IsRecordNotFound` to tell a missing
+  record from another failure; `GetEntity<T>()` and `GetEntities<T>()` throw the operation's `DataverseException` when
+  it failed.
+- **Aggregates.** `FetchBuilder<T>.ToRequest<TResult>()` builds a query whose rows are another type; read them with
+  `GetEntities<TResult>()`.
+- **Long URLs.** A URL travels in the batch's body, so a query too long for a direct request works here, up to about
+  65,000 characters; a longer one throws when it is added.
 
 ## Bulk operations
 
@@ -673,8 +820,9 @@ be sent through `client.Transport`.
 | [SetFrom](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/SETFROM.md) | Writing POCOs and leaving out read-only columns |
 | [Upsert Conflict Resolution](https://github.com/CraigFranchuk/Dataverse.Fluent/blob/main/Dataverse.Fluent/docs/UPSERT_CONFLICT_RESOLUTION.md) | Upsert modes and ETags |
 
-For Dynamics 365 Sales, the `Dataverse.Fluent.Sales` package adds mapped Sales tables and typed wrappers for actions
-such as `QualifyLead` and `WinOpportunity`. `Dataverse.Fluent.Schema` checks your models against an environment's
+For Dynamics 365 Sales and Customer Service cases, the `Dataverse.Fluent.Sales` package adds mapped tables and typed
+actions such as `QualifyLead`, `WinOpportunity` and `CloseIncident` (to resolve a case), sent directly or queued in a
+batch. `Dataverse.Fluent.Schema` checks your models against an environment's
 metadata in a test, and the `Dataverse.Fluent.Tool` package's `dataverse-fluent` command does the same from the command
 line and fixes the mechanical mistakes.
 

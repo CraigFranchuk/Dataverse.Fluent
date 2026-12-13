@@ -89,11 +89,14 @@ Each returns the `IHttpClientBuilder`, so you can add handlers. The default clie
 | `Count()` | Request `@odata.count` with `GetPagedAsync()`, as `TotalCount` |
 | `IncludeFormattedValues()` | Request display values |
 | `GetListAsync()` | One page as a `List<T>`: at most 5,000 rows. A warning is logged when more rows match and no `Top` or `PageSize` was set |
+| `FirstOrDefaultAsync()` | The first row, or `null`: sends `$top=1`. Not after `Top` or `PageSize`; add `OrderBy` when which row is first matters |
+| `SingleOrDefaultAsync()` | The only row, or `null`: sends `$top=2` and throws `InvalidOperationException` when two rows come back |
 | `GetListWithCountAsync()` | One page and `@odata.count`, which it always requests: `Count()` is not needed |
 | `GetPagedAsync()`, `GetNextPageAsync(page)` | Page by page, as `PagedResult<T>` (`Items`, `TotalCount`, `HasMorePages`, `ContinuationToken`). The page keeps its `NextLink`, `PageSize` and `IncludesFormattedValues`, so the next one can be fetched from a new builder |
 | `GetPagedAsync(continuationToken)` | Page by page across requests: the page after the one whose `ContinuationToken` is given, or the first page for `null`. The same query is built for every page; the token holds the position only. Needs `PageSize` with a token |
 | `GetAllAsync(pageSize)` | Every page as one list |
 | `StreamAsync(pageSize)` | Every row, one page at a time, as `IAsyncEnumerable<T>` |
+| `ToRequest()` | The `DataverseRequest` `GetListAsync()` sends, for a batch: one page, read with `GetEntities<T>()`. A `Top` above 5,000 throws |
 | `CountAsync()` | `$count` (Dataverse caps it at 5,000) |
 
 `DataverseFunctions` holds markers for the Dataverse query functions (`Under`, `EqualUserId`, `LastXDays`, `In`, ...)
@@ -120,7 +123,9 @@ the rows, every page is read.
 | Method | Purpose |
 |--------|---------|
 | `WithId(id)`, `UsingAlternateKey(name, value)`, `UsingAlternateKey(selector, value)` | Target the record; call `UsingAlternateKey` once per column of a composite key |
+| `WithReference(batchReference)` | Target the record an earlier operation of the same batch changeset creates (`$1`), for `ToUpdateRequest()`, `ToUpsertRequest()` and `ToDeleteRequest()`. Sending the builder on its own throws |
 | `WithPrefer(value)` | Add a `Prefer` value. `odata.include-annotations` is merged with the library's; `return=` is set with `ReturnRepresentation()` or `ReturnMinimal()` and throws here |
+| `Related(x => x.Collection)`, `Related<TRelated>(name)` | A `QueryBuilder<TRelated>` over a collection-valued navigation property of the record (`accounts(id)/contact_customer_accounts`), addressed by ID or alternate key. Call it before any other option; the options go on the query. Consumes the builder |
 | `DeleteAsync()`, `ToDeleteRequest()` | Delete. `DeleteAsync` completes without an exception when the record is already gone (404 "does not exist") |
 | `DeleteAsync(etag)`, `ToDeleteRequest(etag)` | Delete only if the record still has that ETag (`If-Match`); 412 otherwise |
 
@@ -136,6 +141,9 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 |----------|---------|
 | `RetrieveAsync()` | `T?` |
 | `RetrieveWithMetadataAsync()` | `DataverseEntityResult<T>`: `Entity`, `ETag`, `FormattedValues` |
+| `RetrieveOrDefaultAsync()` | `T?`: `null` when no record has the ID or alternate key (a 404 with `0x80040217` or `0x80060891`); any other failure throws |
+| `RetrieveWithMetadataOrDefaultAsync()` | `DataverseEntityResult<T>?`: `null` when the record does not exist, by the same rule |
+| `ToRetrieveRequest()` | The `DataverseRequest`, for a batch; read with `GetEntity<T>()` |
 
 ### `EntityWriteBuilder<T>`
 
@@ -143,7 +151,12 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 |--------|---------|
 | `Set(selector, value)`, `Set(string, value)` | Set a column; `null` clears it |
 | `SetFrom(entity)`, `SetFrom(entity, params string[] exclude)`, `SetFromExcept(entity, selectors)`, `SetFrom(entity, excludeReadOnly)` | Copy a POCO's non-null properties (see [SetFrom](SETFROM.md)) |
+| `SetFrom(entity, NullValues, params string[] exclude)`, `SetFromExcept(entity, NullValues, selectors)` | As above, with `NullValues.Send` writing a null column as `null` and a null or empty lookup as a null bind, for a write whose model holds the whole record (see [Sending nulls](SETFROM.md#sending-nulls)) |
 | `SetLookup(navigation, entitySet, id)`, `SetLookupByAlternateKey(...)`, `SetLookupByAlternateKeys(...)` | Bind a lookup (see [Lookup References](LOOKUP_REFERENCES.md)) |
+| `WithRelated(x => x.Collection, builders)`, `WithRelated(name, builders)` | Create related records with this one (a deep insert), each written by its own `EntityWriteBuilder<TRelated>`; for `CreateAsync()` and `ToCreateRequest()` only (see [Deep Insert](DEEP_INSERT_GUIDE.md#from-a-write-builder)) |
+| `SetLookup(x => x.Lookup, id)` | Bind a `[DataverseLookup]` property to the record with this ID; throws `EmptyRecordIdException` for `Guid.Empty` (where `Set` clears the lookup) and `ArgumentException` for a polymorphic lookup |
+| `SetLookup(lookupField, batchReference)` | Bind a lookup named at run time to a batch reference (`"{lookupField}@odata.bind": "$1"`), with the rules of the typed overload in the next row |
+| `SetLookup(x => x.Lookup, batchReference)`, `SetLookup(x => x.Lookup, entitySet, batchReference)` | Bind a `[DataverseLookup]` property to the record an earlier operation of the same batch changeset creates (`$1`); the second form names the target of a polymorphic lookup. For `To...Request()` only: sending the builder on its own throws |
 | `WithETag(etag)` | Optimistic concurrency |
 | `ReturnRepresentation()`, `ReturnRepresentation(selector)`, `ReturnMinimal()` | What the response contains. Repeated `ReturnRepresentation(selector)` calls add columns, as `Select` does on a read; `ReturnRepresentation()` and `ReturnMinimal()` clear them |
 
@@ -164,10 +177,12 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 | `AddUpdate(id, entity)`, `AddUpsert(id, entity)`, `AddDelete<T>(id)`, `AddDelete(entitySet, id)` | Write by ID |
 | `AddDeepInsert(parent, navigation, children)`, `AddAssociate(...)` | Related records |
 | `AddRetrieve<T>(id, select...)`, `AddRetrieve<T>(entitySet, id, select...)`, `AddGet(relativeUrl)` | GET at the top level of the batch |
-| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()` |
+| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`. One whose URL starts with a reference (`WithReference`, or `$"{reference}/relationship"`) must follow the operation it refers to in the same changeset |
+| `Add(request)`, `Add(request, out reference)` | A request from any builder's `To...Request()`: a write, an action or function, or a read (`ToRetrieveRequest()`, `QueryBuilder<T>.ToRequest()`, `FetchBuilder<T>.ToRequest()`). The reference finds its result |
 | `NewChangeset()` | Start an independent transaction |
-| `ContinueOnError()` | Keep going after a failed operation |
-| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `GetEntity<T>()`), `ThrowIfAnyFailed()` |
+| `ContinueOnError()` | Keep going after a failed operation (not with `ExecuteOrThrowAsync()`) |
+| `ExecuteAsync()` | `BatchResult`: `Results` (`ContentId`, `Outcome`, `StatusCode`, `Body`, `EntityId`, `Error` (the operation's `DataverseException`, or null), `GetEntity<T>()` for a record, `GetEntities<T>()` for the rows of a query; both throw when the operation did not succeed), `result[reference]` (the result of the operation a `BatchReference` was returned for), `ThrowIfAnyFailed()` |
+| `ExecuteOrThrowAsync()` | For a batch that must succeed as a whole: the `BatchResult`, or the `DataverseException` of the operation Dataverse rejected (`BatchOperationException` when the response has no single error). Refuses `ContinueOnError()`, and a conditional GET beside other operations, before sending |
 
 ## Related records
 
@@ -175,13 +190,13 @@ The first read option continues on `EntityReadBuilder<T>`; the first write optio
 |---------|---------|
 | `DeepInsertBuilder<T>` | `WithRelated(entities, navigation)`, `WithRelated(entity, navigation)`, `WithRelated(x => x.Navigation, entities or entity)`, `ReturnRepresentation`, `WithPrefer`, `ExecuteAsync()` → `DataverseCreateResult<T>` |
 | `AssociationBuilder` | `From(...)`, `Via(collectionNavigation)` or `ViaSingleValued(navigation)`, `To(...)`, `AssociateAsync()`, `DisassociateAsync()`; source and target by ID, alternate key or composite key. A single-valued disassociate takes no `To`: it clears the lookup |
-| `AssociationBuilder<TSource>` | Returned by a typed `From<TSource>(...)`; adds `Via(x => x.Navigation)`, a navigation property of `TSource` |
+| `AssociationBuilder<TSource>` | Returned by a typed `From<TSource>(...)`; adds `Via(x => x.Navigation)`, a navigation property of `TSource` or a `[DataverseLookup]` property (single-valued) |
 
 ## FetchXML
 
 | Builder | Methods |
 |---------|---------|
-| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddFilterAny(predicates)` (a run-time list joined with `or`), `AddOrder`, `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()` |
+| `FetchBuilder<T>` | `AddAttribute`, `AddAttributes`, `AddAllAttributes`, `AddFilter(predicate)` (repeated calls are combined with `and`), `AddFilterAny(predicates)` (a run-time list joined with `or`), `AddLink(to, from, link => ...)` (a `link-entity`; in the link: `LinkType`, `Alias`, `AddAttribute`, `AddAttributes`, `AddFilter`, `AddLink`), aggregates (`Count`, `CountColumn`, `Sum`, `Average`, `Min`, `Max`, `GroupBy`; an aggregate's alias defaults to the method's name, a group's is required; also inside a link; read with `ExecuteAsync<TResult>()` or `StreamAsync<TResult>()`), `AddOrder` (by column, or by alias in an aggregate), `Top` (1 to 5,000), `Page(page, pageSize)` (not with `Top`), `Distinct`, `NoLock`, `BuildFetchXml()`, `ExecuteAsync()`, `StreamAsync()`, `FirstOrDefaultAsync()` and `SingleOrDefaultAsync()` (send `top="1"` and `top="2"`; not after `Top` or `Page`, and not for an aggregate), `ToRequest()` and `ToRequest<TResult>()` (the `DataverseRequest`, for a batch: one page, read with `GetEntities<T>()`) |
 | `FetchQueryExecutor<T>` | `WithOptions(...)`, `ExecuteAsync()`, `StreamAsync()` |
 
 `FetchXmlOptions`: `MaxPageSize` (5,000), `IncludeFormattedValues`, `NoLock`. Queries without `top` or `page` are paged
@@ -279,8 +294,9 @@ ready-made fake: see its [README](../../Dataverse.Fluent.Testing/README.md).
 
 `DataverseException`: `StatusCode`, `ErrorCode`, `ActivityId`, `InnerError`, `RawResponse` and `Message`.
 `BatchResult.ThrowIfAnyFailed()` throws a `BatchOperationException` when any operation did not succeed: its
-`InnerExceptions` hold a `DataverseException` for each operation Dataverse rejected, and `FailedOperations` also lists
-those rolled back or not executed. See [Error Handling](ERROR_HANDLING.md).
+`InnerExceptions` hold the `Error` of each operation Dataverse rejected, and `FailedOperations` also lists those rolled
+back or not executed. `result[reference].Error` is one operation's error. `BatchBuilder.ExecuteOrThrowAsync()` throws
+the rejected operation's `DataverseException` instead. See [Error Handling](ERROR_HANDLING.md).
 
 ## Telemetry
 

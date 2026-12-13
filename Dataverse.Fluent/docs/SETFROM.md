@@ -9,9 +9,9 @@ properties out.
 | Property | Written as |
 |----------|-----------|
 | A column with a value | `"column": value` |
-| `null` | Left out. Use `Set("column", null)` to clear a column. |
+| `null` | Left out; with `NullValues.Send`, written as `"column": null` (see [Sending nulls](#sending-nulls)). Use `Set("column", null)` to clear one column. |
 | `[DataverseReadOnly]` for the operation | Left out (see below) |
-| `[DataverseLookup]` | `"navigation@odata.bind": "/entityset(id)"`, or left out when `null` or `Guid.Empty` |
+| `[DataverseLookup]` | `"navigation@odata.bind": "/entityset(id)"`, or left out when `null` or `Guid.Empty`; with `NullValues.Send`, written as `"navigation@odata.bind": null`, which clears the lookup |
 | A navigation property (a mapped entity, or a collection of one) | Left out, so a record retrieved with `$expand` can be written back |
 | `[JsonIgnore]` | Left out |
 
@@ -111,3 +111,53 @@ await client.Entity<Account>(id)
     .SetFrom(account, excludeReadOnly: false)
     .UpdateAsync();
 ```
+
+## Sending nulls
+
+`SetFrom` leaves a `null` property out by default, so a partial model never clears a column it did not mean to. A write
+whose model holds the whole record, such as a synchronisation from a system of record, wants the opposite: a value the
+source no longer has must clear the column. Say so for the call:
+
+```csharp
+await client.Entity<Contact>()
+    .UsingAlternateKey(x => x.ExternalId, contact.ExternalId)
+    .SetFrom(contact, NullValues.Send)
+    .UpsertAsync();
+```
+
+`SetFromExcept(contact, NullValues.Send, x => x.MiddleName)` and `SetFrom(contact, NullValues.Send, "middlename")` leave
+the named properties out entirely, with no null written for them. With `NullValues.Send`:
+
+| Property | Written as |
+|----------|-----------|
+| A column that is `null` (a reference, a `Nullable<T>`, a multi-select collection) | `"column": null` |
+| `[DataverseLookup]` that is `null` or `Guid.Empty` (including a non-nullable `Guid` never filled in) | `"navigation@odata.bind": null`, as `Set(x => x.Lookup, null)` writes it |
+| A polymorphic lookup (`DataverseReference`) that is `null` | One null bind, on the first navigation property of the lookup |
+| A polymorphic lookup that is set, a column with a value | As `SetFrom` writes it |
+| A non-nullable value type at a default Dataverse cannot store (`Guid.Empty` column, default date) | Still left out |
+| `[DataverseReadOnly]` for the operation, navigation properties, `[JsonIgnore]`, computed, annotation and `_x_value` properties | Never written, as before; a null is dropped exactly as a value is |
+| A property with its own `[JsonIgnore(Condition = WhenWritingNull)]` or `WhenWritingDefault` | Left out, as the model says |
+
+Values given with `Set`, `SetLookup` and the like win over the nulls, whether they come before or after.
+
+Cautions:
+
+- **Every operation sends the nulls.** The client does what the call says and an upsert cannot know whether it creates.
+  A null bind on a create is accepted by Dataverse (checked in the `LookupMappingTests` integration test, #143). So is
+  `"column": null` on a create, and on an update, which clears the column; and so is a null for a column that is only
+  business required, which the forms enforce and the Web API does not (the name of an account is stored empty). A null
+  for a column with a default value is stored as null: the default is not applied (all checked 2026-12-10, see the
+  contract tests in `SetFromNullValuesContractTests`). Dataverse does not stop a null that was not meant.
+- **A partial model clears only what it maps.** A model that maps ten of a table's columns clears only those ten, and a
+  model read with `Select` clears every column it did not select. Use `NullValues.Send` only for a model that holds the
+  whole record.
+- **Keep the primary key out.** A model that maps a nullable key (`Guid? Id`) without `[DataverseReadOnly]` sends
+  `"id": null`. Keep the key a non-nullable `Guid`, which is left out while it is `Guid.Empty`, and mark it
+  `[DataverseReadOnly]`.
+- **A column the request is addressed by.** A null that `NullValues.Send` would write for a column named in
+  `UsingAlternateKey` is left out of the body, whichever of the two calls comes first: the key is in the URL, and the
+  model may not hold it. Sent, an upsert answers 404 `0x80060891` ("A record with the specified key values does not
+  exist") and still creates the record, with a null key (checked 2026-12-10). An explicit `Set(x => x.ExternalId, null)`
+  is still sent.
+- **Batches.** `AddCreate`, `AddUpdate` and `AddUpsert` take an entity and omit nulls. Build the request with the
+  builder instead: `batch.Add(client.Entity<Contact>().UsingAlternateKey(...).SetFrom(contact, NullValues.Send).ToUpsertRequest())`.

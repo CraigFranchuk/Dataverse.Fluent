@@ -154,7 +154,7 @@ public class LookupMappingTests : IClassFixture<DataverseTestFixture>, IAsyncDis
         if (result.Results.ElementAtOrDefault(0)?.EntityId is { } created)
             _accountIds.Add(created);
 
-        Assert.True(result.AllSucceeded, string.Join(" | ", result.Errors.Select(e => $"{(int)e.StatusCode} {e.Body}")));
+        Assert.True(result.AllSucceeded, string.Join(" | ", result.Failures.Select(e => $"{(int)e.StatusCode} {e.Body}")));
         var account = (await RetrieveAccountAsync(result.Results[0].EntityId!.Value))!;
         Assert.Equal(accountName, account.Name);
         Assert.Equal(contactId, account.PrimaryContactId);

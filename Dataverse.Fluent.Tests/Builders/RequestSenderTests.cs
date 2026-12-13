@@ -240,6 +240,30 @@ public class RequestSenderTests
         Assert.Equal("0x80060891", ex.ErrorCode);
     }
 
+    [Fact]
+    public async Task AnUnreadableResponseInsideBatch_ThrowsAFailedDependencyDataverseException()
+    {
+        // The part cannot be read, so the operation is NotExecuted, which has no Error: the sender still throws a
+        // DataverseException (424 with the unreadable part's text), not null.
+        var transport = new FakeTransport
+        {
+            Respond = _ => new DataverseResponse(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("--batchresponse_1\r\nnot an http response\r\n--batchresponse_1--", Encoding.UTF8, "multipart/mixed")
+            })
+        };
+
+        var ex = await Assert.ThrowsAsync<DataverseException>(() => new DataverseClient(transport).Entity<TestAccount>()
+            .UsingAlternateKey(x => x.AccountNumber, "a&b")
+            .RetrieveAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpStatusCode.FailedDependency, ex.StatusCode);
+        Assert.Equal(
+            "The response part for this operation could not be parsed, so whether the operation was applied is unknown.",
+            ex.RawResponse);
+        Assert.Null(ex.ActivityId);
+    }
+
     [Theory]
     [InlineData("a b", "a%20b")]
     [InlineData("o'b", "o''b")]

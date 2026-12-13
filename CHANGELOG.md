@@ -4,6 +4,326 @@ All notable changes to the `Dataverse.Fluent`, `Dataverse.Fluent.Sales`, `Datave
 `Dataverse.Fluent.Schema` and `Dataverse.Fluent.Tool` packages are recorded here. The packages follow
 [semantic versioning](https://semver.org/).
 
+## 2.1.0 (2026-12-13)
+
+### Dataverse.Fluent
+
+- `EmptyRecordIdException` (an `ArgumentException`) is thrown for `Guid.Empty` as a record's ID and as the record a lookup binds to,
+  in place of a plain `ArgumentException`, so a caller that expects an empty ID (a source row with no customer) can catch it
+  without also catching coding errors. Its `Lookup` property names the lookup that was given the ID (the property name for
+  `SetLookup(x => x.Customer, id)`, the lookup field for `SetLookup("field", set, id)`), and is `null` for a record's own ID;
+  the message now names it too: "The ID for lookup 'Customer' is Guid.Empty, which addresses no record. ...". `ParamName` is
+  unchanged. The `DataverseReference` constructor throws it for an empty ID. A null or empty alternate key value, and a bulk
+  write's record with no primary key, are still a plain `ArgumentException`. (#401)
+- **Breaking:** only for code that tests the exact type or the text: `Assert.Throws<ArgumentException>` for an empty ID no
+  longer matches (use `EmptyRecordIdException`, or `ThrowsAny`), and the message for a lookup now names it. A `catch
+  (ArgumentException)` is unaffected. (#401)
+
+## 2.1.0-beta.5 (2026-12-10)
+
+### Dataverse.Fluent
+
+- An action's parameter can be bound to a record an earlier operation of the same changeset creates: Dataverse resolves
+  `"incidentid@odata.bind": "$1"` in `CloseIncident`'s `IncidentResolution` (checked 2026-12-10). A `BatchReference` is written
+  as its token, so a property of a request class can hold one. `ActionBuilder.ExecuteAsync()` now throws, before anything is
+  sent, for a request with such a bind at any depth, and `BatchBuilder.Add` checks it against the current changeset as it
+  does a top-level one. (#376)
+- `WithRelated(x => x.Collection, builders)` and `WithRelated(name, builders)` on `EntityBuilder<T>` and `EntityWriteBuilder<T>`
+  create related records with the record in one request (a deep insert), each written by its own write builder: lookups by
+  alternate key or batch reference, explicit nulls and read-only rules apply to each, and `ToCreateRequest()` builds the
+  request for a batch. For a create only: an update or upsert with related records throws, as does a child addressed by an
+  ID, alternate key or batch reference, or one that sets `WithETag`, `WithPrefer` or a `Return...` option. A lookup bound
+  to a batch reference inside a child is now found by the batch's changeset checks and by the direct-send refusal, as the
+  parent's is. Checked 2026-12-10 for a create and in a batch changeset; a child's lookup bound to `$n` is not confirmed against Dataverse. (#381)
+- `Entity<T>().Related(x => x.Collection)` and `Related<TRelated>("navigation_property")` query a collection-valued navigation
+  property of one record, addressed by ID or alternate key (`accounts(id)/contact_customer_accounts`), and return a
+  `QueryBuilder<TRelated>`: `Select`, `Where`, `OrderBy`, `Top`, paging, `CountAsync()` and `ToRequest()` work on it. The
+  library writes the path, and quotes and escapes an alternate key as a retrieve does. It throws, before anything is sent,
+  with no ID or key, for a batch reference, after a read or write option on the same builder, or for a name that holds a path.
+  Checked 2026-12-10, by ID and by an alternate key with an apostrophe. (#380)
+- `FirstOrDefaultAsync()` and `SingleOrDefaultAsync()` on `QueryBuilder<T>` and `FetchBuilder<T>` read one row. The first sends
+  `$top=1` (`top="1"` in FetchXML) and returns the row or `null`; the second sends a top of 2, returns the row or `null`, and
+  throws `InvalidOperationException` when two rows come back. Both throw, before anything is sent, after `Top` or `PageSize`
+  (`Page` on a FetchXML query) and, on `FetchBuilder<T>`, for an aggregate. In a batch, `Top(1).ToRequest()` is unchanged. Checked 2026-12-10. (#377)
+- `RetrieveOrDefaultAsync()` and `RetrieveWithMetadataOrDefaultAsync()` on `EntityBuilder<T>` and `EntityReadBuilder<T>`
+  return `null` when no record has the ID or alternate key, instead of throwing. Only the 404 that says the record does not
+  exist counts (`DataverseException.IsRecordNotFound`, the rule `DeleteAsync` uses); a 403, a 429, a 5xx and a 404 for a
+  table that does not exist throw as `RetrieveAsync()` does (checked 2026-12-10). A `GetEntityOrDefault<T>()` for a retrieve in a batch is not
+  part of this. (#378)
+- `DataverseException.IsRecordNotFound` is true for a 404 that says a record does not exist (`0x80040217` for an ID,
+  `0x80060891` for an alternate key), and false for any other 404, such as a table that does not exist (`0x80060888`).
+  The codes are public as `DataverseErrorCodes`. `DeleteAsync` uses the same rule. A write that binds a lookup to an ID
+  or alternate key matching no record reports these codes too (checked 2026-12-10), so `IsRecordNotFound` is true for it. (#379)
+- **Breaking:** `SetLookup(lookupField, relatedEntitySet, id)`, `SetLookup(lookup, relatedEntitySet, id)`,
+  `SetLookupByAlternateKey` and `SetLookupByAlternateKeys` throw `ArgumentException` for `Guid.Empty` and for a null,
+  empty-string or `Guid.Empty` key value, where `Guid.Empty` was sent as `/accounts(00000000-...)` and a null key as the
+  OData `null` literal ([#383](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/383)). Whitespace and `0`/`false` key values are unaffected.
+  - before: `.SetLookup("parentcustomerid_account", "accounts", Guid.Empty)`
+  - after: that throws; `.Set("parentcustomerid_account@odata.bind", null)` or `Set(x => x.Lookup, null)` clears the
+    lookup.
+- Added `SetLookup(x => x.Lookup, Guid id)` on `EntityBuilder<T>` and `EntityWriteBuilder<T>`: it binds a
+  `[DataverseLookup]` property from the attribute's navigation property and entity set, throws for `Guid.Empty`, and
+  throws for a polymorphic lookup, where it points at the overloads that name the table
+  ([#383](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/383)). `Set(x => x.Lookup, id)` keeps its meaning: it sets or clears.
+- Added `SetLookup(string lookupField, BatchReference reference)`: it writes `"{lookupField}@odata.bind": "$n"` for a
+  lookup named at run time, with the changeset check and the direct-send guard of the typed overload
+  ([#375](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/375)).
+- Added `NullValues` and `SetFrom(entity, NullValues, params string[])` / `SetFromExcept(entity, NullValues, ...)`:
+  `NullValues.Send` writes a null column as `null` and a null or `Guid.Empty` lookup as a null bind, for a write that
+  carries the whole record, such as `UsingAlternateKey(...).SetFrom(contact, NullValues.Send).UpsertAsync()`.
+  `Omit` is the default and `SetFrom(entity)` is unchanged ([#382](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/382)). The nulls are sent by every operation.
+  Checked against a live environment (2026-12-10): Dataverse accepts `"column": null` on a create and on an update (an
+  update clears the column), accepts a null for a column that is only business required (the name of an account is
+  stored empty), and stores a null for a column with a default value without applying the default. A batch takes the
+  request: `batch.Add(builder.SetFrom(entity, NullValues.Send).ToUpsertRequest())`. A null for a column named in
+  `UsingAlternateKey` is left out of the body, whichever call comes first, because an upsert whose body carries its key
+  column as null answered 404 `0x80060891` and still created the record.
+- **Behaviour change** (fix): two `SetFrom` calls on a polymorphic lookup written through different tables now send only
+  the later bind; they sent two binds for one column ([#382](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/382)).
+- **Behaviour change:** `BatchOperationResult.GetEntity<T>()` returns `null` for an empty response object (`{}`), as it
+  does for no body, where it returned an instance with nothing set
+  ([#387](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/387)). Dataverse answers an action without a result
+  with `{}`, and a direct action read already took it as no response. A batched `ConvertQuoteToSalesOrder` that answered
+  `{}` therefore reads as `null`, not as a `SalesOrder` with an empty ID. It also applies to `GetEntity<JsonObject>()`,
+  which gave an empty object and now gives `null`, as `Action<..., JsonObject>` does on a direct call.
+- **Breaking:** `BatchResult.Errors` is renamed `Failures`, as on `BulkResult`, and `BatchResult.HasErrors` is removed
+  ([#390](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/390)). `Errors` listed every operation that did not
+  succeed, including those rolled back or not executed, whose `BatchOperationResult.Error` is null, so the name read as
+  the errors Dataverse returned. `HasErrors` was `!AllSucceeded`. `Failures` keeps the meaning of `Errors`, and its docs
+  say which results carry an `Error`:
+  - before: `if (result.HasErrors) Log(result.Errors.Select(r => r.ContentId));`
+  - after: `if (!result.AllSucceeded) Log(result.Failures.Select(r => r.ContentId));`
+- `BatchBuilder.ExecuteOrThrowAsync()` sends a batch that must succeed as a whole and, when Dataverse rejects an
+  operation, throws that operation's `DataverseException`
+  ([#385](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/385)), so a sequence of single requests made into
+  one changeset keeps its `catch (DataverseException)`, and a failed batch cannot go unnoticed. The exception is the
+  operation's `BatchOperationResult.Error` ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)), the
+  first of `ThrowIfAnyFailed()`'s `InnerExceptions`, with the operation's `StatusCode`, `ErrorCode` and `ActivityId`.
+  A response with no error to throw (it could not be read), or more than one, throws `BatchOperationException`.
+  `ContinueOnError()`, and a conditional GET beside other operations, are refused with `InvalidOperationException`
+  before anything is sent: such a batch can have several failures, so read its results from `ExecuteAsync()`.
+- `BatchOperationResult.Error` is the `DataverseException` Dataverse returned for one operation of a batch
+  ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)).
+  - A caller can throw one operation's error and log another's, or report each changeset of a `ContinueOnError()`
+    batch on its own, without pairing `InnerExceptions` with `FailedOperations`:
+    `if (result[update].Error is { } error) throw error;`.
+  - For a `Failed` operation it is the operation's own error; for `ChangesetFailed` it is the changeset's, one instance
+    shared by its operations.
+  - It is null when the operation succeeded, was rolled back or was not executed, so check `IsSuccess` to know whether
+    an operation was applied.
+  - It is the same instance on every read: the one `ThrowIfAnyFailed()` puts in `InnerExceptions`, and the one
+    `GetEntity<T>()`, `GetEntities<T>()` and `ExecuteOrThrowAsync()` throw. A second `GetEntity<T>()` on a failed
+    operation throws that instance again, where it threw a new one.
+- **Behaviour change:** `ThrowIfAnyFailed()` counts one error for each changeset that failed without naming an
+  operation, found by the `Error` its operations share
+  ([#374](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/374)).
+  - Two such changesets next to each other, whose errors had the same status, body and request ID, were one error;
+    they are now two.
+  - A `ChangesetFailed` result built with the public constructor has an error of its own, so such results built by
+    hand are one error each, where adjacent equal ones were one.
+  - Dataverse names the failing operation, so this changes only responses from a test double or another service.
+
+### Dataverse.Fluent.Sales
+
+- The close records' ID is no longer `required`. `IncidentResolutionRecord`, `OpportunityCloseRecord`,
+  `QuoteCloseRecord` and `OrderCloseRecord` name their record by the ID, or by a new `IncidentReference`,
+  `OpportunityReference`, `QuoteReference` or `SalesOrderReference`: a `BatchReference` for a record an earlier operation of
+  the same changeset creates (checked 2026-12-10, a case created and resolved in one changeset). Naming the record both
+  ways, or neither, throws when the request is built. (#376)
+- **Breaking:** every `SalesClient` action is built first and sent second, so it can also be queued in a batch
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). The 23 `...Async` methods are removed,
+  with no obsolete forms. Each is replaced by a method of the same name without `Async` and without the cancellation
+  token, which returns a `SalesAction` (or a `SalesAction<TResponse>` for `QualifyLead`, `ConvertQuoteToSalesOrder`
+  and `ConvertSalesOrderToInvoice`). `ExecuteAsync(ct)` sends it and `ToRequestAsync(ct)` builds its request:
+  - before: `await sales.CloseIncidentAsync(id, ct: ct)`; after: `await sales.CloseIncident(id).ExecuteAsync(ct)`;
+  - before: `SalesOrder order = await sales.ConvertQuoteToSalesOrderAsync(quoteId, ct: ct)`; after:
+    `SalesOrder order = await sales.ConvertQuoteToSalesOrder(quoteId).ExecuteAsync(ct)`.
+
+  The parameters, their defaults and the requests sent are unchanged, and a direct call returns what it returned: a
+  non-null `QualifyLeadResponse`, `SalesOrder` or `Invoice`, with `JsonException` for a conversion that returns no
+  record. A call without `ExecuteAsync`, such as `sales.CloseIncident(id);`, compiles and sends nothing. An action is
+  used once, as the action builder it wraps: after `ExecuteAsync`, including one that failed, or `ToRequestAsync`, a
+  second call on the same `SalesAction` throws `InvalidOperationException`. Call the `SalesClient` method again for
+  another request or a retry.
+- **Breaking:** an override of a `SalesClient` method has the new signature, such as
+  `public override SalesAction<QualifyLeadResponse> QualifyLead(Guid leadId, QualifyLeadRequest request)`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). It now applies to the batched request
+  as well as the direct call. It can change the request, but no longer wrap the send or replace the response:
+  `SalesAction` is sealed and only `SalesClient` creates one. For the same reason a mocking library cannot stand in for
+  `SalesClient`; test with `new SalesClient(fake.CreateClient())` from `Dataverse.Fluent.Testing`.
+- **Breaking:** `QualifyLead(leadId, request)`, `ConvertQuoteToSalesOrder(request)` and
+  `ConvertSalesOrderToInvoice(request)` throw `ArgumentNullException` for a null request, and `ArgumentException` for a
+  `DataverseReference` without its table, from the call itself, as the other request forms already did
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). Their `...Async` forms threw from the task
+  they returned.
+- **Breaking:** a `QualifyLeadResponse` serialized with `System.Text.Json` has the shape of the action's response,
+  `{"value":[{"@odata.type":"#Microsoft.Dynamics.CRM.account","accountid":"..."}]}`, where it was
+  `{"CreatedEntities":[{"LogicalName":"account","Id":"..."}]}`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). That is what lets the class be read from the
+  response itself, on a direct call and from a batch result. JSON written by an earlier version reads back with no
+  created records, and without an error. Code that stores the response as JSON, or returns it from an API, should map
+  it to a type of its own.
+- Every Sales action can be queued in a batch ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)):
+  `batch.Add(incidentUpdate.ToUpdateRequest()).Add(await sales.CloseIncident(caseId).ToRequestAsync())` updates a case
+  and resolves it in one changeset. `ToRequestAsync` builds the request `ExecuteAsync` sends, and sends nothing itself
+  except, for a record parameter, the one read of its table's primary key. Checked against a live environment
+  (2026-12-10): `CloseIncident` after an update of the same case in one changeset applies both, a failing
+  `CloseIncident` rolls the update back, and `FulfillSalesOrder` (bound to the `salesorders` collection) after an
+  update of the same order applies both.
+- `QualifyLeadResponse` is read from a batch result, with `result[reference].GetEntity<QualifyLeadResponse>()`
+  ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)): `CreatedEntities` maps to the
+  response's `value`. A converted order or invoice is read with `GetEntity<SalesOrder>()` or `GetEntity<Invoice>()`.
+  Both are nullable there: a response with no record (no body, or `{}`) reads as `null`
+  ([#387](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/387)), where a direct conversion throws. Checked against a live environment (2026-12-10): a batched `QualifyLead` answers with its created records in
+  `value`, and a batched conversion with the record it created, with the table of its customer.
+- **Behaviour change:** the `JsonException` of `QualifyLead` for a created record without `@odata.type` or its ID has
+  new text ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)). A direct call throws *The response
+  of 'QualifyLead' cannot be read as QualifyLeadResponse: A record created by QualifyLead has no @odata.type.* or *The
+  response of 'QualifyLead' cannot be read as QualifyLeadResponse: The account created by QualifyLead has no
+  'accountid'.*, where it threw *The response of 'QualifyLead' cannot be read: a created record has no @odata.type.*
+  and *The response of 'QualifyLead' cannot be read: the created account has no 'accountid'.*
+  `GetEntity<QualifyLeadResponse>()` on a batch result throws the same text without the *The response of 'QualifyLead'
+  cannot be read as QualifyLeadResponse:* prefix.
+- Cases are documented as part of this package ([#384](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/384)):
+  the main README and the actions guide name `CloseIncident` and point here, the package description names cases, and
+  the package tags gain `customerservice`, `case` and `incident`. Resolving a case stays in `Dataverse.Fluent.Sales`;
+  there is no separate Customer Service package.
+
+## 2.1.0-beta.4 (2026-12-10)
+
+### Dataverse.Fluent
+
+- A write in a batch can address the record an earlier operation of the same changeset creates
+  ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)), so a create and the update that must follow
+  it are one atomic round trip:
+  `batch.Add(client.Entity<Task>().Set(...).ToCreateRequest(), out var task)`, then
+  `batch.Add(client.Entity<Task>().WithReference(task).Set(t => t.StateCode, 1).ToUpdateRequest())`.
+  `WithReference(BatchReference)` is on `EntityBuilder<T>` and `EntityWriteBuilder<T>`, and `ToUpdateRequest()`,
+  `ToUpsertRequest()` and `ToDeleteRequest()` then write the reference (`$1`) as the URL. Such a builder is for a batch
+  only: `UpdateAsync`, `UpsertAsync`, `DeleteAsync`, `RetrieveAsync` and a create throw `InvalidOperationException`,
+  and so does a reference combined with an ID or alternate key. Dataverse resolves a reference in a URL (a bound
+  action's included) and in a lookup binding, for a record created by a POST or an upsert; it does not resolve one in
+  an action's record parameter.
+- `Batch().Add(request)` throws `ArgumentException` for a request whose URL starts with a reference (`$1`,
+  `$1/contact_customer_accounts`) to an operation that is not in the current changeset, or that is a GET
+  ([#368](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/368)). It is the check `AddCreate` makes for a
+  lookup bound to a reference; until now Dataverse rejected such a request after the round trip.
+- `SetLookup(c => c.ParentAccount, reference)` binds a `[DataverseLookup]` property to the record an earlier operation
+  of the same batch changeset creates ([#369](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/369)):
+  `batch.Add(client.Entity<Account>().Set(...).ToCreateRequest(), out var account)`, then
+  `batch.Add(client.Entity<Contact>().Set(...).SetLookup(c => c.ParentAccount, account).ToCreateRequest())`. The
+  navigation property comes from the attribute and the bind is the reference (`$1`). For a polymorphic lookup,
+  `SetLookup(c => c.Customer, "accounts", reference)` names the entity set of the target. On `EntityBuilder<T>` and
+  `EntityWriteBuilder<T>`, for `ToCreateRequest()`, `ToUpdateRequest()` and `ToUpsertRequest()`.
+- A lookup bound to a batch reference is checked wherever it was written, a bind by name
+  (`Set("x@odata.bind", reference.Token)`) included ([#369](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/369)):
+  `Batch().Add(request)` throws `ArgumentException` when the reference is not an operation in the current changeset,
+  the check `AddCreate` makes for its lookup bindings, and `CreateAsync`, `UpdateAsync` and `UpsertAsync` throw
+  `InvalidOperationException`, because a reference means nothing outside a batch. Until now Dataverse rejected such a
+  request after the round trip.
+- A batch takes the reads the typed builders build, and reads their results typed
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)), so several independent lookups cost one
+  round trip without a hand-written URL:
+  `batch.Add(client.Query<Contact>().Where(c => c.ExternalId == "C-2002").ToRequest(), out var contacts)`, then
+  `result[contacts].GetEntities<Contact>()`.
+  - `EntityBuilder<T>.ToRetrieveRequest()` and `EntityReadBuilder<T>.ToRetrieveRequest()` build the request
+    `RetrieveAsync` sends: the ID or alternate key, `Select`, `Expand`, and the `Prefer` header for formatted values
+    and a polymorphic lookup.
+  - `QueryBuilder<T>.ToRequest()` builds the request `GetListAsync` sends. A `Top` above 5,000 throws
+    `InvalidOperationException`: it takes several requests.
+  - `FetchBuilder<T>.ToRequest()` builds the query's request, and `ToRequest<TResult>()` that of a query whose rows are
+    another type, such as an aggregate.
+  - `BatchOperationResult.GetEntities<T>()` reads the rows of a collection response, with the naming rules and
+    converters of a direct read. It throws `InvalidOperationException` for a response that is not a collection.
+  - `BatchResult` has an indexer that takes the `BatchReference` of `Add(request, out reference)` or `AddCreate`, so a
+    result is found without counting Content-IDs.
+
+  A batched query is one request and returns one page (at most 5,000 rows): nothing follows a next link, so state the
+  limit with `Top`. A retrieve of a record that does not exist is a failed operation (404), as it is an exception
+  from `RetrieveAsync`; add `ContinueOnError()` and check `IsSuccess` when the record may be missing.
+- **Behaviour change:** `BatchOperationResult.GetEntity<T>()` throws for an operation that did not succeed
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)): the `DataverseException` a direct request
+  throws when Dataverse rejected the operation, and `InvalidOperationException` when it was rolled back or not
+  executed. Until now it read the error body as a record and returned one with nothing set.
+- A batch operation whose URL is longer than Dataverse accepts inside `$batch` (about 65,000 characters with the base
+  URL) throws `InvalidOperationException` when it is added
+  ([#370](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/370)). A URL too long for a direct request, such as
+  a FetchXML query with a long `In` list, is fine in a batch.
+
+## 2.1.0-beta.3 (2026-12-09)
+
+### Dataverse.Fluent
+
+- `FetchBuilder<T>` builds aggregate queries ([#366](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/366)):
+  `client.FetchBuilder<Message>().Count(m => m.MessageId).AddFilter(...).AddLink(...).ExecuteAsync<CountRow>()`.
+  `Count`, `CountColumn` (with an optional `distinct`), `Sum`, `Average`, `Min` and `Max` write an aggregate, and
+  `GroupBy` a group, optionally by a part of a date (`FetchDateGrouping`); adding one makes the query
+  `aggregate="true"`. An aggregate's alias is optional and defaults to the method's name in lowercase (`count`,
+  `average`); a group's is required. The same methods are on `FetchLinkBuilder<TLinked>`. `AddOrder("alias")` orders by alias.
+  `ExecuteAsync<TResult>()` and `StreamAsync<TResult>()` read the rows into a type mapped to the aliases, which needs no
+  table mapping: the query goes to the entity set of `T`. What Dataverse refuses throws `InvalidOperationException` when
+  the FetchXML is built: an aggregate with plain attributes or with an order by attribute, the same alias twice, and
+  an order by an alias that is not declared. An aggregate query read with `ExecuteAsync()` or
+  `StreamAsync()` (as `T`) throws too.
+
+## 2.1.0-beta.2 (2026-12-08)
+
+### Dataverse.Fluent
+
+- **Behaviour change:** `Guid.Empty` as a record ID throws `ArgumentException` when the call is made, naming the
+  parameter ([#358](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/358)). Until now the request was sent to
+  `{set}(00000000-0000-0000-0000-000000000000)` and Dataverse rejected it after a round trip, with an error that did
+  not point at the missing ID. It applies wherever an ID addresses a record: `Entity<T>(id)` and `WithId`,
+  `ForEntity<T>(id)`, `Annotation(id)` and its `WithId`, `Associate().From` and `To`, and the batch `AddUpdate`,
+  `AddUpsert`, `AddDelete`, `AddRetrieve` and `AddAssociate`. Leaving the ID out, as for a create, is unchanged, and so
+  is a lookup value: `Set(x => x.Lookup, Guid.Empty)` still clears the lookup.
+
+- `SetLookup(x => x.ParentMessage, entitySet, id)` binds a `[DataverseLookup]` property to a record in an entity set
+  given at run time ([#357](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/357)). The navigation property
+  comes from the attribute and the entity set from the argument, for a record type that is read from several tables
+  through the `entitySet` override, where the attribute cannot name the table a lookup points at. A polymorphic lookup
+  is bound through the target with that entity set. On `EntityBuilder<T>` and `EntityWriteBuilder<T>`.
+
+- `FetchXmlOptions.EntitySet` sends a FetchXML query to another entity set than the one the result type is mapped to
+  ([#356](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/356)):
+  `client.Fetch<Row>(fetchXml, new FetchXmlOptions { EntitySet = "new_messages" })`, and the same option on
+  `FetchBuilder<T>(entityLogicalName, options)`. One row type can read several tables, and a row type without
+  `[DataverseEntity]` (an aggregate or ID-only row) can be read at all; until now each table needed its own subclass.
+  The set is not derived from the FetchXML's `<entity name>`: that would need metadata.
+
+- `FetchBuilder<T>.AddLink` joins a related table with a `link-entity`
+  ([#355](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/355)):
+  `AddLink(m => m.Employer, (Account a) => a.AccountId, link => link.AddFilter(a => a.PortalEmployerId == "E-1001"))`.
+  The first column is this table's and the second the linked table's, whose `[DataverseEntity]` names it. In the link,
+  `LinkType(FetchLinkType.Outer)` makes the join outer (inner otherwise), `Alias` names it, `AddFilter` filters on the
+  linked table, `AddAttribute` and `AddAttributes` read its columns, and `AddLink` nests another link. A linked
+  attribute comes back as `{alias}.{attribute}`, read by a property mapped to that name; a link that reads attributes
+  without an alias throws when the FetchXML is built. New types: `FetchLinkBuilder<TLinked>` and `FetchLinkType`.
+
+- `Via(x => x.Exemption)` takes a `[DataverseLookup]` property
+  ([#354](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/354)): the relationship is the attribute's
+  navigation property, single-valued, so `From<Contact>(id).Via(x => x.Exemption).DisassociateAsync()` clears the
+  lookup without naming it as a string. Until now `Via` threw `ArgumentException` for a lookup mapped as a `Guid?`. A
+  `DataverseReference` is taken when its targets share one navigation property (`ownerid`); one with a navigation
+  property per table throws, and is named with `ViaSingleValued`.
+
+- `SetLookupByAlternateKey(x => x.Employer, (Account a) => a.PortalEmployerId, "E-1001")` binds a `[DataverseLookup]`
+  property by alternate key ([#353](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/353)). The navigation
+  property and the related entity set come from the attribute, as they do for `Set(x => x.Employer, id)`; until now
+  both were strings. A polymorphic lookup binds to the target whose table is the related type's.
+  `SetLookupByAlternateKeys(x => x.Employer, keys)` is the composite-key form. Both are on `EntityBuilder<T>` and
+  `EntityWriteBuilder<T>`.
+
+## 2.1.0-beta.1 (2026-12-08)
+
+### Dataverse.Fluent
+
+- A filter on a polymorphic lookup reached through a related record ends its path at the lookup value
+  ([#352](https://github.com/CraigFranchuk/Dataverse.Fluent/issues/352)).
+  `Where(x => x.ParentCase.Customer.Id == id)` writes `parentcaseid/_customerid_value eq ...`; until now it wrote
+  `parentcaseid/_customerid_value/id`, which Dataverse rejects. Reading another member of the reference there
+  (`x.ParentCase.Customer.LogicalName`) throws `NotSupportedException`, as it does on the record's own lookup.
+
 ## 2.0.0 (2026-12-06)
 
 2.0 makes each call do what it says: a request 1.x would have sent wrong, or that Dataverse refuses, fails when it is

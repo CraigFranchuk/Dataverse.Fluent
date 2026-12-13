@@ -47,7 +47,7 @@ public sealed class AnnotationBuilder
     internal AnnotationBuilder(IDataverseTransport client, Guid? annotationId = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        _annotationId = annotationId;
+        _annotationId = annotationId is { } given ? RecordId.ThrowIfEmpty(given, nameof(annotationId)) : null;
     }
 
     /// <summary>
@@ -184,7 +184,7 @@ public sealed class AnnotationBuilder
     /// <returns>Current AnnotationBuilder instance for chaining</returns>
     public AnnotationBuilder WithId(Guid annotationId)
     {
-        _annotationId = annotationId;
+        _annotationId = RecordId.ThrowIfEmpty(annotationId, nameof(annotationId));
         return this;
     }
 

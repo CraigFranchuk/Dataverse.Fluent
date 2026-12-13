@@ -71,7 +71,7 @@ internal class FetchXmlExecutor<T>
 
         if (!SupportsAutoPaging(fetch))
         {
-            var single = await ExecuteSinglePageAsync(fetch, headers, nextPage: false, ct).ConfigureAwait(false);
+            var single = await ExecuteSinglePageAsync(fetch, options.EntitySet, headers, nextPage: false, ct).ConfigureAwait(false);
             foreach (var entity in single.GetItems())
             {
                 yield return entity;
@@ -92,7 +92,7 @@ internal class FetchXmlExecutor<T>
             ct.ThrowIfCancellationRequested();
             fetch.SetAttributeValue("page", page);
 
-            var response = await ExecuteSinglePageAsync(fetch, headers, nextPage: page > 1, ct).ConfigureAwait(false);
+            var response = await ExecuteSinglePageAsync(fetch, options.EntitySet, headers, nextPage: page > 1, ct).ConfigureAwait(false);
             var entities = response.GetItems();
             foreach (var entity in entities)
             {
@@ -172,13 +172,31 @@ internal class FetchXmlExecutor<T>
         return text.ToString();
     }
 
-    // A page after the first holds the paging cookie, so it may be longer than the first (see RequestSender).
-    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, Dictionary<string, string> headers, bool nextPage, CancellationToken ct)
+    /// <summary>
+    /// The request for the query as it is written, without the <c>page</c> and <c>count</c> that paging adds: one
+    /// request, for a batch. Its URL and headers are those of <see cref="StreamAsync"/>'s first request.
+    /// </summary>
+    internal static DataverseRequest CreateRequest(string fetchXml, FetchXmlOptions options)
     {
-        var encodedFetchXml = Uri.EscapeDataString(Serialize(fetch));
-        var url = $"{ODataPropertyNameCache.GetEntitySetName<T>()}?fetchXml={encodedFetchXml}";
+        var fetch = XElement.Parse(fetchXml);
+        if (options.NoLock)
+        {
+            fetch.SetAttributeValue("no-lock", "true");
+        }
 
-        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, url, headers, nextPage, ct).ConfigureAwait(false)
+        var request = new DataverseRequest(HttpMethod.Get, BuildUrl(fetch, options.EntitySet));
+        foreach (var header in BuildHeaders(options))
+            request.Headers[header.Key] = header.Value;
+        return request;
+    }
+
+    private static string BuildUrl(XElement fetch, string? entitySet)
+        => $"{entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>()}?fetchXml={Uri.EscapeDataString(Serialize(fetch))}";
+
+    // A page after the first holds the paging cookie, so it may be longer than the first (see RequestSender).
+    private async Task<ODataCollectionResponse<T>> ExecuteSinglePageAsync(XElement fetch, string? entitySet, Dictionary<string, string> headers, bool nextPage, CancellationToken ct)
+    {
+        return await RequestSender.ExecuteAsync<ODataCollectionResponse<T>>(_client, HttpMethod.Get, BuildUrl(fetch, entitySet), headers, nextPage, ct).ConfigureAwait(false)
             ?? new ODataCollectionResponse<T>();
     }
 }

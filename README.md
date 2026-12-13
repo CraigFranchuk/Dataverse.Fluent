@@ -5,7 +5,7 @@ A fluent, strongly typed C# client for the Microsoft Dataverse Web API, with no 
 | Package | Description |
 |---------|-------------|
 | `Dataverse.Fluent` | The client. See the [package README](Dataverse.Fluent/README.md) and the [guides](Dataverse.Fluent/docs/README.md). |
-| `Dataverse.Fluent.Sales` | Mapped Dynamics 365 Sales tables and typed Sales actions. See its [README](Dataverse.Fluent.Sales/README.md). |
+| `Dataverse.Fluent.Sales` | Mapped Dynamics 365 Sales tables and Customer Service cases (`Incident`), and their typed actions (`QualifyLead`, `WinOpportunity`, `CloseIncident` to resolve a case, ...), sent directly or queued in a batch. See its [README](Dataverse.Fluent.Sales/README.md). |
 | `Dataverse.Fluent.Testing` | A fake transport for unit testing code that uses the client. See its [README](Dataverse.Fluent.Testing/README.md). |
 | `Dataverse.Fluent.Schema` | Checks models against an environment's metadata, in a test. See its [README](Dataverse.Fluent.Schema/README.md). |
 | `Dataverse.Fluent.Tool` | The `dataverse-fluent` command: validate a project's models and fix them. See its [README](Dataverse.Fluent.Tool/README.md). |

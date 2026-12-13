@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Dataverse.Fluent.Builders.Expressions;
 
 namespace Dataverse.Fluent.Builders;
 
@@ -31,7 +32,8 @@ public sealed class EntityBuilder<T>
 
     internal EntityBuilder(IDataverseTransport client, Guid? id = null, string? entitySet = null)
     {
-        _request = new EntityRequest(client, typeof(T), entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>(), id);
+        _request = new EntityRequest(client, typeof(T), entitySet ?? ODataPropertyNameCache.GetEntitySetName<T>(),
+            id is { } given ? RecordId.ThrowIfEmpty(given, nameof(id)) : null);
     }
 
     private EntityReadBuilder<T> Read => _read ??= new EntityReadBuilder<T>(_request);
@@ -45,7 +47,36 @@ public sealed class EntityBuilder<T>
     /// </summary>
     public EntityBuilder<T> WithId(Guid id)
     {
-        _request.EntityId = id;
+        _request.EntityId = RecordId.ThrowIfEmpty(id, nameof(id));
+        return this;
+    }
+
+    /// <summary>
+    /// Addresses the record an earlier operation of the same batch changeset creates, in place of an ID or alternate
+    /// key: the request's URL is the reference (<c>$1</c>), which Dataverse resolves to the new record. For an update
+    /// or delete that must follow a create atomically, such as moving a new record to its final state.
+    /// </summary>
+    /// <param name="reference">The reference <see cref="BatchBuilder.Add(DataverseRequest, out Models.BatchReference)"/>
+    /// or an <c>AddCreate</c> returned for the operation that creates the record.</param>
+    /// <remarks>
+    /// The request exists only for a batch: build it with <c>ToUpdateRequest()</c>, <c>ToUpsertRequest()</c> or
+    /// <c>ToDeleteRequest()</c> and add it to the changeset of the operation the reference came from.
+    /// <see cref="BatchBuilder.Add(DataverseRequest)"/> throws when that operation is not in the current changeset,
+    /// and a terminal that sends the request on its own, or reads the record, throws
+    /// <see cref="InvalidOperationException"/>. The record may be created by a POST or by an upsert (checked 2026-12-10).
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await client.Batch()
+    ///     .Add(client.Entity&lt;Task&gt;().Set(t =&gt; t.Subject, "Handoff").ToCreateRequest(), out var task)
+    ///     .Add(client.Entity&lt;Task&gt;().WithReference(task).Set(t =&gt; t.StateCode, 1).ToUpdateRequest())
+    ///     .ExecuteAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="reference"/> is not one a batch returned.</exception>
+    public EntityBuilder<T> WithReference(Models.BatchReference reference)
+    {
+        _request.SetReference(reference);
         return this;
     }
 
@@ -84,6 +115,76 @@ public sealed class EntityBuilder<T>
         PreferHeader.Validate(preferValue, "ReturnRepresentation() or ReturnMinimal()");
         _request.Prefer.Add(preferValue);
         return this;
+    }
+
+    // ────────── Related records ──────────
+
+    /// <summary>
+    /// Queries a collection-valued navigation property of the record, such as <c>x =&gt; x.Contacts</c>:
+    /// <c>GET accounts(id)/contact_customer_accounts</c>. The name of the relationship is the one the property is mapped to.
+    /// The record is addressed by <see cref="WithId"/> or <see cref="UsingAlternateKey(string, object)"/>, formatted as for
+    /// <see cref="RetrieveAsync"/>.
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type: the rows of the collection.</typeparam>
+    /// <param name="navigation">The collection-valued navigation property to read.</param>
+    /// <returns>
+    /// An ordinary <see cref="QueryBuilder{T}"/> over the records related to this one: <c>Select</c>, <c>Where</c>,
+    /// <c>OrderBy</c>, <c>Top</c>, paging, <c>CountAsync</c> and <c>ToRequest</c> for a batch. This builder is consumed.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// var grants = await client.Entity&lt;Account&gt;()
+    ///     .UsingAlternateKey(a =&gt; a.ExternalId, employerId)
+    ///     .Related(a =&gt; a.Grants)
+    ///     .Select(g =&gt; new { g.GrantId, g.Title })
+    ///     .GetAllAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The property is not a navigation property of <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">Neither an ID nor an alternate key was specified, the record is
+    /// addressed by a batch reference, an option of a read or write was set on this builder, or it was already executed.</exception>
+    public QueryBuilder<TRelated> Related<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation)
+        => Related<TRelated>(NavigationPropertyReader.Read<T>(navigation).Name);
+
+    /// <summary>
+    /// Queries a collection-valued navigation property of the record by its name, for a model that does not map the
+    /// collection. See <see cref="Related{TRelated}(Expression{Func{T, IEnumerable{TRelated}?}})"/>.
+    /// </summary>
+    /// <typeparam name="TRelated">The related entity type: the rows of the collection.</typeparam>
+    /// <param name="navigationProperty">The name of the navigation property (<c>contact_customer_accounts</c>), with its
+    /// case. A single-valued navigation property is read with <c>Select</c> and <c>Expand</c>, not as a collection.</param>
+    /// <example>
+    /// <code>
+    /// var count = await client.Entity&lt;Grant&gt;(grantId)
+    ///     .Related&lt;Document&gt;("grant_documents")
+    ///     .CountAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException"><paramref name="navigationProperty"/> is blank, or holds a character that does
+    /// not belong in a name (a path, a key or a query).</exception>
+    /// <exception cref="InvalidOperationException">Neither an ID nor an alternate key was specified, the record is
+    /// addressed by a batch reference, an option of a read or write was set on this builder, or it was already executed.</exception>
+    public QueryBuilder<TRelated> Related<TRelated>(string navigationProperty)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(navigationProperty);
+        if (navigationProperty.Any(c => char.IsWhiteSpace(c) || "/?#&()'\"".Contains(c, StringComparison.Ordinal)))
+            throw new ArgumentException(
+                $"'{navigationProperty}' is not a navigation property name: pass the name alone, such as 'contact_customer_accounts'. " +
+                "The record and its key are set with WithId() and UsingAlternateKey().", nameof(navigationProperty));
+
+        // Checked first, so a call that fails sends nothing and leaves the builder usable (see SingleUseGuard).
+        _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference(
+            "A query of the records related to a record is not part of a changeset: query them after the batch, by the ID in the create's result.");
+        if (_read is not null || _write is not null || _request.Prefer.Count > 0)
+            throw new InvalidOperationException(
+                "Related() reads the records related to the record by its ID or alternate key, and the options already set on this " +
+                "builder (Select, Expand, Set, WithPrefer and the like) do not apply to them. Call Related() on the builder before any of them, " +
+                "and set the options on the query it returns.");
+
+        var path = _request.BuildPath(requireKey: true) + "/" + navigationProperty;
+        _request.MarkExecuted();
+        return new QueryBuilder<TRelated>(_request.Client, path);
     }
 
     // ────────── Read stage ──────────
@@ -131,6 +232,16 @@ public sealed class EntityBuilder<T>
     public Task<Models.DataverseEntityResult<T>> RetrieveWithMetadataAsync(CancellationToken ct = default)
         => Read.RetrieveWithMetadataAsync(ct);
 
+    /// <inheritdoc cref="EntityReadBuilder{T}.RetrieveOrDefaultAsync(CancellationToken)"/>
+    public Task<T?> RetrieveOrDefaultAsync(CancellationToken ct = default) => Read.RetrieveOrDefaultAsync(ct);
+
+    /// <inheritdoc cref="EntityReadBuilder{T}.RetrieveWithMetadataOrDefaultAsync(CancellationToken)"/>
+    public Task<Models.DataverseEntityResult<T>?> RetrieveWithMetadataOrDefaultAsync(CancellationToken ct = default)
+        => Read.RetrieveWithMetadataOrDefaultAsync(ct);
+
+    /// <inheritdoc cref="EntityReadBuilder{T}.ToRetrieveRequest"/>
+    public DataverseRequest ToRetrieveRequest() => Read.ToRetrieveRequest();
+
     // ────────── Write stage ──────────
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.WithETag(string)"/>
@@ -147,6 +258,26 @@ public sealed class EntityBuilder<T>
     public EntityWriteBuilder<T> SetLookup(string lookupField, string relatedEntitySet, Guid relatedEntityId)
         => Write.SetLookup(lookupField, relatedEntitySet, relatedEntityId);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Guid)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Guid relatedEntityId)
+        => Write.SetLookup(lookup, relatedEntitySet, relatedEntityId);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, Guid)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Guid relatedEntityId)
+        => Write.SetLookup(lookup, relatedEntityId);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, Models.BatchReference reference)
+        => Write.SetLookup(lookup, reference);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup{TProperty}(Expression{Func{T, TProperty}}, string, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup<TProperty>(Expression<Func<T, TProperty>> lookup, string relatedEntitySet, Models.BatchReference reference)
+        => Write.SetLookup(lookup, relatedEntitySet, reference);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookup(string, Models.BatchReference)"/>
+    public EntityWriteBuilder<T> SetLookup(string lookupField, Models.BatchReference reference)
+        => Write.SetLookup(lookupField, reference);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey(string, string, string, object)"/>
     public EntityWriteBuilder<T> SetLookupByAlternateKey(string lookupField, string relatedEntitySet,
         string alternateKeyName, object alternateKeyValue)
@@ -162,6 +293,16 @@ public sealed class EntityBuilder<T>
         Dictionary<string, object> alternateKeys)
         => Write.SetLookupByAlternateKeys(lookupField, relatedEntitySet, alternateKeys);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKey{TProperty, TRelated, TKey}(Expression{Func{T, TProperty}}, Expression{Func{TRelated, TKey}}, TKey)"/>
+    public EntityWriteBuilder<T> SetLookupByAlternateKey<TProperty, TRelated, TKey>(Expression<Func<T, TProperty>> lookup,
+        Expression<Func<TRelated, TKey>> keyExpression, TKey keyValue)
+        => Write.SetLookupByAlternateKey(lookup, keyExpression, keyValue);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetLookupByAlternateKeys{TProperty}(Expression{Func{T, TProperty}}, Dictionary{string, object})"/>
+    public EntityWriteBuilder<T> SetLookupByAlternateKeys<TProperty>(Expression<Func<T, TProperty>> lookup,
+        Dictionary<string, object> alternateKeys)
+        => Write.SetLookupByAlternateKeys(lookup, alternateKeys);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T)"/>
     public EntityWriteBuilder<T> SetFrom(T entity) => Write.SetFrom(entity);
 
@@ -171,9 +312,24 @@ public sealed class EntityBuilder<T>
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T, string[])"/>
     public EntityWriteBuilder<T> SetFrom(T entity, params string[] exclude) => Write.SetFrom(entity, exclude);
 
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetFrom(T, NullValues, string[])"/>
+    public EntityWriteBuilder<T> SetFrom(T entity, NullValues nulls, params string[] exclude) => Write.SetFrom(entity, nulls, exclude);
+
     /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, Expression{Func{T, object}}[])"/>
     public EntityWriteBuilder<T> SetFromExcept(T entity, params Expression<Func<T, object?>>[] exclude)
         => Write.SetFromExcept(entity, exclude);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.SetFromExcept(T, NullValues, Expression{Func{T, object}}[])"/>
+    public EntityWriteBuilder<T> SetFromExcept(T entity, NullValues nulls, params Expression<Func<T, object?>>[] exclude)
+        => Write.SetFromExcept(entity, nulls, exclude);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.WithRelated{TRelated}(Expression{Func{T, IEnumerable{TRelated}?}}, IEnumerable{EntityWriteBuilder{TRelated}})"/>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(Expression<Func<T, IEnumerable<TRelated>?>> navigation, IEnumerable<EntityWriteBuilder<TRelated>> related)
+        => Write.WithRelated(navigation, related);
+
+    /// <inheritdoc cref="EntityWriteBuilder{T}.WithRelated{TRelated}(string, IEnumerable{EntityWriteBuilder{TRelated}})"/>
+    public EntityWriteBuilder<T> WithRelated<TRelated>(string navigationProperty, IEnumerable<EntityWriteBuilder<TRelated>> related)
+        => Write.WithRelated(navigationProperty, related);
 
     /// <inheritdoc cref="EntityWriteBuilder{T}.ReturnRepresentation(bool)"/>
     public EntityWriteBuilder<T> ReturnRepresentation(bool returnIt = true) => Write.ReturnRepresentation(returnIt);
@@ -236,6 +392,8 @@ public sealed class EntityBuilder<T>
 
     private async Task SendDeleteAsync(string? etag, CancellationToken ct)
     {
+        _request.ThrowIfAlreadyExecuted();
+        _request.ThrowIfAddressedByReference("Build the request with ToDeleteRequest() and add it to that changeset.");
         var request = BuildDeleteRequestOnce(etag);
         await RequestSender.DeleteRecordAsync(_request.Client, request, ct).ConfigureAwait(false);
     }

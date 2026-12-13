@@ -159,7 +159,7 @@ public class AccountImporter(IDataverseClient dataverse)
         foreach (var account in accounts)
             batch.AddCreate(account);
 
-        (await batch.ExecuteAsync()).ThrowIfAnyFailed();
+        await batch.ExecuteOrThrowAsync();
     }
 }
 ```

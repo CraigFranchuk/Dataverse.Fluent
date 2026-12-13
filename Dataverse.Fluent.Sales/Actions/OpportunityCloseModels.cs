@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Dataverse.Fluent.Models;
 
 namespace Dataverse.Fluent.Sales.Actions;
 
@@ -23,10 +24,21 @@ public class OpportunityCloseRecord
     [JsonPropertyName("description")]
     public string? Description { get; set; }
 
-    /// <summary>The ID of the opportunity to close.</summary>
+    /// <summary>The ID of the opportunity to close. Set this, or <see cref="OpportunityReference"/> for one that does not exist yet.</summary>
+    [JsonIgnore]
+    public Guid OpportunityId { get; set; }
+
+    /// <summary>
+    /// The opportunity an earlier operation of the same batch changeset creates, in place of <see cref="OpportunityId"/>
+    /// (the bind is <c>"$1"</c>; checked 2026-12-10). The request is for a batch: it cannot be sent on its own.
+    /// </summary>
+    [JsonIgnore]
+    public BatchReference? OpportunityReference { get; set; }
+
+    // The bind Dataverse reads: written when the request is built, so a record named twice or not at all fails there.
+    [JsonInclude]
     [JsonPropertyName("opportunityid@odata.bind")]
-    [Bind("opportunities")]
-    public required Guid OpportunityId { get; set; }
+    internal string OpportunityIdBind => RecordBind.Write("opportunities", OpportunityId, OpportunityReference, nameof(OpportunityId), nameof(OpportunityReference));
 }
 
 /// <summary>

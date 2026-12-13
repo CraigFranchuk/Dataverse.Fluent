@@ -4,8 +4,9 @@ namespace Dataverse.Fluent;
 
 /// <summary>
 /// One request to the Dataverse Web API: the method, URL, headers and body. Every fluent builder produces
-/// one of these and sends it through <see cref="IDataverseTransport.SendAsync"/>; a write request can
-/// instead be queued in a batch with <see cref="Builders.BatchBuilder.Add(DataverseRequest)"/>.
+/// one of these and sends it through <see cref="IDataverseTransport.SendAsync"/>; a builder's
+/// <c>To...Request()</c> returns it instead, to be queued in a batch with
+/// <see cref="Builders.BatchBuilder.Add(DataverseRequest)"/>.
 /// </summary>
 public sealed class DataverseRequest
 {

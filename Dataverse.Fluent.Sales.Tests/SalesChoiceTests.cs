@@ -135,13 +135,13 @@ public class SalesChoiceTests
         var sales = new SalesClient(new DataverseClient(transport));
         var ct = TestContext.Current.CancellationToken;
 
-        await sales.QualifyLeadAsync(Guid.NewGuid(), ct: ct);
-        await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, ct: ct);
-        await sales.WinOpportunityAsync(Guid.NewGuid(), 10m, status: (OpportunityStatus)100000002, ct: ct);
-        await sales.LoseOpportunityAsync(Guid.NewGuid(), ct: ct);
-        await sales.LoseOpportunityAsync(Guid.NewGuid(), status: OpportunityStatus.OutSold, ct: ct);
-        await sales.CloseIncidentAsync(Guid.NewGuid(), ct: ct);
-        await sales.CloseIncidentAsync(Guid.NewGuid(), status: (IncidentStatus)100000001, ct: ct);
+        await sales.QualifyLead(Guid.NewGuid()).ExecuteAsync(ct);
+        await sales.WinOpportunity(Guid.NewGuid(), 10m).ExecuteAsync(ct);
+        await sales.WinOpportunity(Guid.NewGuid(), 10m, status: (OpportunityStatus)100000002).ExecuteAsync(ct);
+        await sales.LoseOpportunity(Guid.NewGuid()).ExecuteAsync(ct);
+        await sales.LoseOpportunity(Guid.NewGuid(), status: OpportunityStatus.OutSold).ExecuteAsync(ct);
+        await sales.CloseIncident(Guid.NewGuid()).ExecuteAsync(ct);
+        await sales.CloseIncident(Guid.NewGuid(), status: (IncidentStatus)100000001).ExecuteAsync(ct);
 
         Assert.Equal([3, 3, 100000002, 4, 5, 5, 100000001], transport.Requests.Select(r => r.Payload!["Status"]!.GetValue<int>()));
     }
